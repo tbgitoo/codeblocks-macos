@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<!DOCTYPE CodeBlocks_compiler>
+<CodeBlocks_compiler name="Arduino CLI"
+                     id="arduino-cli"
+                     weight="65">
+    <Path type="master">
+        <!-- Detect Arduino CLI master directory from PATH entries that contain C. -->
+        <Search envVar="PATH"
+                for="C"/>
+        <!-- On macOS, also consider Homebrew and system local bin directories. -->
+        <if platform="windows">
+            <!-- No extra search paths on Windows. -->
+        </if>
+        <else>
+            <Search path="/opt/homebrew/bin"
+                    for="C"/>
+            <Search path="/usr/local/bin"
+                    for="C"/>
+        </else>
+    </Path>
+</CodeBlocks_compiler>
