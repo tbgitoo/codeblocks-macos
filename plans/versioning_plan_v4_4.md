@@ -1,6 +1,6 @@
 # Code::Blocks v4.4 — Arduino wizard, built by arduino-cli
 
-**Status: Planning. The manual pipeline has been exercised. Change 1 (AllowBuildWithoutSources) is implemented and verified, and the Windows-runtime Arduino CLI compiler profile is implemented and detected. The wizard has not been implemented.**
+**Status: Implementation in progress. AllowBuildWithoutSources and the minimal Windows-runtime Arduino CLI compiler profile are implemented and runtime-verified. The manual zero-`ftSource` Build and physical Mega Upload pipeline is proven end-to-end, including the project-level `AskRebuildNeeded` fix and Upload artifact reuse. The Arduino wizard and serial monitor are not yet implemented.**
 
 The legacy Arduino project wizard was retired in v3.5 and stays retired. This version adds a new wizard only after the manual project below is the one the wizard will generate. The sketch is edited in Code::Blocks. Arduino CLI compiles, resolves libraries, detects a connected board, uploads, and provides the serial session. The existing AVR GCC wizard and the `avr-gcc` compiler profile stay as they are.
 
@@ -45,7 +45,11 @@ Runtime verification for Change 1:
 - Check 7 PASS — Run/Debug remain refused; Build works; compile-current-file stays available but reports “Active file is not a compilable source file.”
 - Check 8 PASS for the intended regression scope; the narrow ordinary-GCC smoke test remains pending only if it was not explicitly executed.
 - Check 9 PASS — `StepperSketch-NoSources` builds successfully through the `arduino-cli` compiler profile with `allow_build_without_sources="1"` enabled and no `.cpp` Code::Blocks project unit. Arduino CLI compiles the sketch and resolves `StepperDriver` from the project-local `libraries\StepperDriver\`.
-- **Ask-rebuild and Upload through Code::Blocks.** An empty target-level ask-rebuild command falls through to `$make -q` and was observed as `arduino-cli.exe -q -f Makefile Build`. One Code::Blocks `--target=Upload` run refreshed `compile_commands.json`. Direct CLI upload of the Mega sketches did not. That Code::Blocks repeat is still pending: it needs `AllowBuildWithoutSources`, and a dummy `.cpp` is not added to force it. The wizard is not started until the plain Upload target is shown not to compile.
+- **Ask-rebuild and Upload through Code::Blocks.** VERIFIED on the persistent `StepperSketch-NoSources` proof project:
+  - Project-level and target-level `AskRebuildNeeded` are explicitly empty, so the Build log shows “The command that asks if a rebuild is needed is empty. Assuming rebuild is needed!” and the unwanted `arduino-cli.exe -q -f Makefile Build` pre-invocation disappears.
+  - Code::Blocks `--target=Upload` against the physical Mega runs `arduino-cli upload --input-dir build -p <resolved-port>` with status 0, and does not precede Upload with `arduino-cli compile`.
+  - A second Upload reuses the existing artifact: HEX/ELF/`compile_commands.json` SHA256 hashes remain byte-for-byte identical (no regeneration; no recompilation).
+  - Architectural conclusion proven by the Uno-vs-Mega proof: changing only runtime port-address is not sufficient when the connected board’s FQBN differs from the project’s build identity `default_fqbn`.
 
 ---
 
@@ -365,7 +369,7 @@ The attribute is omitted when the value is false, which is the same rule as `mak
 
 ## 5. Wizard
 
-Not implemented. Do not start it until a repeat of the Upload target through Code::Blocks, with the command in section 4 and no marker prefix, is shown not to refresh `compile_commands.json`. The Build, diagnostic, Clean, missing-CLI, and library-compile checks below already passed. One earlier `--build --target=Upload` invocation did refresh the hex and `compile_commands.json`. A later invocation whose command was prefixed with `cmd /c echo` left the hex unchanged, and the marker file contained the echo text rather than a confirmed `avrdude` run. That pair is the remaining pipeline question. It is not a reason to widen the `CompilerGCC` edit past the two `AllowBuildWithoutSources` checks.
+Not implemented. The manual Build+Upload pipeline is now sufficiently proven to begin the wizard implementation. The wizard must still generate the already-proven project shape, including explicitly empty `AskRebuildNeeded` at both project level and target level (target-level emptiness alone is not sufficient because Code::Blocks falls back to the project-level make command).
 
 When the wizard is implemented, it is a Scripted Wizard registered beside AVR:
 
@@ -517,11 +521,11 @@ The rest of project creation uses bindings that already exist: `SetMakefileCusto
 
 ## 7. Milestones
 
-Order is fixed: prove the build, prove libraries, then the wizard, then a real board, then upload, then the monitor. The wizard is not started while the M1 Upload-through-Code::Blocks repeat in section 5 is still open.
+Order is fixed: prove the build, prove libraries, then the wizard, then a real board, then upload, then the monitor. The manual M1 Build+Upload pipeline is now VERIFIED and COMPLETE, so wizard implementation is the next step.
 
 | | Objective | Result on this machine |
 |---|---|---|
-| M1 | Compiler profile and the manual custom-build path. Build goes through `CompilerValid("arduino-cli")`, the custom command, `arduino-cli compile`, the existing GCC regex, and a click on the `.ino` line. No wizard. | Passed for Build and the `.ino` click, including the real zero-`ftSource` Arduino custom-build proof (`StepperSketch-NoSources`) through the Windows-runtime `arduino-cli` compiler profile with `AllowBuildWithoutSources`. `StepperDriver` resolved from the project-local `libraries\StepperDriver\` and the Arduino CLI compile completed successfully (Check 9 PASS). Remaining M1 work: clear the project/target `mcAskRebuildNeeded` issue and repeat the plain Code::Blocks `Upload` target. |
+| M1 | Compiler profile and the manual custom-build path. Build goes through `CompilerValid("arduino-cli")`, the custom command, `arduino-cli compile`, the existing GCC regex, and a click on the `.ino` line. No wizard. | VERIFIED and COMPLETE for the manual pipeline: the persistent `StepperSketch-NoSources` proof builds via `AllowBuildWithoutSources` and the `arduino-cli` compiler profile, the Build log’s rebuild-check pre-invocation is eliminated by explicitly empty project+target `AskRebuildNeeded`, and Code::Blocks `--target=Upload` succeeds against the physical Mega while reusing the existing build artifact (HEX/ELF/`compile_commands.json` hashes unchanged after a second Upload). Next work: implement the Arduino wizard to generate the same proven project shape. |
 | M2 | Project-local library. Compile real StepperDriver from `./libraries`. | Passed from `FillingInterfaceArduino\libraries\StepperDriver` 1.4.1, with no non-core dependency. The library diagnostic matched `Compiler error (2)`. The IDE click was not repeated on that `.cpp`. BMP280 sibling resolution also passed and does not gate M1. |
 | Change 1 | A project may set `AllowBuildWithoutSources`. Build, Rebuild, Clean, and a virtual target then pass the source-presence gate, including when the project has zero units. Run and Debug do not. | Implemented. Full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17. Runtime checks: 1–7 PASS; Check 8 regression scope PASS (AVR GCC wizard rerun not required; narrow ordinary-GCC smoke test pending only if it was not explicitly executed). Check 9 PASS via the prepared `StepperSketch-NoSources` proof using the Windows-runtime Arduino CLI compiler profile. Checks 1–8 do not use Arduino. |
 | M3 | Wizard creates `<name>.ino`, `<name>.cbp`, `sketch.yaml`, empty `libraries\`, and the Build and Upload targets, and sets `AllowBuildWithoutSources`. | Not started. Depends on Change 1. |
@@ -535,17 +539,13 @@ Order is fixed: prove the build, prove libraries, then the wizard, then a real b
 ---
 Next implementation order after Change 1 (plan-only, no additional source changes in this pass):
 
-A. Clear mcAskRebuildNeeded at the project level as well as the target level.
-   Runtime acceptance criterion: the build log must stop showing the “up-to-date” pre-invocation
-   `arduino-cli.exe -q -f Makefile Build`, and instead show an empty rebuild-check command path:
-   “The command that asks if a rebuild is needed is empty. Assuming rebuild is needed!”
-   followed by “Running command: arduino-cli compile --build-path build --libraries libraries”.
-
-B. Repeat the plain Code::Blocks Upload target through the IDE (no marker/echo prefixes).
-
-C. Verify Upload uses the existing build artifact and does not compile/refresh hex/elf/compile_commands.json.
-
-D. Only after A–C are closed, start the Arduino wizard.
+A. Implement the Arduino wizard to generate the already-proven project shape, including:
+   - `compiler="arduino-cli"`, `SetMakefileCustom(true)`, `SetAllowBuildWithoutSources(true)`
+   - Build and Upload as `ttCommandsOnly`
+   - explicitly empty `AskRebuildNeeded` at both project level and target level
+   - Build command: `arduino-cli compile --build-path build --libraries libraries`
+   - Upload uses the runtime-resolved `port.address` (not a hard-coded COM port)
+   - `sketch.yaml` preserves `default_fqbn` as build identity; `default_port` is only a remembered preference
 
 ## 8. Acceptance
 
@@ -740,7 +740,7 @@ arduino-cli upload --input-dir build
 arduino-cli monitor -p COM3 -c baudrate=115200
 ```
 
-The list named COM3, `Arduino Mega or Mega 2560`, `arduino:avr:mega`. Both JSON runs saved the same one-element document. HardwareBlink compiled to 1544 bytes. Both quiet uploads exited 0 and left the hex and `compile_commands.json` hashes unchanged. The verbose upload log is only avrdude. The monitor console showed `Hello from Code::Blocks` repeatedly. A later round-trip sketch, `SerialRoundTrip`, showed `READY` and then `RX: TEST123` after Enter, at 9600 and at 115200. Enter sent CRLF. Upload while a monitor console was open failed with `Access is denied`. The round-trip did not change that ownership result. The Blink LED was not visible from this session and is not an acceptance gate. The Code::Blocks `--target=Upload` repeat is still pending `AllowBuildWithoutSources`.
+The list named COM3, `Arduino Mega or Mega 2560`, `arduino:avr:mega`. Both JSON runs saved the same one-element document. HardwareBlink compiled to 1544 bytes. Both quiet uploads exited 0 and left the hex and `compile_commands.json` hashes unchanged. The verbose upload log is only avrdude. The monitor console showed `Hello from Code::Blocks` repeatedly. A later round-trip sketch, `SerialRoundTrip`, showed `READY` and then `RX: TEST123` after Enter, at 9600 and at 115200. Enter sent CRLF. Upload while a monitor console was open failed with `Access is denied`. The round-trip did not change that ownership result. The Blink LED was not visible from this session and is not an acceptance gate. The Code::Blocks `--target=Upload` repeat is now proven: Upload succeeds without preceding `arduino-cli compile`, and a second Upload reuses the existing artifact (HEX/ELF/`compile_commands.json` hashes unchanged).
 
 The BMP280 "Used library" lines named the FillingInterfaceArduino copies of Adafruit BMP280 Library 2.6.8, Adafruit Unified Sensor 1.1.15, and Adafruit BusIO 1.17.2, plus Wire and SPI from `arduino:avr` 1.8.6. The missing-dependency build named `Adafruit_Sensor.h` and the local `Adafruit_BMP280.h`. StepperDriver has no `depends=` line; its includes are `Arduino.h` and its own headers.
 
@@ -794,9 +794,7 @@ Deferred, and not part of v4.4:
 
 Still open, and blocking implementation or acceptance:
 
-- `AllowBuildWithoutSources` is implemented and the focused scripting/property/persistence regression test passes 17/17. Runtime checks 1–8 pass for the intended scope, including Windows-runtime `CompilerValid("arduino-cli")`/source-presence bypass proof. Check 9 PASS with the prepared `StepperSketch-NoSources` runtime proof using the Windows-runtime Arduino CLI compiler profile.
-- Clear the unwanted `mcAskRebuildNeeded` pre-invocation. Deferred (next bounded task): clear the project-level and target-level `AskRebuildNeeded` so the build log rebuild-check line becomes empty before running the real compile.
-- The Code::Blocks Upload target has not been repeated after Change 1. One earlier `--target=Upload` refreshed `compile_commands.json`.
+- The Arduino wizard is not started yet. It must generate the already-proven project shape, including explicitly empty project-level AND target-level `AskRebuildNeeded` and the correct FQBN/build-identity behavior (Upload must use runtime-resolved `port.address`; `default_fqbn` must not be silently switched when another board appears).
 - The Windows and POSIX serial backends are not implemented. macOS has not opened a port.
 - The Serial Monitor pane is not implemented.
 - Recording, the display bound, the write-failure seam, the upload boundary, unexpected disconnect, and shutdown have not been run.
