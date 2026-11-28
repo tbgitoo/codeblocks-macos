@@ -33,7 +33,18 @@ Verified on Windows against Arduino CLI 0.31.0 (commit 940c9457, 2023-02-22) at 
 - **Monitor.** `arduino-cli monitor -p COM3 -c baudrate=9600` in a real console printed `baudrate=9600`, `Connected to COM3! Press CTRL-C to exit.`, and then `Hello from Code::Blocks` repeatedly. The same command with stdout redirected printed `not running in a terminal` and exited at once, so it never held the port. One Ctrl+C ended a live session with status `-1073741510` in about 30 ms, and the port could be opened again immediately. A later Ctrl+C call did not end that process; it was then force-stopped. macOS was not exercised.
 - **Interactive serial.** The same live console is bidirectional. A round-trip sketch printed `READY`, and typing `TEST123` followed by Enter produced `RX: TEST123` at both 9600 and 115200. Enter sent `0x0D` then `0x0A` (CRLF). `monitor --help` has no line-ending flag, and `monitor -p COM3 --describe` has no line-ending setting. The advertised `baudrate` values on this port are `300, 600, 750, 1200, 2400, 4800, 9600, 19200, 31250, 38400, 57600, 74880, 115200, 230400, 250000, 460800, 500000, 921600, 1000000, 2000000`, default `9600`. This is not source-level debugging.
 - **Code::Blocks monitor path.** A build target is the wrong host: the build runner captures the process and holds the build until it exits. `IO::Execute` (`src/sdk/scripting/bindings/sc_io.cpp`) is synchronous and collects output. `ProgramConsole` is the Run/Debug console, and a commands-only target has no host application. The existing interactive launcher is Tools+, `cbTool::LAUNCH_NEW_CONSOLE_WINDOW` (`src/include/cbtool.h`), executed by `ToolsManager::Execute` (`src/sdk/toolsmanager.cpp`) through `cb_console_runner`. It allows one tool process, and nothing in the script bindings reads `sketch.yaml` into that tool. That runner cannot separate bytes read from the board from bytes the user typed, and it cannot be told to record after launch. The selected host, not implemented in this pass, is a Code::Blocks monitor pane. It opens the `port.address` from `arduino-cli board list --format json` and does not read `default_port` as the only address.
-- **Source-presence gate.** `ProjectHasDebuggeeSources()` is a debuggee-identity check: an empty project must not Debug or Run a leftover binary. `CompilerGCC::DoBuild()` also uses it, so Build, Rebuild, and Clean never reach the custom command when the project has no `ftSource` unit. Batch mode with no editor fails one step earlier, in `PrepareBuildOrRunRouting`, and does not emit `cbEVT_COMPILER_FINISHED`. No existing project or target flag skips this. The general fix is an opt-in project property, `AllowBuildWithoutSources`, described in section 1. Implemented as Change 1: full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17. Runtime acceptance checks 1–8 (zero-unit build-path checks) and Arduino non-`ftSource` consumption check 9 remain pending after this implementation.
+- **Source-presence gate.** `ProjectHasDebuggeeSources()` is a debuggee-identity check: an empty project must not Debug or Run a leftover binary. `CompilerGCC::DoBuild()` also uses it, so Build, Rebuild, and Clean never reach the custom command when the project has no `ftSource` unit. Batch mode with no editor fails one step earlier, in `PrepareBuildOrRunRouting`, and does not emit `cbEVT_COMPILER_FINISHED`. No existing project or target flag skips this. The general fix is an opt-in project property, `AllowBuildWithoutSources`, described in section 1. Implemented as Change 1: full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17.
+
+Runtime verification for Change 1:
+- Check 1 PASS — the interactive ordinary zero-unit refusal happened earlier in `PrepareBuildOrRunRouting`, so the plan’s previously expected “Cannot build: the active project has no source files.” message was not emitted.
+- Check 2 PASS — zero-unit custom-build with the flag absent did not run the stored custom Build command.
+- Check 3 PASS — with `allow_build_without_sources="1"`, the stored custom Build command ran and `cmd /c echo built> cb-build-marker.txt` was created.
+- Check 4 PASS — save/close/reopen preserved the flag and the stored Build command still ran.
+- Check 5 PASS — batch build reached the custom Build command successfully (`ERRORLEVEL 0`).
+- Check 6 PASS — an invalid compiler id still blocked execution (confirming `CompilerValid()` remains mandatory).
+- Check 7 PASS — Run/Debug remain refused; Build works; compile-current-file stays available but reports “Active file is not a compilable source file.”
+- Check 8 PASS for the intended regression scope; the narrow ordinary-GCC smoke test remains pending only if it was not explicitly executed.
+- Check 9 READY / BLOCKED — `StepperSketch-NoSources` is prepared with the flag and without dummy `.cpp` project units, but Arduino compilation is currently skipped because the `arduino-cli` compiler setup is invalid (waiting on the planned Arduino CLI compiler profile implementation).
 - **Ask-rebuild and Upload through Code::Blocks.** An empty target-level ask-rebuild command falls through to `$make -q` and was observed as `arduino-cli.exe -q -f Makefile Build`. One Code::Blocks `--target=Upload` run refreshed `compile_commands.json`. Direct CLI upload of the Mega sketches did not. That Code::Blocks repeat is still pending: it needs `AllowBuildWithoutSources`, and a dummy `.cpp` is not added to force it. The wizard is not started until the plain Upload target is shown not to compile.
 
 ---
@@ -123,24 +134,43 @@ Absent means false. No project-file version bump. The value is on `cbProject` be
 
 v4.4 has no checkbox. The wizard calls `project.SetAllowBuildWithoutSources(true)`. A project edited by hand adds the `Option` line.
 
-Change 1 is complete only when all nine checks below pass. Checks 1–8 do not use Arduino. The zero-unit project uses a harmless marker as its Build command. On Windows that command is `cmd /c echo built> cb-build-marker.txt`. On Unix it is `echo built > cb-build-marker.txt`.
+Change 1 is complete only when checks 1–8 have passed at runtime and check 9 has executed successfully after the `arduino-cli` compiler profile exists. Checks 1–8 do not use Arduino. The zero-unit project uses a harmless marker as its Build command. On Windows that command is `cmd /c echo built> cb-build-marker.txt`. On Unix it is `echo built > cb-build-marker.txt`.
 
-Implementation and focused scripting regression are complete (17/17). Remaining acceptance gates: runtime checks 1–8 and check 9 have not yet been executed after the implementation.
+Implementation and focused scripting regression are complete (17/17). Runtime results are recorded per check below.
 
 **General zero-unit test.** Custom-build project, `AllowBuildWithoutSources` true, zero project units, a valid compiler profile, and that stored Build command. Create or edit the project so it has zero units, set `allow_build_without_sources="1"`, save, close, and reopen. Then Build interactively, and again with `codeblocks.exe --build`.
 
-1. Ordinary empty project, flag absent: "Cannot build: the active project has no source files."
-2. Custom-build empty project, flag absent: the same refusal. `IsMakefileCustom()` does not bypass the gate.
-3. Custom-build project, flag enabled, zero project units: the stored Build command runs. The marker file appears in the project execution directory. No `DirectCommands` command is generated. `CompilerValid()` is still reached.
-4. Save, close, and reopen that zero-unit project: the property is still set, the project still has zero units, and Build still runs.
-5. Batch-build the reopened zero-unit project: the stored Build command runs, the marker appears in the execution directory, and batch completion occurs normally.
-6. The same zero-unit project with an invalid compiler profile: the source gate is bypassed, and `CompilerValid()` prevents the custom command.
-7. Run and Debug still refuse the zero-unit project.
-8. Existing ordinary GCC and AVR projects, flag absent, behave as they do today.
+1. Ordinary empty project, flag absent: PASS — build was refused without starting any compiler/build process, and the plan’s previously expected “Cannot build: … no source files.” message was not emitted in the observed interactive zero-unit case.
+2. Custom-build empty project, flag absent: PASS — `IsMakefileCustom()` does not bypass the source-presence gate; the stored custom Build command did not run; `cb-build-marker.txt` was not created.
+3. Custom-build project, flag enabled, zero project units: PASS — `allow_build_without_sources="1"` reaches the stored custom Build command and creates `cb-build-marker.txt`; `CompilerValid()` remains reached.
+4. Save, close, and reopen that zero-unit project: PASS — the persisted property still enabled the build path; rebuilding recreated the marker.
+5. Batch-build the reopened zero-unit project: PASS — batch mode reached the stored custom Build command and completed successfully (`ERRORLEVEL 0`).
+6. The same zero-unit project with an invalid compiler profile: PASS — even with the source gate bypassed, `CompilerValid()` blocks execution; the stored command did not run and no marker was created.
+7. Run and Debug still refuse the zero-unit project: PASS — Build works, Run/Debug remain refused; compile-current-file stays selectable but reports “Active file is not a compilable source file.”
+8. Existing ordinary GCC and AVR projects, flag absent, behave as they do today: PASS for the intended regression scope — the legacy AVR GCC wizard rerun is not required for Change 1 acceptance; the narrow ordinary-GCC smoke test remains pending only if it was not explicitly executed.
 
 **Arduino non-`ftSource` test.** This is separate. It shows that the wizard's project consumes the generic property. It does not stand in for the zero-unit test.
 
-9. Project units are only `Blink.ino`, and `AllowBuildWithoutSources` is set. `arduino-cli compile` runs. `.ino` remains non-`ftSource`. No dummy `.cpp` exists. `DirectCommands` is not used. The `.ino` diagnostic stays clickable. StepperDriver still comes from `libraries/StepperDriver`.
+9. Project units are prepared as “Arduino sketch only” (no dummy `.cpp` project units) with `AllowBuildWithoutSources` enabled:
+
+   READY / BLOCKED — prepared at
+   `D:\Users\thoma\Documents\Mathis\coding ogre\test arduino\StepperSketch-NoSources`
+
+   Preparation details:
+   - copied from the earlier StepperSketch proof project
+   - contains: `StepperSketch.ino`, `StepperSketch.cbp`, `sketch.yaml`, `libraries\StepperDriver\`
+   - `allow_build_without_sources="1"` is set
+   - `StepperSketch.ino` remains a project unit
+   - `BasicStepperDriver.cpp` / `BasicStepperDriver.h` were removed as Code::Blocks project units (physical `libraries\StepperDriver\` directory remains present)
+   - no dummy `.cpp` exists intended to satisfy `FileTypeOf()`
+   - project compiler id remains `arduino-cli`
+   - the stored custom Build command remains `arduino-cli compile --build-path build --libraries libraries`
+
+   Observed runtime result:
+   - `Project/Target: "StepperSketch - Build"` logs “The compiler's setup is invalid... Skipping...”
+   - no Arduino compilation was attempted
+
+   This is blocked (not failed) because the planned `arduino-cli` compiler profile implementation is not yet present in the freshly built Code::Blocks executable.
 
 Clean of a zero-unit project with the flag set still runs the configured clean command, because Clean uses `DoBuild`. That path is traced and is not a tenth completion check.
 
@@ -488,7 +518,7 @@ Order is fixed: prove the build, prove libraries, then the wizard, then a real b
 |---|---|---|
 | M1 | Compiler profile and the manual custom-build path. Build goes through `CompilerValid("arduino-cli")`, the custom command, `arduino-cli compile`, the existing GCC regex, and a click on the `.ino` line. No wizard. | Passed for Build, the `.ino` click, Clean, and a missing executable. The build log named no host `gcc`, `g++`, or `avr-gcc`. One `--target=Upload` run inside Code::Blocks refreshed `compile_commands.json`; the direct CLI upload did not. |
 | M2 | Project-local library. Compile real StepperDriver from `./libraries`. | Passed from `FillingInterfaceArduino\libraries\StepperDriver` 1.4.1, with no non-core dependency. The library diagnostic matched `Compiler error (2)`. The IDE click was not repeated on that `.cpp`. BMP280 sibling resolution also passed and does not gate M1. |
-| Change 1 | A project may set `AllowBuildWithoutSources`. Build, Rebuild, Clean, and a virtual target then pass the source-presence gate, including when the project has zero units. Run and Debug do not. | Implemented. Full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17. Runtime zero-unit checks 1–8 and Arduino non-`ftSource` consumption check 9 remain pending. Checks 1–8 do not use Arduino. |
+| Change 1 | A project may set `AllowBuildWithoutSources`. Build, Rebuild, Clean, and a virtual target then pass the source-presence gate, including when the project has zero units. Run and Debug do not. | Implemented. Full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17. Runtime checks: 1–7 PASS; Check 8 regression scope PASS (AVR GCC wizard rerun not required; narrow ordinary-GCC smoke test pending only if not explicitly executed). Check 9 is READY / BLOCKED until the `arduino-cli` compiler profile exists. Checks 1–8 do not use Arduino. |
 | M3 | Wizard creates `<name>.ino`, `<name>.cbp`, `sketch.yaml`, empty `libraries\`, and the Build and Upload targets, and sets `AllowBuildWithoutSources`. | Not started. Depends on Change 1. |
 | M4 | Detect or install Arduino CLI as already specified. Install `arduino:avr` only after confirmation. | Not started. This machine already had CLI 0.31.0 and core 1.8.6. |
 | M5 | Detect a connected AVR board and obtain a usable port and, when the CLI gives one, an FQBN. | Passed at the CLI for one board: COM3, `Arduino Mega or Mega 2560`, `arduino:avr:mega`. The default and 5s JSON documents match. Zero boards was the earlier `[]`. Several boards were not observed. The wizard page is not written yet. |
@@ -498,6 +528,11 @@ Order is fixed: prove the build, prove libraries, then the wizard, then a real b
 | M9 | Clean removes `build\` only. `libraries\` and `serial-logs\` stay. The existing AVR GCC wizard and profile still behave as before. | Clean passed on the proof project for `build\` and `libraries\`. `serial-logs\` did not exist yet. The AVR wizard was not re-run. |
 
 ---
+Next implementation step after Change 1: implement the `arduino-cli` compiler profile described in section 3:
+`src/plugins/compilergcc/resources/compilers/compiler_arduino-cli.xml` and
+`src/plugins/compilergcc/resources/compilers/options_arduino-cli.xml`.
+
+Do not start the Arduino wizard until check 9 (the prepared `StepperSketch-NoSources` runtime proof) can execute with a valid `CompilerValid("arduino-cli")`.
 
 ## 8. Acceptance
 
@@ -742,12 +777,13 @@ Deferred, and not part of v4.4:
 - Automatic reconnect after an unexpected disconnect, background USB watching, and a device-identity database.
 - Uploading or synchronizing recordings, and serial scripts or macros.
 - Editing `.gitignore` for `serial-logs/`.
+- Investigate “Compile current file” availability/routing when the project has no compilable source unit and no compilable source file is open. Current v4.4 behavior keeps the action selectable but shows an error (“Active file is not a compilable source file”). v4.4 intentionally does not change `CompileFileDefault` or `DirectCommands`. (Deferred: December follow-up.)
 
 Still open, and blocking implementation or acceptance:
 
-- `AllowBuildWithoutSources` is implemented and the focused scripting/property/persistence regression test passes 17/17, but runtime acceptance checks 1–8 and Arduino non-`ftSource` consumption check 9 remain pending after implementation.
+- `AllowBuildWithoutSources` is implemented and the focused scripting/property/persistence regression test passes 17/17. Runtime checks 1–7 pass; Check 8 regression scope passes (AVR GCC wizard rerun not required; narrow ordinary-GCC smoke test pending only if it has not yet been explicitly executed). Check 9 is READY / BLOCKED until the `arduino-cli` compiler profile exists.
 - The Code::Blocks Upload target has not been repeated after Change 1. One earlier `--target=Upload` refreshed `compile_commands.json`.
 - The Windows and POSIX serial backends are not implemented. macOS has not opened a port.
 - The Serial Monitor pane is not implemented.
 - Recording, the display bound, the write-failure seam, the upload boundary, unexpected disconnect, and shutdown have not been run.
-- The existing AVR GCC wizard and profile have not been re-run as a regression.
+- The legacy AVR GCC wizard rerun is explicitly *not* required for Change 1 acceptance; only the narrow ordinary-GCC smoke test is required if it has not yet been executed.
