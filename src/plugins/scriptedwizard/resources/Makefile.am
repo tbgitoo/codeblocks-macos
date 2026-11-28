@@ -6,7 +6,8 @@ else
 sdl_wizard_dir = sdl
 endif
 
-SUBDIRS = avr \
+SUBDIRS = arduino \
+	avr \
 	c_file \
 	console \
 	d \

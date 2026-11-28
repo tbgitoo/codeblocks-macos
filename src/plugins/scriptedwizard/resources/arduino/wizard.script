@@ -1,0 +1,128 @@
+////////////////////////////////////////////////////////////////////////////////
+//
+// Arduino project wizard
+//
+// Minimal external-build Arduino CLI project (no runtime board resolution in this pass).
+//
+////////////////////////////////////////////////////////////////////////////////
+
+function BeginWizard()
+{
+    local wiz_type = Wizard.GetWizardType();
+
+    if (wiz_type == wizProject)
+    {
+        local intro_msg = _("Welcome to the new Arduino project wizard!\n") +
+                          _("This wizard creates a minimal project that builds via arduino-cli.\n\n") +
+                          _("When you're ready to proceed, click \"Next\"...");
+
+        Wizard.AddInfoPage(_T("ArduinoIntro"), intro_msg);
+        Wizard.AddProjectPathPage();
+
+        // Force the compiler profile to arduino-cli (and only one default target).
+        Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false);
+    }
+    else
+        print(wiz_type);
+}
+
+function GetFilesDir()
+{
+    return _T("");
+}
+
+function GetGeneratedFile(file_index)
+{
+    local project_name = Wizard.GetProjectName();
+
+    if (file_index == 0)
+    {
+        // Body comes from a resource template file (no string-literal .ino body).
+        local path = Wizard.FindTemplateFile(_T("arduino/files/files-template"));
+        local buffer = IO.ReadFileContents(path);
+
+        // GenerateFile() appends one EOL after the returned contents; strip trailing EOL(s)
+        // from the template so we end up with exactly one terminating newline.
+        while (buffer.Length() > 0 && (buffer.Right(1) == _T("\n") || buffer.Right(1) == _T("\r")))
+            buffer = buffer.Mid(0, buffer.Length() - 1);
+
+        return project_name + _T(".ino") + _T(";") + buffer;
+    }
+    else if (file_index == 1)
+    {
+        // Body comes from a resource template file (no string-literal YAML body).
+        local path = Wizard.FindTemplateFile(_T("arduino/files/sketch.yaml"));
+        local buffer = IO.ReadFileContents(path);
+
+        while (buffer.Length() > 0 && (buffer.Right(1) == _T("\n") || buffer.Right(1) == _T("\r")))
+            buffer = buffer.Mid(0, buffer.Length() - 1);
+
+        return _T("sketch.yaml") + _T(";") + buffer;
+    }
+
+    return _T(""); // no more generated files
+}
+
+function SetupProject(project)
+{
+    // Generic external-build project requirements.
+    // Create libraries/ as an empty directory (no placeholder file required).
+    local libs_dir = project.GetBasePath() + wxFILE_SEP_PATH + _T("libraries");
+    if (!IO.DirectoryExists(libs_dir))
+        IO.CreateDirectory(libs_dir);
+
+    project.SetMakefileCustom(true);
+    project.SetAllowBuildWithoutSources(true);
+
+    // Ensure mcAskRebuildNeeded is empty at project level to avoid fallback to
+    // $make -q -f $makefile $target (which would incorrectly become arduino-cli.exe -q -f Makefile Build).
+    project.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
+
+    local build_cmd  = _T("arduino-cli compile --build-path build --libraries libraries");
+    local upload_cmd = _T("arduino-cli upload --input-dir build -p $(ARDUINO_PORT)");
+
+    local clean_cmd;
+    if (PLATFORM == PLATFORM_MSW)
+        clean_cmd = _T("cmd /c if exist build rmdir /s /q build");
+    else
+        clean_cmd = _T("rm -rf build");
+
+    // Configure Clean/DistClean at the project level (targets may override).
+    project.SetMakeCommandFor(mcClean, clean_cmd);
+    project.SetMakeCommandFor(mcDistClean, clean_cmd);
+
+    // Rename default target -> Build and make it commands-only.
+    if (!IsNull(project.GetBuildTarget(_T("default"))))
+        project.RenameBuildTarget(_T("default"), _T("Build"));
+
+    local build_target = project.GetBuildTarget(_T("Build"));
+    if (IsNull(build_target))
+        build_target = project.AddBuildTarget(_T("Build"));
+
+    build_target.SetTargetType(ttCommandsOnly);
+    build_target.SetMakeCommandFor(mcBuild, build_cmd);
+    build_target.SetMakeCommandFor(mcClean, clean_cmd);
+    build_target.SetMakeCommandFor(mcDistClean, clean_cmd);
+    build_target.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
+
+    // Add Upload target as commands-only.
+    local upload_target = project.GetBuildTarget(_T("Upload"));
+    if (IsNull(upload_target))
+        upload_target = project.AddBuildTarget(_T("Upload"));
+
+    upload_target.SetTargetType(ttCommandsOnly);
+    upload_target.SetMakeCommandFor(mcBuild, upload_cmd);
+    upload_target.SetMakeCommandFor(mcClean, clean_cmd);
+    upload_target.SetMakeCommandFor(mcDistClean, clean_cmd);
+    upload_target.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
+
+    // Virtual target All contains Build only.
+    local virtualTargets = wxArrayString();
+    virtualTargets.Add(_T("Build"), 1);
+    project.DefineVirtualBuildTarget(_T("All"), virtualTargets);
+
+    // Active target becomes Build.
+    project.SetActiveBuildTarget(_T("Build"));
+
+    return true;
+}
