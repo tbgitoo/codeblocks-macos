@@ -69,7 +69,7 @@ function SetupProject(project)
     // Create libraries/ as an empty directory (no placeholder file required).
     local libs_dir = project.GetBasePath() + wxFILE_SEP_PATH + _T("libraries");
     if (!IO.DirectoryExists(libs_dir))
-        IO.CreateDirectory(libs_dir);
+        IO.CreateDirectory(libs_dir,0755);
 
     project.SetMakefileCustom(true);
     project.SetAllowBuildWithoutSources(true);

@@ -1,8 +1,8 @@
 # Code::Blocks v4.4 — Arduino wizard, built by arduino-cli
 
-**Status: Implementation in progress. AllowBuildWithoutSources and the minimal Windows-runtime Arduino CLI compiler profile are implemented and runtime-verified. The manual zero-`ftSource` Build and physical Mega Upload pipeline is proven end-to-end, including the project-level `AskRebuildNeeded` fix and Upload artifact reuse. The Arduino wizard and serial monitor are not yet implemented.**
+**Status: Implementation in progress. AllowBuildWithoutSources and the minimal Windows-runtime Arduino CLI compiler profile are implemented and runtime-verified. The manual zero-`ftSource` Build and physical Mega Upload pipeline is proven end-to-end, including the project-level `AskRebuildNeeded` fix and Upload artifact reuse. The primary Arduino wizard is in the tree and writes that proven project shape for a fixed Uno FQBN. On Apple Silicon macOS, the wizard installation and the commands-only Build/Clean/Rebuild/Upload path are verified for the planned subset (with controlled limitations around static board identity and port selection). It does not yet detect the CLI, install a core, or record a connected board. The serial monitor pane is not yet implemented.**
 
-The legacy Arduino project wizard was retired in v3.5 and stays retired. This version adds a new wizard only after the manual project below is the one the wizard will generate. The sketch is edited in Code::Blocks. Arduino CLI compiles, resolves libraries, detects a connected board, uploads, and provides the serial session. The existing AVR GCC wizard and the `avr-gcc` compiler profile stay as they are.
+The legacy Arduino project wizard was retired in v3.5 and stays retired. The new wizard's primary generator is in the tree. It writes the project shape proven by the manual Windows pipeline, with `default_fqbn: arduino:avr:uno` and no remembered port. Toolchain detection, core install, and the connected-board page are still to come. The sketch is edited in Code::Blocks. Arduino CLI compiles, resolves libraries, and uploads; serial monitoring in the IDE is outside the current pass. The existing AVR GCC wizard and the `avr-gcc` compiler profile stay as they are.
 
 **Question this version answers:** what has to change in Code::Blocks when the build is an external project tool, `arduino-cli`, rather than GCC or any other compiler that Code::Blocks drives one source file at a time?
 
@@ -50,6 +50,130 @@ Runtime verification for Change 1:
   - Code::Blocks `--target=Upload` against the physical Mega runs `arduino-cli upload --input-dir build -p <resolved-port>` with status 0, and does not precede Upload with `arduino-cli compile`.
   - A second Upload reuses the existing artifact: HEX/ELF/`compile_commands.json` SHA256 hashes remain byte-for-byte identical (no regeneration; no recompilation).
   - Architectural conclusion proven by the Uno-vs-Mega proof: changing only runtime port-address is not sufficient when the connected board’s FQBN differs from the project’s build identity `default_fqbn`.
+
+## macOS (Apple Silicon) M1 acceptance
+
+The M1-relevant Arduino CLI acceptance work was repeated on Apple Silicon macOS. Most of the implementation is portable, and two integration defects discovered on macOS were fixed and verified end-to-end for the planned subset.
+
+### macOS environment and direct Arduino CLI verification
+
+Homebrew Arduino CLI was installed successfully:
+
+- `/opt/homebrew/bin/arduino-cli`
+- `arduino-cli 1.6.0`
+- Commit: Homebrew
+- Date: 2026-11-10T15:27:00Z
+
+The installed AVR core was:
+
+- `arduino:avr 1.8.6`
+
+The available latest version was `1.8.8`, and the existing `1.8.6` installation was deliberately left unchanged during testing.
+
+Direct board discovery was tested with:
+
+- `arduino-cli board list --format json`
+
+The connected board was correctly identified as:
+
+- `Arduino Mega or Mega 2560`
+- FQBN: `arduino:avr:mega`
+
+The initial detected serial port was:
+
+- `/dev/cu.usbmodem1101`
+
+Other unrelated serial devices were also returned, demonstrating that the board data in the JSON result is needed to distinguish the actual Arduino from unrelated serial ports.
+
+Direct CLI compilation was tested with:
+
+- `arduino-cli compile --fqbn arduino:avr:mega ~/Documents/Arduino/M1MacTest`
+
+Compilation succeeded.
+
+### macOS defect 1: Arduino wizard missing (resource Makefile generation)
+
+Initially, the Arduino project wizard did not appear in **File -> New -> Project** even though `config.script` contained the unconditional registration:
+
+`RegisterWizard(wizProject, _T("arduino"), _("Arduino project"), _("Embedded Systems"));`
+
+After investigation, the Arduino scripted wizard resource existed in source (including `wizard.xrc`), but `configure.ac` was missing the entry needed to generate `src/plugins/scriptedwizard/resources/arduino/Makefile`. As a result, Arduino wizard resources were not installed by the configured build.
+
+This is recorded as **IMPLEMENTED and VERIFIED on macOS**.
+
+### macOS defect 2: incorrect `IO.CreateDirectory` call in the wizard
+
+The wizard then failed in `SetupProject()` at `IO.CreateDirectory(libs_dir);` with:
+
+- `Wrong number of arguments to 'IO::CreateDirectory' - expected 3 given 2`
+
+An experimental attempt using `IO.CreateDirectory(libs_dir, true);` failed with:
+
+- `Extract int in 'IO::CreateDirectory' failed for index 3`
+
+The binding investigation established the correct Squirrel API signature and the wizard call was corrected accordingly. This is recorded as **IMPLEMENTED and VERIFIED** (no macOS conditional required).
+
+### Generated macOS project verification
+
+After both fixes, the Arduino wizard successfully created a project named `ggh`.
+
+The generated project directory contained:
+
+- `ggh.cbp`
+- `ggh.ino`
+- `libraries/`
+- `sketch.yaml`
+
+The `libraries/` directory was successfully created as an empty directory. Its permissions were `drwxr-xr-x`, consistent with the `0755` directory-permissions argument.
+
+### Code::Blocks Build / Clean / Rebuild (commands-only targets)
+
+Build was run from inside Code::Blocks using the generated **Build** target:
+
+- The build log showed `Build in ggh (compiler: Arduino CLI)`
+- The command invoked `arduino-cli compile --build-path build --libraries libraries`
+- Status was 0 with zero errors
+
+Clean was tested from inside Code::Blocks and the macOS/Unix clean command `rm -rf build` worked correctly.
+
+Rebuild was tested from inside Code::Blocks and succeeded.
+
+Build, Clean, and Rebuild are recorded as PASSED on macOS.
+
+### Upload test and port-change evidence (controlled limitation)
+
+The generated Upload command uses:
+
+- `arduino-cli upload --input-dir build -p $(ARDUINO_PORT)`
+
+For the controlled M1 upload test, `ARDUINO_PORT` was supplied as a project variable.
+
+An important runtime observation occurred during testing:
+
+- The Arduino was initially detected at `/dev/cu.usbmodem1101`
+- After disconnect/reconnect, it appeared at `/dev/cu.usbmodem101`
+
+The project variable was updated to the currently detected port and Upload was then run from inside Code::Blocks. Upload completed successfully with status 0 and zero errors.
+
+Upload is recorded as PASSED on macOS.
+
+This port change is concrete acceptance evidence that serial port identifiers observed in one connection become stale after reconnect. Runtime board/port discovery remains future work for the intended final product behavior.
+
+### `sketch.yaml` / FQBN finding (generated Uno is a placeholder in this pass)
+
+The generated `sketch.yaml` contained `default_fqbn: arduino:avr:uno`.
+
+The actual connected board for the M1 test was `arduino:avr:mega`.
+
+For the controlled upload test, the test project’s `sketch.yaml` was manually changed to `default_fqbn: arduino:avr:mega`.
+
+This reproduces the same class of problem previously observed on Windows with stale or wrong default board identity: the generated Uno value is a placeholder/current limitation, not the intended final board-selection mechanism.
+
+M1 cross-platform conclusion:
+
+- The core Arduino CLI integration and wizard-generated project flow work on Apple Silicon macOS.
+- The two macOS integration defects were discovered during acceptance and are recorded as implemented+verified.
+- Runtime board/FQBN/port discovery remains intentionally deferred (serial monitor is not part of this pass).
 
 ---
 
@@ -369,21 +493,35 @@ The attribute is omitted when the value is false, which is the same rule as `mak
 
 ## 5. Wizard
 
-Not implemented. The manual Build+Upload pipeline is now sufficiently proven to begin the wizard implementation. The wizard must still generate the already-proven project shape, including explicitly empty `AskRebuildNeeded` at both project level and target level (target-level emptiness alone is not sufficient because Code::Blocks falls back to the project-level make command).
+The primary wizard is in the tree (`2134541134`, "arduino wizard primary implementation"). It is registered beside AVR and generates the project shape already proven by hand on Windows. A run of File -> New -> Project through this script, followed by a build of that generated project, is not recorded in this plan.
 
-When the wizard is implemented, it is a Scripted Wizard registered beside AVR:
+What the landed script does:
+
+- Pages, in order: an introduction, the project-path page, and `Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false)`. Debug and Release are not offered. There is no Homebrew page, no `AutoDetectCompiler` stop, no AVR-core page, and no board-list page.
+- `GetGeneratedFile` writes `<name>.ino` from `files/files-template` (empty `setup` / `loop`) and `sketch.yaml` from `files/sketch.yaml`. That template is only `default_fqbn: arduino:avr:uno`. It does not write `default_port`.
+- `SetupProject` creates an empty `libraries/` directory, calls `SetMakefileCustom(true)` and `SetAllowBuildWithoutSources(true)`, and clears `AskRebuildNeeded` on the project and on both targets.
+- Build command: `arduino-cli compile --build-path build --libraries libraries`. Upload command: `arduino-cli upload --input-dir build -p $(ARDUINO_PORT)`. Nothing in this pass sets `ARDUINO_PORT` from `arduino-cli board list`.
+- Clean and DistClean: `cmd /c if exist build rmdir /s /q build` when `PLATFORM == PLATFORM_MSW`, and `rm -rf build` otherwise. The Unix command is in the script. It has not been run.
+- `default` is renamed to `Build`. `Upload` is added. Both are `ttCommandsOnly`. Virtual target `All` is `Build` only. The active target is `Build`.
+- The project compiler is `arduino-cli` because `RunProjectWizard` applies the compiler page before `SetupProject`. `AddBuildTarget("Upload")` copies that project compiler. The script does not call `SetCompilerID` itself.
+- `*.ino` is in the C/C++ lexer mask. `.ino` is not added to `FileTypeOf()`.
+- `mcCompileFile` is left unset. Compile-current-file still does not read that command.
+
+The remaining pages are not in this pass. They stay as specified below. The script header says this pass has no runtime board resolution.
+
+The wizard is a Scripted Wizard registered beside AVR:
 
 ```text
 src/plugins/scriptedwizard/resources/config.script
     RegisterWizard(wizProject, _T("arduino"), _("Arduino project"), _("Embedded Systems"));
 ```
 
-`src/plugins/scriptedwizard/resources/Makefile.am` gains an `arduino` subdirectory. That subdirectory installs `wizard.script`, `wizard.xrc`, `logo.png`, `wizard.png`, and the sketch template, following `resources/d/Makefile.am` and `resources/avr/Makefile.am`. The images may be copies of the AVR wizard images.
+`src/plugins/scriptedwizard/resources/Makefile.am` has an `arduino` subdirectory. That subdirectory installs `wizard.script`, `wizard.xrc`, `logo.png`, `wizard.png`, and the sketch template, following `resources/d/Makefile.am` and `resources/avr/Makefile.am`. The images may be copies of the AVR wizard images.
 
-Page order:
+Full page order. Pages 1, 2, and 6 are in the landed script. Pages 3–5 are not.
 
-1. Introduction. The build tool is Arduino CLI. The default board is an Arduino Uno (`arduino:avr:uno`). Debug and Release are not offered.
-2. Project path. The directory name and the `.ino` name are the project name.
+1. Introduction. In the landed script this page says the wizard creates a minimal project that builds via `arduino-cli`. The default board, `arduino:avr:uno`, is the `sketch.yaml` template rather than text on this page. Debug and Release are not offered.
+2. Project path. The directory name and the `.ino` name are the project name. This page is in the landed script.
 3. Toolchain. macOS uses `Wizard.MacBrewFormula("arduino-cli")`, and the existing explicit install when the formula is missing. Windows only detects. Both then call `Wizard.AutoDetectCompiler("arduino-cli")` and stop unless `found=1`, `detected=1`, and the master path is non-empty.
 4. AVR core. `arduino-cli core list` is run with `IO.ExecuteAndGetOutput`. When `arduino:avr` is absent, the wizard offers `arduino-cli core update-index` and `arduino-cli core install arduino:avr`. Nothing is downloaded until the user accepts. The page does not advance when the core is still absent.
 5. Connected board. The page runs `arduino-cli board list --format json` through `IO.ExecuteAndGetOutput`. There is no `--json` flag on this CLI. The human-readable form is only a fallback when the JSON array cannot be read. The captured document, one physical Mega, is a one-element array. `--discovery-timeout 5s` returned the same document. Each element is one port:
@@ -405,7 +543,7 @@ port.hardware_id
    - One port and one `matching_boards` entry with an FQBN: write that FQBN and `port.address`. The connected board is `arduino:avr:mega`, not `arduino:avr:uno`.
    - One port and no usable FQBN: not observed on this board. The port would be written, and the FQBN would stay `arduino:avr:uno` for the user to edit.
    - Several port objects, or several `matching_boards` entries on one port: not observed. The page still uses `Wizard.AddGenericSingleChoiceListPage` (or `FillContainerWithChoices`) and lists `port — board name`. No new selector widget and no new C++.
-6. The compiler page is `Wizard.AddCompilerPage(_T("arduino-cli"), _T("arduino-cli"), false, false)`. One profile, and the configuration checkboxes hidden. `GetWantDebug()` and `GetWantRelease()` are then false, so `RunProjectWizard` creates a single `default` target instead of Debug and Release. `Wizard.SetCompilerDefault()` ignores its argument and restores the IDE default, so it is not used to select this profile.
+6. The compiler page is already in the landed script, called as `Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false)`. `FillCompilerControl` treats the first argument as a compiler id and the second as the list of valid ids. The profile id is `arduino-cli` and its display name is `Arduino CLI`, so the first argument does not match `GetID()`. With only one valid id, the combo has one entry and the selection stays on it. The configuration checkboxes are hidden. `GetWantDebug()` and `GetWantRelease()` are then false, so `RunProjectWizard` creates a single `default` target instead of Debug and Release. `Wizard.SetCompilerDefault()` ignores its argument and restores the IDE default, so it is not used to select this profile.
 
 Before Upload or Serial Monitor, one script runs `arduino-cli board list --format json` with the project's Arduino CLI. It reads `default_fqbn` and the remembered `default_port`. It returns a `port.address` string and does not interpret it as a Windows COM name. A Windows move from `COM3` to `COM5`, or a macOS move from one `/dev/cu.usbmodem…` path to another, is the same case: the remembered address is gone and the list has a new one. Discovery is not repeated for Build or Clean, and nothing polls in the background.
 
@@ -492,9 +630,9 @@ The reader thread does not touch a wx control. It copies the bytes it read and p
 
 The sketch template is the usual empty `setup` / `loop`. `*.ino` is added to the file mask of `src/sdk/resources/lexers/lexer_cpp.xml` so the sketch is highlighted as C/C++. `.ino` is not added to `FileTypeOf()`. The internal compiler is not invited to compile the sketch.
 
-`SetAllowBuildWithoutSources` is the generic `cbProject` method from Change 1, bound beside `SetMakefileCustom`. There is no Arduino-specific binding. v4.4 does not add a Project-settings checkbox. A hand-written project sets the same attribute in the `.cbp`, or calls the method from the scripting console.
+`SetAllowBuildWithoutSources` is the generic `cbProject` method from Change 1, bound beside `SetMakefileCustom`. There is no Arduino-specific binding. v4.4 does not add a Project-settings checkbox. A hand-written project sets the same attribute in the `.cbp`, or calls the method from the scripting console. The landed script already calls `SetAllowBuildWithoutSources(true)`.
 
-The rest of project creation uses bindings that already exist: `SetMakefileCustom`, `SetMakeCommandFor`, `SetCompilerID`, `SetTargetType`, `AddBuildTarget`, `RenameBuildTarget`, `DefineVirtualBuildTarget`, `AddGenericSingleChoiceListPage`, `FillContainerWithChoices`, `AutoDetectCompiler`, the Homebrew helpers, and `IO.ExecuteAndGetOutput`. The monitor pane is separate and is not added until this plan is reviewed.
+The landed script uses `SetMakefileCustom`, `SetMakeCommandFor`, `SetTargetType`, `AddBuildTarget`, `RenameBuildTarget`, and `DefineVirtualBuildTarget`. The remaining pages still use `AddGenericSingleChoiceListPage`, `FillContainerWithChoices`, `AutoDetectCompiler`, the Homebrew helpers, and `IO.ExecuteAndGetOutput`. The monitor pane is separate and is not added until this plan is reviewed.
 
 ---
 
@@ -504,7 +642,7 @@ The rest of project creation uses bindings that already exist: `SetMakefileCusto
 |---|---|
 | `src/plugins/compilergcc/resources/compilers/compiler_arduino-cli.xml` | New profile. Searches `PATH` and the Homebrew bin directories. Program C is `arduino-cli`. |
 | `src/plugins/compilergcc/resources/compilers/options_arduino-cli.xml` | Program names, dependency/PCH switches, and the existing GCC diagnostic regexes. No compile or link templates. |
-| `src/plugins/scriptedwizard/resources/arduino/` | New wizard script, board/port page, images, and sketch template. |
+| `src/plugins/scriptedwizard/resources/arduino/` | Primary wizard, in the tree. Introduction, project path, compiler page, `.ino` and `sketch.yaml` templates, empty `libraries/`, Build and Upload targets. No board/port page yet. |
 | `src/plugins/scriptedwizard/resources/config.script` | Registers "Arduino project" under Embedded Systems. |
 | `src/plugins/scriptedwizard/resources/Makefile.am` | Adds the `arduino` wizard directory. |
 | `src/sdk/resources/lexers/lexer_cpp.xml` | Adds `*.ino` to the C/C++ file mask. |
@@ -521,35 +659,32 @@ The rest of project creation uses bindings that already exist: `SetMakefileCusto
 
 ## 7. Milestones
 
-Order is fixed: prove the build, prove libraries, then the wizard, then a real board, then upload, then the monitor. The manual M1 Build+Upload pipeline is now VERIFIED and COMPLETE, so wizard implementation is the next step.
+Order is fixed: prove the build, prove libraries, then the wizard, then a real board, then upload, then the monitor. The manual M1 Build+Upload pipeline is VERIFIED and COMPLETE. The primary wizard generator is in the tree. The remaining wizard work is toolchain detection, core install, and the connected-board page. The monitor stays after those.
 
 | | Objective | Result on this machine |
 |---|---|---|
-| M1 | Compiler profile and the manual custom-build path. Build goes through `CompilerValid("arduino-cli")`, the custom command, `arduino-cli compile`, the existing GCC regex, and a click on the `.ino` line. No wizard. | VERIFIED and COMPLETE for the manual pipeline: the persistent `StepperSketch-NoSources` proof builds via `AllowBuildWithoutSources` and the `arduino-cli` compiler profile, the Build log’s rebuild-check pre-invocation is eliminated by explicitly empty project+target `AskRebuildNeeded`, and Code::Blocks `--target=Upload` succeeds against the physical Mega while reusing the existing build artifact (HEX/ELF/`compile_commands.json` hashes unchanged after a second Upload). Next work: implement the Arduino wizard to generate the same proven project shape. |
+| M1 | Compiler profile and the manual custom-build path. Build goes through `CompilerValid("arduino-cli")`, the custom command, `arduino-cli compile`, the existing GCC regex, and a click on the `.ino` line. No wizard. | VERIFIED and COMPLETE for the manual pipeline: the persistent `StepperSketch-NoSources` proof builds via `AllowBuildWithoutSources` and the `arduino-cli` compiler profile, the Build log’s rebuild-check pre-invocation is eliminated by explicitly empty project+target `AskRebuildNeeded`, and Code::Blocks `--target=Upload` succeeds against the physical Mega while reusing the existing build artifact (HEX/ELF/`compile_commands.json` hashes unchanged after a second Upload). That proof project was prepared by hand. It was not created by the wizard. |
 | M2 | Project-local library. Compile real StepperDriver from `./libraries`. | Passed from `FillingInterfaceArduino\libraries\StepperDriver` 1.4.1, with no non-core dependency. The library diagnostic matched `Compiler error (2)`. The IDE click was not repeated on that `.cpp`. BMP280 sibling resolution also passed and does not gate M1. |
 | Change 1 | A project may set `AllowBuildWithoutSources`. Build, Rebuild, Clean, and a virtual target then pass the source-presence gate, including when the project has zero units. Run and Debug do not. | Implemented. Full Windows All build passes, the freshly built IDE launches, and the focused AllowBuildWithoutSources scripting/property/persistence regression test passes 17/17. Runtime checks: 1–7 PASS; Check 8 regression scope PASS (AVR GCC wizard rerun not required; narrow ordinary-GCC smoke test pending only if it was not explicitly executed). Check 9 PASS via the prepared `StepperSketch-NoSources` proof using the Windows-runtime Arduino CLI compiler profile. Checks 1–8 do not use Arduino. |
-| M3 | Wizard creates `<name>.ino`, `<name>.cbp`, `sketch.yaml`, empty `libraries\`, and the Build and Upload targets, and sets `AllowBuildWithoutSources`. | Not started. Next milestone after Change 1 and the M1 manual Build/Upload prerequisites are complete. |
-| M4 | Detect or install Arduino CLI as already specified. Install `arduino:avr` only after confirmation. | Not started. This machine already had CLI 0.31.0 and core 1.8.6. |
-| M5 | Detect a connected AVR board and obtain a usable port and, when the CLI gives one, an FQBN. | Passed at the CLI for one board: COM3, `Arduino Mega or Mega 2560`, `arduino:avr:mega`. The default and 5s JSON documents match. Zero boards was the earlier `[]`. Several boards were not observed. The wizard page is not written yet. |
+| M3 | Wizard creates `<name>.ino`, `<name>.cbp`, `sketch.yaml`, empty `libraries\`, and the Build and Upload targets, and sets `AllowBuildWithoutSources`. | Primary generator is in the tree. It writes those files, the two `ttCommandsOnly` targets, empty `AskRebuildNeeded` on the project and on both targets, and `allow_build_without_sources`. `sketch.yaml` is the fixed Uno FQBN and has no `default_port`. On Apple Silicon macOS, the wizard is installed, creates a project (named `ggh`), and the generated commands-only Build/Clean/Rebuild path succeeds. Upload works when the test project’s `default_fqbn` and `ARDUINO_PORT` are set to match the currently connected board. |
+| M4 | Detect or install Arduino CLI as already specified. Install `arduino:avr` only after confirmation. | Not in the primary wizard. Windows is specified to detect and stop when the CLI is absent. macOS is specified to use the existing Homebrew confirmation. This machine already had CLI 0.31.0 and core 1.8.6. |
+| M5 | Detect a connected AVR board and obtain a usable port and, when the CLI gives one, an FQBN. | Passed at the CLI for one board: COM3, `Arduino Mega or Mega 2560`, `arduino:avr:mega`. The default and 5s JSON documents match. Zero boards was the earlier `[]`. Several boards were not observed. The wizard board page is not written yet. |
 | M6 | Build the sketch and the project-local library only through Arduino CLI, including with the board unplugged. | The unplugged compile passed (`sketch.yaml` FQBN, no `-b`). |
 | M7 | Upload an existing artifact to a physical board and show the new firmware running. | Flash of HardwareBlink passed: `upload --input-dir build` wrote the existing 1544-byte hex through avrdude and did not recompile. The LED was not visible. Execution is the later round trip: `READY`, `TEST123`, `RX: TEST123`. Blink remains a smoke test. |
 | M8 | Code::Blocks serial pane: bidirectional, chosen baud and line ending, interval files, and Upload that releases and reacquires the port. | Round trip passed on the Mega through `arduino-cli monitor`: `READY`, `TEST123`, `RX: TEST123`, at 9600 and 115200. Enter on that CLI sent CRLF. The pane, the incoming-only files, and the upload boundary are not implemented. |
 | M9 | Clean removes `build\` only. `libraries\` and `serial-logs\` stay. The existing AVR GCC wizard and profile still behave as before. | Clean passed on the proof project for `build\` and `libraries\`. `serial-logs\` did not exist yet. The AVR wizard was not re-run. |
 
 ---
-Next implementation order after Change 1 (plan-only, no additional source changes in this pass):
+Next implementation order. The primary generator above is already in the tree. What remains of the wizard:
 
-A. Implement the Arduino wizard to generate the already-proven project shape, including:
-   - `compiler="arduino-cli"`, `SetMakefileCustom(true)`, `SetAllowBuildWithoutSources(true)`
-   - Build and Upload as `ttCommandsOnly`
-   - explicitly empty `AskRebuildNeeded` at both project level and target level
-   - Build command: `arduino-cli compile --build-path build --libraries libraries`
-   - Upload uses the runtime-resolved `port.address` (not a hard-coded COM port)
-   - `sketch.yaml` preserves `default_fqbn` as build identity; `default_port` is only a remembered preference
+A. Toolchain page. On Windows, `AutoDetectCompiler("arduino-cli")` and stop unless `found=1`, `detected=1`, and the master path is non-empty. On macOS, `Wizard.MacBrewFormula("arduino-cli")` and the existing install confirmation first. This version does not download Arduino CLI on Windows.
+B. AVR core page. `arduino-cli core list`. Offer `core update-index` and `core install arduino:avr` only after the user accepts. Do not advance while the core is absent.
+C. Connected-board page. `arduino-cli board list --format json`. No board still creates the project with `arduino:avr:uno` and no `default_port`. One recognised board writes that FQBN and `port.address`.
+D. Before Upload, resolve `port.address` into `ARDUINO_PORT` without saving that address into the `.cbp` or rewriting `default_fqbn`. The landed Upload command already contains `-p $(ARDUINO_PORT)` and does not set the variable.
 
 ## 8. Acceptance
 
-v4.4 is accepted when a real AVR board has been through this workflow. Items already shown on this machine are marked. Items that need a plugged-in board are not.
+v4.4 is accepted when a real AVR board has been through this workflow. Items already shown on this machine are marked. Items that need a plugged-in board are not. The primary wizard script is in the tree, and a wizard-created project build has been recorded on Apple Silicon macOS for the planned subset.
 
 1. File -> New -> Project contains Arduino project under Embedded Systems.
 2. The retired Arduino wizard is not restored.
@@ -794,7 +929,7 @@ Deferred, and not part of v4.4:
 
 Still open, and blocking implementation or acceptance:
 
-- The Arduino wizard is not started yet. It must generate the already-proven project shape, including explicitly empty project-level AND target-level `AskRebuildNeeded` and the correct FQBN/build-identity behavior (Upload must use runtime-resolved `port.address`; `default_fqbn` must not be silently switched when another board appears).
+- The primary wizard generator is in the tree, including empty project-level and target-level `AskRebuildNeeded`, and a fixed `default_fqbn: arduino:avr:uno`. Still open: Windows CLI detection, the macOS Homebrew confirmation, AVR core install after confirmation, the board-list page, writing `default_port` and a detected FQBN, and setting `ARDUINO_PORT` from `board list` before Upload. A detected FQBN must not silently replace `default_fqbn` when the remembered port names a different board. Runtime board/FQBN/port discovery remains intentionally deferred until the Serial Monitor/recording architecture work is in scope.
 - The Windows and POSIX serial backends are not implemented. macOS has not opened a port.
 - The Serial Monitor pane is not implemented.
 - Recording, the display bound, the write-failure seam, the upload boundary, unexpected disconnect, and shutdown have not been run.
