@@ -78,8 +78,11 @@ function SetupProject(project)
     // $make -q -f $makefile $target (which would incorrectly become arduino-cli.exe -q -f Makefile Build).
     project.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
 
+    // Arduino-managed identity marker used by the runtime Arduino plugin.
+    // Must be identity-only (no FQBN/port/baud/runtime state).
+    project.AddToExtensions(_T("arduino/managed:value=true"));
+
     local build_cmd  = _T("arduino-cli compile --build-path build --libraries libraries");
-    local upload_cmd = _T("arduino-cli upload --input-dir build -p $(ARDUINO_PORT)");
 
     local clean_cmd;
     if (PLATFORM == PLATFORM_MSW)
@@ -104,17 +107,6 @@ function SetupProject(project)
     build_target.SetMakeCommandFor(mcClean, clean_cmd);
     build_target.SetMakeCommandFor(mcDistClean, clean_cmd);
     build_target.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
-
-    // Add Upload target as commands-only.
-    local upload_target = project.GetBuildTarget(_T("Upload"));
-    if (IsNull(upload_target))
-        upload_target = project.AddBuildTarget(_T("Upload"));
-
-    upload_target.SetTargetType(ttCommandsOnly);
-    upload_target.SetMakeCommandFor(mcBuild, upload_cmd);
-    upload_target.SetMakeCommandFor(mcClean, clean_cmd);
-    upload_target.SetMakeCommandFor(mcDistClean, clean_cmd);
-    upload_target.SetMakeCommandFor(mcAskRebuildNeeded, _T(""));
 
     // Virtual target All contains Build only.
     local virtualTargets = wxArrayString();
