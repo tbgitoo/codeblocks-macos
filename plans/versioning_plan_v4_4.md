@@ -21,7 +21,6 @@ Still to implement:
 - Wizard toolchain detection/install page.
 - AVR core detection/install page.
 - Creation-time connected-board page.
-- Explicit Arduino-managed project marker under `.cbp` `Extensions`.
 - Compiled runtime Arduino plugin at `plugins/arduino/`, including its private configured-`arduino-cli` executable resolver.
 - Compiled runtime Arduino plugin at `plugins/arduino/` owns runtime board resolution and the Upload action.
 - Serial Monitor pane and recording.
@@ -30,7 +29,7 @@ The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC 
 
 ## Architectural decision
 
-v4.4 has two deliberately separate execution paths.
+v4.4 has separate responsibilities for BUILD (generic compilation) and RUN (runtime hardware execution delegation). The RUN portion is handled through a small generic Alternative Run Provider boundary, with the runtime hardware execution owned by the compiled runtime Arduino plugin at `plugins/arduino/`.
 
 ```text
 Arduino project
@@ -41,15 +40,40 @@ Arduino project
     |           arduino-cli compile
     |           compiler diagnostic parsing
     |
-    +-- HARDWARE PATH
-            Arduino plugin: compiled runtime plugin at plugins/arduino/
-                project recognition
-                board discovery
-                FQBN reconciliation
-                current port resolution
-                Upload
-                later: Serial Monitor and recording
+    +-- RUN PATH
+            Generic Alternative Run Provider seam
+                |
+                +-- Arduino provider in plugins/arduino/
+                        project recognition
+                        board discovery
+                        FQBN reconciliation
+                        current port resolution
+                        Run = upload existing artifact
+                        later: physical board vs simulator choice
+                        later: Serial Monitor and recording
+
+Build and Run
+    |
+    +-- normal Build
+            |
+            +-- successful Build only
+                    |
+                    +-- Alternative Run Provider
+                            |
+                            +-- Arduino Run = upload artifact
 ```
+
+### Alternative Run Provider decision (investigation result recorded)
+The desired model “Build and Run == Build + upload (provider-owned)” is supported through a small generic Alternative Run Provider seam.
+
+- No persistent project option such as `allow_run_without_debuggee_sources` is added.
+- The existing Arduino-managed project identity marker in `.cbp` `Extensions` remains the only persistent identity used for Arduino-provider recognition.
+- If an Alternative Run Provider accepts the project, the provider owns Run/Build-and-Run execution; provider failure/refusal must never fall back to conventional host executable launch.
+
+Architectural invariant (required):
+- Alternative Run *handled* means conventional host-run queuing is not performed (i.e., provider-handled execution must not be interpreted as conventional `Run() == 0 -> DoRunQueue(...)` success).
+- If the provider fails/refuses/busy after accepting, conventional host execution must still not occur.
+- Ordinary projects remain unchanged; ordinary zero-source projects remain non-runnable.
 
 This split is final for v4.4:
 
@@ -62,7 +86,7 @@ Investigation result (retaining visible “Upload” as a normal `ProjectBuildTa
 Code::Blocks routes normal Build execution through `CompilerGCC`’s target command queue. The only relevant build/target hooks identified (`cbEVT_BUILDTARGET_SELECTED`, `cbEVT_COMPILER_STARTED`, `cbEVT_COMPILER_FINISHED`) are notification-only and do not provide veto/capture/replacement semantics before `CompilerGCC` commits to generating and running the selected target’s commands. Therefore v4.4 does not keep “Upload” as a normal `ProjectBuildTarget`, even if it remains visually named in historical templates.
 
 Batch-build consequence and no-plugin behavior:
-- Because v4.4’s wizard does not generate a final `Upload` build target, headless invocations like `codeblocks --build --target Upload ...` are not part of the v4.4 Arduino architecture. The only supported Upload path is the plugin-owned Arduino action exposed by `plugins/arduino/`.
+- Because v4.4’s wizard does not generate a final `Upload` build target, headless invocations like `codeblocks --build --target Upload ...` are not part of the v4.4 Arduino architecture. Arduino hardware execution is primarily exposed through Run and Build-and-Run via the Alternative Run Provider, with an explicit Arduino Upload UI alias optional if it calls the same provider-owned execution logic.
 - If `plugins/arduino/` is missing/unavailable, Build/Clean/Rebuild remain normal custom-build behavior; no Upload hardware action is available, and nothing falls through to an inherited or malformed `Upload` make command.
 - Runtime port addresses remain in memory for the current hardware operation.
 - `sketch.yaml` remains authoritative for persistent Arduino build identity.
@@ -124,7 +148,10 @@ It does not bypass:
 - Build-and-Run checks;
 - Debug checks.
 
-`ProjectHasDebuggeeSources()` remains unchanged. A zero-source external-build project can Build and Clean, but still cannot Run or Debug a leftover executable.
+`ProjectHasDebuggeeSources()` remains unchanged for the conventional Run/Debug execution paths.
+
+- Ordinary zero-source external-build projects can Build and Clean, but still cannot Run or Debug a leftover executable.
+- Arduino-managed projects with an Alternative Run Provider available may support Run and Build-and-Run via provider-owned upload, without adding any `allow_run_without_debuggee_sources` project option.
 
 ### 1.3 Verified Change 1 behavior
 
@@ -136,7 +163,7 @@ Runtime checks passed for:
 4. Save/close/reopen preserved the property.
 5. Batch build reached the custom command.
 6. Invalid compiler still blocked execution.
-7. Run and Debug remained refused.
+7. Run and Debug remained refused for ordinary zero-source projects (Arduino-managed Run/Build-and-Run is handled by the Alternative Run Provider seam, not by `AllowBuildWithoutSources`).
 8. Existing ordinary project behavior remained unchanged for the intended regression scope.
 9. Arduino `.ino` project with no dummy `.cpp` built successfully and resolved project-local StepperDriver.
 
@@ -413,10 +440,13 @@ This is NOT the scripted project wizard at `src/plugins/scriptedwizard/resources
 
 ### 5.1 Initial UI
 
-The first plugin-owned hardware action is conceptually:
+Arduino hardware execution is available through the normal Code::Blocks Run and Build-and-Run actions via the Alternative Run Provider seam.
+
+Optionally (for discoverability), the plugin may also expose an Arduino-specific UI alias conceptually equivalent to:
 
 ```text
-Project -> Arduino -> Upload
+Run / Build and Run (provider-owned)
+and optionally: Project -> Arduino -> Upload (alias)
 ```
 
 The exact menu placement is implementation-defined, but the action appears only for an active project carrying the Arduino-managed `Extensions` marker.
@@ -458,9 +488,9 @@ Rules:
 
 The resolver does not scan COM ports, `/dev`, WMI, IOKit, or USB independently. It uses only Arduino CLI discovery.
 
-### 5.3 Upload action
+### 5.3 Provider-owned Run / Upload operation
 
-Upload uses the existing artifact and never compiles.
+Run (Arduino v4.4 implementation) uploads the existing build artifact and never compiles. An explicit Arduino Upload UI alias (if present) must call the same provider-owned execution logic.
 
 After resolution, the plugin constructs a literal command:
 
@@ -648,7 +678,7 @@ Serial Monitor remains not implemented.
 | `configure.ac` | Generates Arduino wizard resource Makefile. |
 | `src/sdk/resources/lexers/lexer_cpp.xml` | Adds `*.ino` to C/C++ highlighting only. |
 | `src/include/cbproject.h`, `src/sdk/cbproject.cpp`, `src/sdk/projectloader.cpp` | Generic `AllowBuildWithoutSources`; existing Extensions support. |
-| `src/plugins/compilergcc/compilergcc.cpp` | Generic source-gate checks only; no Arduino hardware logic. |
+| `src/plugins/compilergcc/compilergcc.cpp` | Generic source-gate checks plus Alternative Run Provider handoff integration; no Arduino hardware logic. |
 | `src/sdk/scripting/bindings/scriptbindings.cpp` | Project scripting bindings including `AllowBuildWithoutSources` and Extensions helper. |
 | `plugins/arduino/` | Compiled runtime Arduino hardware operations (plugin name: `arduino`): project recognition, board discovery, FQBN reconciliation, port resolution, Upload action, and later Serial Monitor/recording. Also includes plugin build/install integration (Automake `Makefile.am`, `SUBDIRS`, `configure.ac` registration where required, and platform packaging resources) as a normal compiled-plugin component. |
 | `src/include/pipedprocess.h`, `src/sdk/pipedprocess.cpp` | Existing process infrastructure reused by plugin. |
@@ -672,7 +702,7 @@ Unchanged in intent:
 | M1 | Prove compiler profile, custom Build, zero-`ftSource` path, diagnostics, and physical upload mechanics. | Build path complete. Historical Upload proof complete; dispatch mechanism superseded. |
 | M2 | Project-local StepperDriver and dependency behavior. | Passed. BMP280 sibling dependency test also passed. |
 | Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
-| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Primary generator exists; final removal of Upload target and addition of marker pending. |
+| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Build-and-Run reaches the known conventional no-debuggee-source refusal until the Alternative Run Provider seam is implemented. |
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Pending. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | CLI discovery proven; wizard page and plugin resolver pending. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
@@ -689,23 +719,30 @@ Unchanged in intent:
 2. Add wizard toolchain page.
 3. Add AVR core page.
 4. Add creation-time board page writing FQBN only.
-5. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
+5. Implement the generic Alternative Run Provider seam and prove it with a bounded non-Arduino test provider:
+   - validate provider acceptance allows Build-and-Run to proceed through the existing Build path;
+   - validate provider handling replaces the conventional Run continuation (no host executable is queued);
+   - validate failure/cancellation does not fall back to conventional host execution.
+6. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
    - investigate and update the plugin’s Automake `Makefile.am` / `SUBDIRS` / `configure.ac` registration as required by this repository’s build system
    - ensure normal platform packaging/resource registration so the plugin is built/installed/loaded like neighboring compiled plugins
-6. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
+7. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
    - `CompilerFactory::GetCompiler("arduino-cli")`
    - `GetPrograms().C`, `GetMasterPath()`, `GetExtraPaths()`
    - mirror the `Compiler::IsValid()` candidate order for Program C
    - apply MacrosManager macro replacement before `wxFileExists(...)`
    - no SDK modifications and no compiler/environment/process mutation
-7. Add board-list execution, JSON parsing, and runtime resolver.
-8. Add Upload action in the compiled runtime Arduino plugin (`plugins/arduino/`) using:
+8. Add board-list execution, JSON parsing, and runtime resolver.
+9. Add provider-owned Run behavior in the compiled runtime Arduino plugin (`plugins/arduino/`), where Run means “upload the existing artifact”:
    - resolved CLI executable
    - literal resolved `port.address`
    - absolute `--input-dir` build artifact path
    - `PipedProcess`
-9. Runtime acceptance on Windows and macOS.
-10. Implement Serial Monitor and recording.
+10. Runtime acceptance on Windows and macOS:
+   - Run = upload existing artifact (no compile, no host executable launch)
+   - Build and Run = Build exactly once, then upload via the provider
+   - successful Build triggers provider exactly once
+11. Implement Serial Monitor and recording.
 
 ---
 
@@ -760,26 +797,42 @@ Unchanged in intent:
 39. A second hardware action cannot overlap an active Upload.
 40. Ordinary non-Arduino projects do not gain Arduino hardware behavior.
 
+### Run and Build-and-Run integration (Alternative Run Provider)
+
+41. Arduino-managed project + Arduino Alternative Run Provider available:
+   - Run invokes the provider-owned upload (no compile, no conventional host executable launch).
+   - Build and Run builds exactly once, then invokes the provider only after successful Build.
+   - failed/cancelled Build does not invoke the provider.
+42. Arduino-managed project + provider absent:
+   - Build continues to work (custom build path unchanged).
+   - Run/Build and Run refuse safely without falling through to conventional host execution.
+43. Provider busy/refused/failure:
+   - no conventional host executable fallback occurs.
+44. Ordinary projects remain unchanged:
+   - source projects run as before;
+   - zero-source projects remain non-runnable as before.
+45. Debug remains unchanged/unavailable for the Arduino v4.4 integration.
+
 ### Serial Monitor and recording
 
-41. Monitor uses the same resolver.
-42. One project-bound session is supported.
-43. Baud and line ending are user-controlled.
-44. Incoming bytes display and Send is independent.
-45. Recording captures incoming bytes only.
-46. Each interval creates a new file and sidecar.
-47. Upload closes/reopens monitor correctly and separates recording files.
-48. Unexpected disconnect closes current file and does not auto-reconnect.
-49. Display bound does not truncate recording.
-50. Shutdown flushes, closes, and joins safely.
+46. Monitor uses the same resolver.
+47. One project-bound session is supported.
+48. Baud and line ending are user-controlled.
+49. Incoming bytes display and Send is independent.
+50. Recording captures incoming bytes only.
+51. Each interval creates a new file and sidecar.
+52. Upload closes/reopens monitor correctly and separates recording files.
+53. Unexpected disconnect closes current file and does not auto-reconnect.
+54. Display bound does not truncate recording.
+55. Shutdown flushes, closes, and joins safely.
 
 ### Regression
 
-51. Existing AVR GCC wizard/profile remains functional.
-52. Ordinary GCC projects remain unaffected.
-53. `AllowBuildWithoutSources` remains opt-in and generic.
-54. Run/Debug behavior remains unchanged.
-55. Compile-current-file remains deferred and unchanged.
+56. Existing AVR GCC wizard/profile remains functional.
+57. Ordinary GCC projects remain unaffected.
+58. `AllowBuildWithoutSources` remains opt-in and generic.
+59. Ordinary Run/Debug behavior remains unchanged; Arduino-managed projects with Alternative Run Provider support Run and Build-and-Run uploads while Debug remains unsupported.
+60. Compile-current-file remains deferred and unchanged.
 
 ---
 
@@ -789,7 +842,8 @@ Unchanged in intent:
 - Treat `arduino-cli` as a per-file GCC-like compiler.
 - Add `.ino` to `FileTypeOf()`.
 - Add dummy `.cpp` files to satisfy source detection.
-- Change `ProjectHasDebuggeeSources()`.
+- Do not change `ProjectHasDebuggeeSources()` semantics or weaken its conventional gating behavior.
+- Alternative Run Provider acceptance is an independent execution capability checked before applying the conventional Run refusal; Debugger paths remain unchanged.
 - Modify `DirectCommands`, `CompileFileDefault`, or `GetMakeCommandFor` for Arduino.
 - Put Arduino hardware semantics in `CompilerGCC`.
 - Add a public Compiler SDK executable-resolution API solely for v4.4 Arduino integration.
@@ -806,6 +860,7 @@ Unchanged in intent:
 - Download Arduino CLI on Windows.
 - Vendor cores or automatically download arbitrary libraries.
 - Add debugging or simulation to v4.4.
+- Do not add a persistent `allow_run_without_debuggee_sources`-style project option; Run capability is determined by Alternative Run Provider acceptance (Arduino provider + Extensions marker), not by a new Run opt-in boolean.
 
 ---
 
@@ -824,6 +879,11 @@ Unchanged in intent:
 - Arduino CLI child-tool behavior with direct absolute executable invocation must be verified on Windows and macOS without preemptive global PATH mutation.
 - `PipedProcess` working-directory arguments must remain unused by the plugin unless their global-CWD behavior is fixed generically.
 - Hardware actions are single-flight.
+- Provider disappearing during an in-flight Build-and-Run must not cause a fallback to conventional host executable execution. If the provider becomes unavailable, the run/upload must be skipped with a clear provider-side refusal/error.
+- Multiple Alternative Run Providers accepting the same project must be resolved deterministically (priority or registration order) to avoid ambiguous behavior.
+- Alternative Run “handled/refused” status must be interpreted strictly as “do not queue conventional DoRunQueue host execution” when handled.
+- A provider failure (immediate error or async busy/refused) must never fall through to conventional executable launch.
+- Provider registration/unregistration must not leave stale provider pointers; lookups during the run continuation must be safe against provider lifecycle changes.
 - Serial recording is user data and survives Clean.
 
 ---
@@ -846,7 +906,8 @@ The hardware path belongs to the compiled runtime Arduino plugin (`plugins/ardui
 - persistent FQBN comes from `sketch.yaml`;
 - current hardware comes from `arduino-cli board list --format json`;
 - ambiguous or incompatible boards are not guessed;
-- Upload invokes the configured absolute CLI executable;
+- Run (provider-owned) invokes the configured absolute CLI executable and uploads the existing artifact;
+- Build and Run delegates to the Alternative Run Provider after a successful Build;
 - Upload uses an absolute artifact directory and current literal port;
 - Upload does not compile or mutate project configuration;
 - Serial Monitor later reuses the same resolver.
@@ -868,7 +929,8 @@ Included in v4.4:
 - Toolchain and AVR core pages.
 - Creation-time FQBN suggestion.
 - Compiled runtime Arduino plugin (`plugins/arduino/`), including its private read-only configured-executable resolver.
-- Plugin-owned Upload action.
+- Generic Alternative Run Provider seam and Arduino provider-owned Run/Build-and-Run uploads;
+- A discoverable Arduino Upload alias may remain if it calls the same provider-owned execution logic.
 - One project-bound Serial Monitor pane.
 - Baud and line-ending selection.
 - Incoming-byte interval recording and sidecar metadata.
