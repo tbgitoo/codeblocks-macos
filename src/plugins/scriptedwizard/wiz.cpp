@@ -2417,7 +2417,30 @@ SQInteger Wiz_WinGitClone(HSQUIRRELVM v)
         *extractor.p5);
     return ConstructAndReturnInstance(v, FormatWinGitClone(result));
 }
+SQInteger Wiz_WinOgreNextAcquire(HSQUIRRELVM v)
+{
+    // this, sourceId, explanation, confirmLabel
+    ExtractParams4<
+        Wiz*,
+        const wxString *,
+        const wxString *,
+        const wxString *
+    > extractor(v);
 
+    if (!extractor.Process("Wiz::WinOgreNextAcquire"))
+        return extractor.ErrorMessage();
+
+    const WinGitAcquireResult result =
+        AcquireWinOgreNext(
+            extractor.p0->GetWizardWindow(),
+            *extractor.p1,
+            *extractor.p2,
+            *extractor.p3);
+
+    return ConstructAndReturnInstance(
+        v,
+        FormatWinGitAcquire(result));
+}
 SQInteger Wiz_WinCMakeProbe(HSQUIRRELVM v)
 {
     ExtractParams1<Wiz*> extractor(v);
@@ -2934,16 +2957,16 @@ void Wiz::RegisterWizard()
 
         // Return the name only of the current wizard folder (this is not a path)
         BindMethod(v, _SC("GetWizardScriptFolder"), Wiz_GetString<&Wiz::GetWizardScriptFolder>, _SC("Wiz::GetWizardScriptFolder"));
-        
+
         // Re-run the selected compiler profile's native installation detection.
         // This mutates the live compiler master path but does not explicitly
         // save the global compiler configuration.
         BindMethod(v, _SC("AutoDetectCompiler"),
                    Wiz_AutoDetectCompiler,
                    _SC("Wiz::AutoDetectCompiler"));
-        
-        
-        
+
+
+
 
 #if defined(__WXMAC__)
         // v3.0 M2–M5. Locate, revalidate one chosen executable, optional prefix,
@@ -2954,12 +2977,12 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("MacBrewTry"), Wiz_MacBrewTry, _SC("Wiz::MacBrewTry"));
         BindMethod(v, _SC("MacBrewChoice"), Wiz_MacBrewChoice, _SC("Wiz::MacBrewChoice"));
         BindMethod(v, _SC("MacBrewInstall"), Wiz_MacBrewInstall, _SC("Wiz::MacBrewInstall"));
-        
+
         BindMethod(v, _SC("MacGitProbe"), Wiz_MacGitProbe, _SC("Wiz::MacGitProbe"));
         BindMethod(v, _SC("MacGitTry"), Wiz_MacGitTry, _SC("Wiz::MacGitTry"));
         BindMethod(v, _SC("MacGitClone"), Wiz_MacGitClone, _SC("Wiz::MacGitClone"));
         BindMethod(v, _SC("MacGitAcquire"), Wiz_MacGitAcquire, _SC("Wiz::MacGitAcquire"));
-        
+
         BindMethod(v, _SC("MacPatchProbe"), Wiz_MacPatchProbe, _SC("Wiz::MacPatchProbe"));
         BindMethod(v, _SC("MacPatchApply"), Wiz_MacPatchApply, _SC("Wiz::MacPatchApply"));
 
@@ -2968,16 +2991,16 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("MacCMakeTry"), Wiz_MacCMakeTry, _SC("Wiz::MacCMakeTry"));
 
         BindMethod(v, _SC("MacCMakePaths"), Wiz_MacCMakePaths,_SC("Wiz::MacCMakePaths"));
-        
+
         BindMethod(v, _SC("MacCMakeConfigure"), Wiz_MacCMakeConfigure, _SC("Wiz::MacCMakeConfigure"));
-        
+
         BindMethod(v, _SC("MacCMakeBuild"), Wiz_MacCMakeBuild, _SC("Wiz::MacCMakeBuild"));
-        
+
         BindMethod(v, _SC("MacCMakeInstall"), Wiz_MacCMakeInstall, _SC("Wiz::MacCMakeInstall"));
 
         // v3.9 M3. Known project id and operation only.
         BindMethod(v, _SC("MacCMakeOgreNext"), Wiz_MacCMakeOgreNext, _SC("Wiz::MacCMakeOgreNext"));
-        
+
 #endif
 #if defined(__WXMSW__)
         // v3.3. Compiler identity, one saved unpack directory, one https zip
@@ -3004,6 +3027,7 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("WinOgreConfigure"), Wiz_WinOgreConfigure, _SC("Wiz::WinOgreConfigure"));
         BindMethod(v, _SC("WinOgreBuild"), Wiz_WinOgreBuild, _SC("Wiz::WinOgreBuild"));
         BindMethod(v, _SC("WinOgreInstall"), Wiz_WinOgreInstall, _SC("Wiz::WinOgreInstall"));
+        BindMethod(v, _SC("WinOgreNextAcquire"), Wiz_WinOgreNextAcquire, _SC("Wiz::WinOgreNextAcquire"));
         BindMethod(v, _SC("WinPatchProbe"), Wiz_WinPatchProbe, _SC("Wiz::WinPatchProbe"));
         BindMethod(v, _SC("WinPatchApply"), Wiz_WinPatchApply, _SC("Wiz::WinPatchApply"));
         BindMethod(v, _SC("WinDepConfigure"), Wiz_WinDepConfigure, _SC("Wiz::WinDepConfigure"));

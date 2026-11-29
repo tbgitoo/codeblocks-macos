@@ -427,6 +427,64 @@ function OgreNextPatchState(patchId, source)
     return OgreNextField(report, _T("state"));
 }
 
+function OgreNextWinPatchState(patchId, source)
+{
+    local report = Wizard.WinPatchProbe(patchId, source);
+    return OgreNextField(report, _T("state"));
+}
+
+function OgreNextWinApplyRequired(patchId, source, explanation, confirmLabel)
+{
+    local state = OgreNextWinPatchState(patchId, source);
+    if (state.Matches(_T("already_applied")))
+        return true;
+    if (!state.Matches(_T("applicable")))
+    {
+        local report = Wizard.WinPatchProbe(patchId, source);
+        ShowError(_("This patch cannot be applied, so configuration will not start.\n\n") + OgreNextField(report, _T("error")));
+        return false;
+    }
+    local report = Wizard.WinPatchApply(patchId, source, explanation, confirmLabel);
+    if (OgreNextField(report, _T("success")).Matches(_T("1")))
+        return true;
+    if (OgreNextField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The patch was not applied. Configuration will not start."));
+        return false;
+    }
+    local error = OgreNextField(report, _T("error"));
+    if (error.IsEmpty())
+        error = OgreNextField(report, _T("output"));
+    ShowError(_("The patch was not applied.\n\n") + error);
+    return false;
+}
+
+function OnLeave_OgreNextWinPatchDeps(fwd)
+{
+    if (!fwd)
+        return true;
+    if (!OgreNextWinCheckoutReady(_T("ogre-next-deps"), OgreNextDepsSource))
+    {
+        ShowError(_("The dependency checkout is not the pinned revision."));
+        return false;
+    }
+    local mingw = _("Code::Blocks will apply the packaged MinGW dependency patch to the pinned checkout.\n\nDeclining leaves the checkout unchanged and does not start configuration.");
+    return OgreNextWinApplyRequired(_T("ogre-next-deps-mingw"), OgreNextDepsSource, mingw, _("Apply dependency patch"));
+}
+
+function OnLeave_OgreNextWinPatchEngine(fwd)
+{
+    if (!fwd)
+        return true;
+    if (!OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
+    {
+        ShowError(_("The engine checkout is not the pinned revision."));
+        return false;
+    }
+    local mingw = _("Code::Blocks will apply the packaged OGRE-Next engine patch to the pinned checkout.\n\nDeclining leaves the checkout unchanged and does not start configuration.");
+    return OgreNextWinApplyRequired(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource, mingw, _("Apply engine patch"));
+}
+
 function OgreNextApplyRequired(patchId, source, explanation, confirmLabel)
 {
     local state = OgreNextPatchState(patchId, source);
@@ -785,7 +843,98 @@ if (PLATFORM == PLATFORM_MSW)
 
     return true;
 }
+function OgreNextWinResolvePaths()
+{
+    OgreNextPathsValid = false;
+    OgreNextRoot = _T("");
+    OgreNextDepsSource = _T("");
+    OgreNextDepsInstall = _T("");
+    OgreNextEngineSource = _T("");
+    OgreNextEngineBuild = _T("");
+    OgreNextInstall = _T("");
 
+    local report = Wizard.WinCMakePaths(
+        _T("ogre-next-source-3.0.0"),
+        _T("ogre-next-3.0.0"));
+
+    if (!OgreNextField(report, _T("valid")).Matches(_T("1")))
+        return OgreNextField(report, _T("error"));
+
+    OgreNextRoot = OgreNextField(report, _T("root"));
+    OgreNextEngineSource = OgreNextField(report, _T("source"));
+    OgreNextEngineBuild = OgreNextField(report, _T("build"));
+    OgreNextInstall = OgreNextField(report, _T("install"));
+    OgreNextDepsSource = OgreNextJoin(OgreNextRoot, _T("ogre-next-deps-source-3.0.0"));
+    OgreNextDepsInstall = OgreNextJoin(
+        OgreNextJoin(OgreNextDepsSource, _T("build-codeblocks")),
+        _T("ogredeps"));
+
+    if (OgreNextRoot.IsEmpty() || OgreNextEngineSource.IsEmpty() || OgreNextInstall.IsEmpty())
+        return _("CMake path resolution returned an incomplete result.");
+
+    OgreNextPathsValid = true;
+    return _T("");
+}
+
+function OgreNextWinGitBlock()
+{
+    local report = Wizard.WinGitProbe();
+    OgreNextGitAccess = OgreNextField(report, _T("access"));
+    OgreNextGitExecutable = OgreNextField(report, _T("executable"));
+    OgreNextGitVersion = OgreNextField(report, _T("version"));
+    if (OgreNextGitAccess.Matches(_T("works")))
+        return _T("");
+    if (OgreNextGitAccess.Matches(_T("present_unusable")))
+        return _("Git was found but could not be used from Code::Blocks.");
+    return _("Git could not be found. Code::Blocks does not install Git.");
+}
+
+function OgreNextWinAcquire(sourceId, explanation, confirmLabel)
+{
+    local report = Wizard.WinOgreNextAcquire(sourceId, explanation, confirmLabel);
+    if (OgreNextField(report, _T("success")).Matches(_T("1")))
+        return true;
+    if (OgreNextField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The checkout was stopped. Partial files are left in place."));
+        return false;
+    }
+    ShowError(_("The pinned checkout was not acquired.\n\n") + OgreNextField(report, _T("output")));
+    return false;
+}
+
+function OgreNextWinCheckoutReady(sourceId, path)
+{
+    local gitDir = OgreNextJoin(path, _T(".git"));
+    if (!IO.DirectoryExists(gitDir) && !IO.FileExists(gitDir))
+        return false;
+    if (!IO.FileExists(OgreNextJoin(path, _T("CMakeLists.txt"))))
+        return false;
+    // The directory already exists, so this does not ask to clone.
+    // A different commit is refused and left untouched.
+    local report = Wizard.WinOgreNextAcquire(sourceId, _T("unused"), _T("unused"));
+    return OgreNextField(report, _T("success")).Matches(_T("1"));
+}
+
+function OnLeave_OgreNextWinAcquireDeps(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinCheckoutReady(_T("ogre-next-deps"), OgreNextDepsSource))
+        return true;
+    local explanation = _("Code::Blocks will check out the pinned OGRE-Next dependency sources.\n\nDestination:\n") + OgreNextDepsSource + _("\n\nThe commit and the SDL2 submodule pin are fixed. This step downloads source only.");
+    return OgreNextWinAcquire(_T("ogre-next-deps"), explanation, _("Download OGRE-Next dependencies"));
+}
+
+function OnLeave_OgreNextWinAcquireEngine(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
+        return true;
+    local explanation = _("Code::Blocks will check out the pinned OGRE-Next engine sources.\n\nDestination:\n") + OgreNextEngineSource + _("\n\nThe commit is fixed. This step downloads source only.");
+    return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
+}
 ////////////////////////////////////////////////////////////////////////////////
 // Wizard pages
 ////////////////////////////////////////////////////////////////////////////////
@@ -793,6 +942,50 @@ function BeginWinOgreNext()
 {
     local intro = _("Welcome to the OGRE-Next project wizard.\n\nThis creates a C++ project for OGRE-Next 3.0.0.\n\nI'm not doing anything useful yet. Your wizard truly\n\nPress Cancel.");
     Wizard.AddInfoPage(_T("OgreNextWinIntro"), intro);
+local reason = OgreNextWinResolvePaths();
+if (!reason.IsEmpty())
+{
+    Wizard.AddInfoPage(_T("OgreNextWinPaths"), reason);
+    return;
+}
+
+local gitReason = OgreNextWinGitBlock();
+if (!gitReason.IsEmpty())
+{
+    Wizard.AddInfoPage(_T("OgreNextWinGit"), gitReason);
+    return;
+}
+
+if (!OgreNextWinCheckoutReady(_T("ogre-next-deps"), OgreNextDepsSource))
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinAcquireDeps"),
+        _("The pinned dependency checkout is not present.\n\nDestination:\n    ") + OgreNextDepsSource + _("\n\nPress Next to download it."));
+}
+
+if (!OgreNextWinPatchState(_T("ogre-next-deps-mingw"), OgreNextDepsSource).Matches(_T("already_applied")))
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinPatchDeps"),
+        _("The dependency checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
+}
+
+if (!OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinAcquireEngine"),
+        _("The pinned OGRE-Next checkout is not present.\n\nDestination:\n    ") + OgreNextEngineSource + _("\n\nPress Next to download it."));
+}
+
+if (!OgreNextWinPatchState(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource).Matches(_T("already_applied")))
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinPatchEngine"),
+        _("The engine checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
+}
+
+
+
     Wizard.AddProjectPathPage();
     Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
 }

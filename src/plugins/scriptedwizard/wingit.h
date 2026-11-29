@@ -88,6 +88,43 @@ WinGitCloneResult CloneWinGitRepository(
 
 wxString FormatWinGitClone(const WinGitCloneResult& result);
 
+struct WinGitAcquireResult
+{
+    bool launched;
+    bool cancelled;
+    bool alreadyPresent;
+    long exitCode;
+    bool success;
+
+    wxString executable;
+    wxString sourceId;
+    wxString url;
+    wxString commit;
+    wxString destination;
+    wxString submoduleCommit;
+    wxString output;
+
+    WinGitAcquireResult()
+        : launched(false),
+          cancelled(false),
+          alreadyPresent(false),
+          exitCode(-1),
+          success(false)
+    {}
+};
+
+// Both destinations are under the user's Library/CodeBlocks directory.
+// An existing directory that is not that checkout is left untouched.
+// Cancel before launch does not start Git.
+WinGitAcquireResult AcquireWinOgreNext(
+    wxWindow* parent,
+    const wxString& sourceId,
+    const wxString& explanation,
+    const wxString& confirmLabel);
+
+// Report string returned to wizard.script.
+wxString FormatWinGitAcquire(const WinGitAcquireResult& result);
+
 #endif // __WXMSW__
 
 #endif // WINGIT_H
