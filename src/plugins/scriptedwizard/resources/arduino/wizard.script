@@ -66,7 +66,13 @@ function ArduinoHasExactCore(coreListOutput, coreId)
             text = text.Mid(nl + 1, text.Length() - (nl + 1));
         }
 
-        line = line.Trim();
+        // Manual whitespace trim (Squirrel strings in scripted wizards do not
+        // provide a wxString-like Trim() method).
+        while (line.Length() > 0 && (line.Left(1) == _T(" ") || line.Left(1) == _T("\t")))
+            line = line.Mid(1, line.Length() - 1);
+        while (line.Length() > 0 && (line.Right(1) == _T(" ") || line.Right(1) == _T("\t") || line.Right(1) == _T("\r")))
+            line = line.Mid(0, line.Length() - 1);
+
         if (!line.IsEmpty())
         {
             // First token ends at first whitespace character.
@@ -77,7 +83,7 @@ function ArduinoHasExactCore(coreListOutput, coreId)
             if (sp == -1)
                 sp = line.Length();
 
-            local token = line.Mid(0, sp).Trim();
+            local token = line.Mid(0, sp);
             if (token == coreId)
                 return true;
         }
