@@ -4888,15 +4888,25 @@ void CompilerGCC::OnUpdateUI(wxUpdateUIEvent& event)
 
     cbProject* prj = projectManager->GetActiveProject();
     cbEditor*  ed  = Manager::Get()->GetEditorManager()->GetBuiltinActiveEditor();
+    bool runnerAcceptsActiveProject = false;
+    if (prj)
+    {
+        RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
+        if (runnerManager)
+        {
+            const std::vector<cbRunnerId> acceptingIds = runnerManager->GetAcceptingRunnerIds(prj);
+            runnerAcceptsActiveProject = !acceptingIds.empty();
+        }
+    }
 
     if (id == idMenuRun)
-        event.Enable(ExecutableExists(prj));
+        event.Enable(ExecutableExists(prj) || runnerAcceptsActiveProject);
     else if (id == idMenuCompile)
         event.Enable(prj || ed);
     else if (id == idMenuCompileAndRun)
     {
         // Build and Run: project needs sources, or an editor for standalone routing.
-        event.Enable((prj && DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(prj)) || ed);
+        event.Enable((prj && DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(prj)) || ed || runnerAcceptsActiveProject);
     }
     else if (   id == idMenuBuildWorkspace     || id == idMenuRebuild                || id == idMenuRebuildWorkspace
              || id == idMenuClean              || id == idMenuCleanWorkspace         || id == idMenuSelectTarget
