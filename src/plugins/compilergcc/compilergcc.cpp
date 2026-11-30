@@ -41,6 +41,9 @@
     #include "globals.h"
 #endif
 
+#include "cbrunner.h"
+#include "runnermanager.h"
+
 #include <wx/uri.h>
 #include <wx/xml/xml.h>
 #include <wx/msgdlg.h>
@@ -2246,8 +2249,27 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     if (!m_pProject)
         return -1;
 
+    // Step 2: Direct project Run via accepting generic Runners.
+    // - Standalone-file routing is handled elsewhere.
+    // - Build-and-Run continuation is guarded by m_RunAfterCompile.
+    cbRunner* selectedRunner = nullptr;
+    bool runnerSelected = false;
+    if (!m_RunAfterCompile)
+    {
+        RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
+        if (runnerManager)
+        {
+            const std::vector<cbRunnerId> acceptingIds = runnerManager->GetAcceptingRunnerIds(m_pProject);
+            if (!acceptingIds.empty())
+            {
+                runnerSelected = true;
+                selectedRunner = runnerManager->ResolveRunner(acceptingIds.front()); // deterministic selection
+            }
+        }
+    }
+
     // Launch Identity: no sources → do not launch a leftover binary.
-    if (!DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject))
+    if (!runnerSelected && !DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject))
     {
         LogMessage(_("Cannot run: the active project has no source files."), cltError);
         cbMessageBox(_("The active project has no source files to run.\n"
@@ -2307,6 +2329,36 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
         return -1;
 
     m_pProject->SetCurrentlyCompilingTarget(target); // help macros manager
+
+    // If a Runner accepted, invoke it and suppress conventional host command execution.
+    // Return non-zero so CompilerGCC::OnRun() does not enter DoRunQueue().
+    if (runnerSelected)
+    {
+        if (selectedRunner)
+        {
+            const cbRunnerRunResult rr = selectedRunner->Run(m_pProject, target);
+            switch (rr)
+            {
+                case cbRunnerRunResult::Handled:
+                    break;
+                case cbRunnerRunResult::Busy:
+                    LogMessage(_("Runner busy; execution not queued."), cltError);
+                    break;
+                case cbRunnerRunResult::Unavailable:
+                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                    break;
+                case cbRunnerRunResult::Failed:
+                    LogMessage(_("Runner failed; execution not queued."), cltError);
+                    break;
+            }
+        }
+        else
+        {
+            LogMessage(_("Runner identity could not be resolved; execution not queued."), cltError);
+        }
+
+        return 1;
+    }
 
     wxString out = UnixFilename(target->GetOutputFilename());
     Manager::Get()->GetMacrosManager()->ReplaceEnvVars(out);

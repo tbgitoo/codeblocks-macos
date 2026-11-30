@@ -32,6 +32,11 @@ Implemented and runtime-verified:
   - shutdown ordering is safe: plugin unload/release happens before `RunnerManager::Free()`;
   - verified via a focused C++ self-test that exercises registration, resolution, duplicate rejection, unregister/stale resolution, and null-accepting query safety;
   - user manual smoke regression (broader build + Code::Blocks start/exit) did not show RunnerManager startup/shutdown assertions or crashes and conventional project behavior appeared unaffected.
+- Runner Step 2 (Direct PROJECT Run integration only):
+  - `CompilerGCC` project-route Run queries `Manager::Get()->GetRunnerManager()` and selects exactly one accepting Runner deterministically;
+  - accepted Runner dispatch invokes `cbRunner::Run(...)` exactly once and suppresses conventional host Run command queueing (prevents `OnRun()` → `DoRunQueue(...)`);
+  - zero-accepting projects preserve the existing conventional `ProjectHasDebuggeeSources(...)` refusal behavior and host Run construction;
+  - verified by successful `compilergcc` build and broad repo build (`make -j2`) plus direct code-path inspection for suppression/no-fallback.
 
 Investigated (no code changes; control-flow validation only):
 
@@ -43,8 +48,6 @@ Investigated (no code changes; control-flow validation only):
 - The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
-
-- CompilerGCC Runner routing integration (Step 2).
 - Compiled runtime Arduino plugin at `plugins/arduino/`, including its private configured-`arduino-cli` executable resolver.
 - Compiled runtime Arduino plugin at `plugins/arduino/` owns runtime board resolution and the Upload action.
 - Serial Monitor pane and recording.
@@ -1132,18 +1135,11 @@ Unchanged in intent:
 
 ### Next implementation order
 
-1. Step 2 - Direct Run integration only
-   Required behavior:
-   - query accepting Runners before conventional zero-source refusal;
-   - no accepting Runner -> existing conventional Run path unchanged;
-   - selected Runner -> Runner owns execution; conventional run command is not queued;
-   - Runner busy/unavailable/refusal/failure after acceptance does not fall back to host execution;
-   - ordinary zero-source projects remain refused.
-2. Step 3 - UI enablement (Runner-aware OR, without weakening `ProjectHasDebuggeeSources()`)
+1. Step 3 - UI enablement (Runner-aware OR, without weakening `ProjectHasDebuggeeSources()`)
    Required:
    - `OnUpdateUI()` capability checks become Runner-aware as an OR extension
    - `Accepts(...)` used here is cheap and side-effect-free (no process launch, no dialogs, no hardware discovery)
-3. Step 4 - Bounded direct-Run proof
+2. Step 4 - Bounded direct-Run proof
    Before touching asynchronous Build-and-Run continuation:
    - prove direct Run routing with a bounded non-Arduino test Runner/fixture
    Verify:
@@ -1152,14 +1148,14 @@ Unchanged in intent:
    - accepted zero-source -> Runner invoked exactly once (ProjectHasDebuggeeSources semantics unchanged)
    - busy/unavailable/refused/failed -> no conventional fallback
    - MCS51 host-application Run remains unchanged
-4. Step 5 - Build-and-Run pending Runner state
+3. Step 5 - Build-and-Run pending Runner state
    Required:
    - extend the existing pending Build-and-Run continuation identity to record:
      - that this request was accepted for Runner-owned execution
      - stable identity of the selected Runner
    - do not retain a raw Runner pointer across asynchronous Build
    - arm this state before Build; reuse the existing Build pipeline
-5. Step 6 - Build-and-Run continuation integration
+4. Step 6 - Build-and-Run continuation integration
    Required:
    - at successful final Build completion:
      - consume pending Runner state exactly once
@@ -1172,7 +1168,7 @@ Unchanged in intent:
    - on Runner disappearance:
      - report Runner unavailable
      - never fall back to conventional host execution
-6. Step 7 - Bounded Build-and-Run proof
+5. Step 7 - Bounded Build-and-Run proof
    Verify with the non-Arduino test Runner/fixture:
    - successful Build -> Runner invoked exactly once
    - failed/cancelled Build -> Runner invoked zero times

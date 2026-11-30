@@ -724,11 +724,34 @@ void CCManager::OnEditorTooltip(CodeBlocksEvent& event)
         return;
 
     EditorBase* base = event.GetEditor();
-    cbEditor* ed = base && base->IsBuiltinEditor() ? static_cast<cbEditor*>(base) : nullptr;
+    cbEditor* ed = nullptr;
+    // event.GetEditor() originates from cbStyledTextCtrl::EmulateDwellStart().
+    // During shutdown/stop it is possible to receive a stale editor pointer.
+    // Do NOT call methods on `base` until we've confirmed it still belongs to the
+    // currently managed editors in EditorManager.
+    if (base)
+    {
+        EditorManager* editors = Manager::Get()->GetEditorManager();
+        if (editors)
+        {
+            const int count = editors->GetEditorsCount();
+            for (int i = 0; i < count; ++i)
+            {
+                EditorBase* eb = editors->GetEditor(i);
+                if (eb == base)
+                {
+                    ed = base->IsBuiltinEditor() ? static_cast<cbEditor*>(base) : nullptr;
+                    break;
+                }
+            }
+        }
+    }
     if (!ed || ed->IsContextMenuOpened())
         return;
 
     cbStyledTextCtrl* stc = ed->GetControl();
+    if (!stc)
+        return;
     cbCodeCompletionPlugin* ccPlugin = GetProviderFor(ed);
     const int pos = stc->PositionFromPointClose(event.GetX(), event.GetY());
     if (!ccPlugin || pos < 0 || pos >= stc->GetLength())
