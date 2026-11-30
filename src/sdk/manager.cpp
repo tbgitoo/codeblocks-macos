@@ -47,6 +47,7 @@
 #include "cbcolourmanager.h"
 #include "ccmanager.h"
 #include "debuggermanager.h"
+#include "runnermanager.h"
 
 static Manager* s_ManagerInstance = nullptr;
 
@@ -241,6 +242,7 @@ void Manager::Shutdown()
     CCManager::Free();
     PluginManager::Free();
     DebuggerManager::Free();
+    RunnerManager::Free();
     ScriptingManager::Free();
     ProjectManager::Free();
     EditorManager::Free();
@@ -501,6 +503,11 @@ FileManager* Manager::GetFileManager() const
 DebuggerManager* Manager::GetDebuggerManager() const
 {
     return DebuggerManager::Get();
+}
+
+RunnerManager* Manager::GetRunnerManager() const
+{
+    return RunnerManager::Get();
 }
 
 ColourManager* Manager::GetColourManager() const

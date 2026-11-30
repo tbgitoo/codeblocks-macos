@@ -28,6 +28,7 @@ class wxWindow;
 class ProjectManager;
 class EditorManager;
 class DebuggerManager;
+class RunnerManager;
 class LogManager;
 class PluginManager;
 class ToolsManager;
@@ -116,6 +117,7 @@ public:
     ConfigManager*       GetConfigManager(const wxString& name_space) const;
     FileManager*         GetFileManager()                             const;
     DebuggerManager*     GetDebuggerManager()                         const;
+    RunnerManager*      GetRunnerManager()                          const;
     ColourManager*       GetColourManager()                           const;
     CCManager*           GetCCManager()                               const;
 

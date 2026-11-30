@@ -18,14 +18,33 @@ Implemented and runtime-verified:
 - M4 wizard pages implemented and runtime-verified on Apple Silicon macOS:
   - Arduino CLI toolchain page detects/configures `arduino-cli` and blocks forward navigation until available.
   - AVR core page detects `arduino:avr` (accepts already-installed as-is) and supports the missing-core detection + explicit reinstall path.
-  - Wizard ordering: Toolchain -> AVR core -> Connected-board placeholder -> Compiler.
+  - Wizard ordering: Toolchain -> AVR core -> Connected board -> Compiler.
 - M5 creation-time connected-board discovery + FQBN selection implemented and runtime-verified on Apple Silicon macOS:
   - connected Mega recognized as `arduino:avr:mega` (port displayed as `/dev/cu.usbmodem2101` for creation-time discovery/display);
   - disconnected/no-board fallback verified: `arduino:avr:uno` (wizard allowed project creation and Build without a connected board);
   - port address is treated as transient discovery/display information and is not persisted into `sketch.yaml`.
+- Runner Step 1 (generic Runner SDK interface + generic Runner registry):
+  - `cbRunner` / `cbRunnerId` / `cbRunnerRunResult` contract implemented in the SDK;
+  - `cbRunnerId` is stable as non-empty namespaced `wxString` (invalid = empty);
+  - `RunnerManager` supports registration/unregistration and accepting-discovery (0..N);
+  - duplicate stable identity and duplicate runner object pointer registrations are rejected;
+  - registry resolution is safe for empty IDs and after unregistration (returns nullptr);
+  - shutdown ordering is safe: plugin unload/release happens before `RunnerManager::Free()`;
+  - verified via a focused C++ self-test that exercises registration, resolution, duplicate rejection, unregister/stale resolution, and null-accepting query safety;
+  - user manual smoke regression (broader build + Code::Blocks start/exit) did not show RunnerManager startup/shutdown assertions or crashes and conventional project behavior appeared unaffected.
+
+Investigated (no code changes; control-flow validation only):
+
+- Generic Runner control-flow investigated against the actual `CompilerGCC` implementation.
+- The proposed generic seam remains viable:
+  - direct Run, Build-and-Run post-build continuation, conventional host queueing paths, and UI enablement points were located;
+  - build failure and cancellation suppression semantics were identified precisely for the existing continuation mechanism.
+- No code was modified as part of this investigation.
+- The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
 
+- CompilerGCC Runner routing integration (Step 2).
 - Compiled runtime Arduino plugin at `plugins/arduino/`, including its private configured-`arduino-cli` executable resolver.
 - Compiled runtime Arduino plugin at `plugins/arduino/` owns runtime board resolution and the Upload action.
 - Serial Monitor pane and recording.
@@ -34,7 +53,7 @@ The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC 
 
 ## Architectural decision
 
-v4.4 has separate responsibilities for BUILD (generic compilation) and RUN (runtime hardware execution delegation). The RUN portion is handled through a small generic Alternative Run Provider boundary, with the runtime hardware execution owned by the compiled runtime Arduino plugin at `plugins/arduino/`.
+v4.4 has separate responsibilities for BUILD (generic compilation) and RUN (runtime hardware execution delegation). The RUN portion is handled through a small generic Runner boundary, with the runtime hardware execution owned by the compiled runtime Arduino plugin at `plugins/arduino/`.
 
 ```text
 Arduino project
@@ -46,9 +65,9 @@ Arduino project
     |           compiler diagnostic parsing
     |
     +-- RUN PATH
-            Generic Alternative Run Provider seam
+            Generic Runner seam
                 |
-                +-- Arduino provider in plugins/arduino/
+                +-- Arduino Runner in plugins/arduino/
                         project recognition
                         board discovery
                         FQBN reconciliation
@@ -63,21 +82,279 @@ Build and Run
             |
             +-- successful Build only
                     |
-                    +-- Alternative Run Provider
+                    +-- Runner
                             |
                             +-- Arduino Run = upload artifact
 ```
 
-### Alternative Run Provider decision (investigation result recorded)
-The desired model “Build and Run == Build + upload (provider-owned)” is supported through a small generic Alternative Run Provider seam.
+### Runner decision (investigation result recorded)
+The desired model “Build and Run == Build + upload (Runner-owned)” is supported through a small generic Runner seam.
 
 - No persistent project option such as `allow_run_without_debuggee_sources` is added.
-- The existing Arduino-managed project identity marker in `.cbp` `Extensions` remains the only persistent identity used for Arduino-provider recognition.
-- If an Alternative Run Provider accepts the project, the provider owns Run/Build-and-Run execution; provider failure/refusal must never fall back to conventional host executable launch.
+- The existing Arduino-managed project identity marker in `.cbp` `Extensions` remains the only persistent identity used for Arduino Runner recognition.
+- If a Runner accepts the project, that Runner owns the Run portion of Run/Build-and-Run execution; Runner failure/refusal must never fall back to conventional host executable launch.
+
+### 2. Generic Runner model
+
+Runner is a generic Code::Blocks execution extension point.
+
+Conceptually:
+
+```text
+Run / Build-and-Run request
+  |
+  +-- one or more registered Runners accept this project?
+  |       |
+  |       +-- yes -> select a Runner
+  |       |          Runner owns this Run portion of Run/Build-and-Run execution
+  |       |
+  |       +-- no -> conventional Code::Blocks Run
+  |
+  +-- conventional Run remains unchanged when no Runner accepts
+```
+
+The first implementation using this interface is expected to be the Arduino hardware Runner.
+
+Do not make Runner Arduino-specific; Arduino Runner recognition is just the first use case.
+
+Runner is intentionally generic. It may later support other non-conventional execution models such as interpreters, emulators, simulators, remote execution, or similar project types (for example Logo). These examples are motivation only and are not v4.4 scope.
+
+### 3. Runner is conceptually an abstract C++ interface/base class
+
+Runner is intended as an abstract C++ base-class/interface contract with compulsory operations.
+
+Ownership clarification:
+- Runner itself is SDK infrastructure, not a plugin.
+- The generic abstract Runner contract and the generic infrastructure required to register, unregister, discover, and resolve Runners belong to the Code::Blocks SDK/public interface area.
+- Compiled Code::Blocks plugins implement concrete Runners and register them with the generic infrastructure.
+- In v4.4, `plugins/arduino/` is a normal compiled plugin containing the concrete Arduino Runner, which registers/unregisters that Arduino Runner with the generic Runner infrastructure.
+
+Conceptually:
+
+```
+SDK Runner contract (Code::Blocks SDK)
+    ^
+    |
+    +-- Arduino Runner        -> `plugins/arduino/`
+    |
+    +-- future Runner         -> some future plugin
+```
+
+Only the Arduino Runner implementation is in v4.4 scope.
+
+Exact C++ identifiers remain unfrozen until Step 1 checks existing Code::Blocks naming and conventions for collisions such as “Runner”, “cbRunner”, and “RunResult”.
+
+Conceptual contract shape:
+
+```cpp
+class Runner
+{
+public:
+    virtual ~Runner() = default;
+
+    // Stable identity for registry resolution and Build-and-Run continuation.
+    virtual RunnerId GetId() const = 0;
+
+    // Human-readable display name (may be used in a future selection UI).
+    virtual wxString GetName() const = 0;
+
+    // Project acceptance is project-level by default (not target-level).
+    virtual bool Accepts(const cbProject* project) const = 0;
+
+    // Run execution; once invoked, the Runner owns the request.
+    virtual RunResult Run(cbProject* project, ProjectBuildTarget* target) = 0;
+};
+```
+
+This is conceptual design only; exact identifiers are implementation-defined.
+
+### 4. Acceptance belongs to the Runner
+
+The framework does NOT classify a `cbProject` into a generic string such as `"arduino"` and compare that string against Runner declarations.
+
+Instead, Code::Blocks gives the project to each Runner and asks:
+
+`Does this Runner accept this project?`
+
+Conceptually:
+
+`bool Accepts(const cbProject* project) const`
+
+The Runner owns its own recognition logic.
+
+For Arduino (future `ArduinoRunner`):
+
+- `ArduinoRunner::Accepts(project)` inspects the Arduino-managed `.cbp` `Extensions` marker
+- `true` means the Runner recognizes this project type
+- `false` means the Runner does not claim ownership of Run for this project
+
+Do not introduce a generic project-type string taxonomy merely for Runner selection.
+
+### 5. Accepts() is project-level by default
+
+Runner acceptance is based on:
+
+`cbProject*`
+
+rather than:
+
+`cbProject* + ProjectBuildTarget*`
+
+unless later repository evidence demonstrates a real need for target-specific acceptance.
+
+Reason:
+
+- `Accepts(project)` answers: “Is this a kind of project this Runner knows how to run?”
+- `Run(project, target)` may still require the active target as execution context.
+
+For the current Arduino design, recognition depends only on the Arduino-managed `.cbp` `Extensions` marker and does not depend on target internals.
+
+### 6. Accepts() contract
+
+Because `Accepts(...)` may also be used for UI capability checks, the contract must be explicit.
+
+`Accepts()` MUST be:
+- side-effect-free;
+- non-interactive;
+- cheap;
+- deterministic for the current project state;
+- non-process-launching;
+- free of hardware discovery;
+- free of dialogs;
+- free of project mutation;
+- free of environment mutation.
+
+Arduino-specific MUST NOT:
+- invoke `arduino-cli`;
+- read current USB/serial hardware;
+- run board list;
+- resolve a current port;
+- upload;
+- modify `sketch.yaml`;
+- modify `.cbp`.
+
+Hardware availability is execution-time state, not Runner acceptance.
+
+### 7. Separate project identity, build identity, and runtime reality
+
+PROJECT IDENTITY
+- `.cbp` `Extensions`
+- “this is an Arduino-managed project”
+
+  |
+  | used by `ArduinoRunner::Accepts(project)`
+  v
+
+BUILD IDENTITY
+- `sketch.yaml`
+- `default_fqbn = arduino:avr:mega`
+
+  |
+  | persistent build configuration
+  v
+
+RUNTIME REALITY
+- `arduino-cli board list --format json`
+- current matching board
+- current `port.address`
+
+  |
+  | discovered only when hardware work is requested
+  v
+
+Rules:
+- The FQBN belongs to the project.
+- The port belongs to the current hardware operation.
+
+### 8. Clarify when Arduino board/port detection runs
+
+Creation time:
+- `arduino-cli board list --format json` is used by the already-implemented wizard to suggest/select the persistent FQBN.
+- Only the FQBN is persisted; the current port is not persisted.
+
+Normal Build:
+- DOES NOT perform board discovery.
+- Build uses `sketch.yaml` `default_fqbn` and succeeds without connected hardware.
+
+Direct Run through Arduino Runner:
+1. Runner accepts project based only on the `.cbp` marker.
+2. Read persistent FQBN from `sketch.yaml`.
+3. Resolve configured `arduino-cli`.
+4. Run `arduino-cli board list --format json`.
+5. Find currently connected board matching the project FQBN.
+6. Resolve current `port.address`.
+7. Upload the existing build artifact.
+
+Build and Run:
+1. Arduino Runner accepts project before Build.
+2. Existing normal Build runs exactly once.
+3. Failed/cancelled Build stops; Runner execution does not occur.
+4. Successful Build resolves the same Runner again.
+5. Arduino Runner performs fresh hardware discovery.
+6. Current matching port is resolved.
+7. Existing artifact is uploaded.
+
+Emphasis:
+- hardware discovery is not performed merely because Run is enabled in the UI.
+
+### 9. Multiple Runners may legitimately accept one project
+
+The architecture permits more than one Runner to accept the same project.
+
+Therefore the Runner registry must conceptually be able to represent the set of accepting Runners rather than assuming acceptance is unique.
+
+### 10. v4.4 multiple-Runner rule
+
+Do not implement simulator-selection UX in v4.4.
+
+For v4.4, only the Arduino hardware Runner is planned for Arduino projects, so normal Arduino operation should have exactly one accepting Runner.
+
+The framework must nevertheless behave deterministically if multiple Runners accept.
+
+### 11. Runner identity and display name
+
+Because Runners may later coexist for one project, retain two distinct concepts:
+
+Stable Runner identity
+- used for registration/unregistration and pending Build-and-Run state
+
+Human-readable Runner name
+- used for display/selection UI in the future
+
+Do not use display name as lifecycle identity.
+
+### 12. Runner execution result
+
+Runner execution must distinguish outcomes equivalent to:
+- started/handled
+- busy
+- unavailable
+- failed
+
+Once a Runner has been selected for a Run request, that Runner owns the request.
+Every later execution outcome means: do not fall back to conventional host execution.
+
+Do not use conventional `Run() == 0` semantics to represent Runner-handled execution.
+
+### 13. Stable Runner identity across Build-and-Run
+
+For Build-and-Run:
+
+At acceptance/selection time:
+- record that Runner-owned execution has been selected;
+- store stable Runner identity;
+- do NOT retain a raw Runner pointer across asynchronous Build.
+
+At successful Build continuation:
+- resolve the same Runner identity from current registry state;
+- if still present: invoke that Runner;
+- if absent: report Runner unavailability; do not choose another Runner; do not fall back to conventional Run.
+
+This preserves Runner ownership across the asynchronous Build without keeping an unsafe plugin pointer.
 
 Architectural invariant (required):
-- Alternative Run *handled* means conventional host-run queuing is not performed (i.e., provider-handled execution must not be interpreted as conventional `Run() == 0 -> DoRunQueue(...)` success).
-- If the provider fails/refuses/busy after accepting, conventional host execution must still not occur.
+- Runner *handled* means conventional host-run queuing is not performed (i.e., Runner-handled execution must not be interpreted as conventional `Run() == 0 -> DoRunQueue(...)` success).
+- If the Runner fails/refuses/busy after accepting, conventional host execution must still not occur.
 - Ordinary projects remain unchanged; ordinary zero-source projects remain non-runnable.
 
 This split is final for v4.4:
@@ -87,11 +364,77 @@ This split is final for v4.4:
 - The final design has no `ARDUINO_PORT` variable or `$(ARDUINO_PORT)` macro.
 - The final wizard does not generate an `Upload` target.
 
+Repository evidence: Runner control-flow (CompilerGCC)
+
+Direct Run (existing host queuing meaning is `Run() == 0`):
+
+- `CompilerGCC::OnRun(...)` calls `Run()` and queues conventional execution only when `Run() == 0`:
+  - `if (Run() == 0) DoRunQueue(...)`
+- `CompilerGCC::Run()` routes identity and target via:
+  - `PrepareBuildOrRunRouting(route, standalonePath)`
+  - then dispatches to `RunActiveProjectAfterPrepare(...)` for the conventional host execution path.
+- Conventional zero-source refusal is in `CompilerGCC::RunActiveProjectAfterPrepare(...)`:
+  - it checks `DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject)` before constructing the conventional run command.
+
+Therefore:
+
+- Runner must preserve the invariant that Runner-handled execution must not be conflated with `Run() == 0 -> DoRunQueue(...)` conventional success.
+- Runner cannot rely on returning `0` from the conventional `Run()` path as “Runner handled”.
+
+Build and Run (existing pending continuation + exact success/cancel suppression):
+
+- `CompilerGCC::OnCompileAndRun(...)` arms the existing pending continuation before starting Build:
+  - for project routing (`route == asrProject`), it checks `DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject)` before calling `ArmRunAfterCompile(...)` (and refuses with a “no source files” message if the check fails)
+  - `ArmRunAfterCompile(...)` and pending state held in `m_RunAfterCompile`, `m_RunAfterCompileRoute`, `m_RunAfterCompilePath`.
+- `CompilerGCC::OnJobEnd(...)` dispatches the conventional post-build continuation only when:
+  - `m_LastExitCode == 0` (exit status success semantics)
+  - and `RunPrepared(route, path) == 0`
+- Cancellation is represented by `CompilerGCC::OnKillProcess(...) -> KillProcess()` which:
+  - clears pending continuation via `ClearRunAfterCompileContinuation()`
+  - clears `m_CommandQueue`
+
+Exactly-once post-build dispatch:
+
+- Both completion mechanisms that can trigger post-build dispatch consume the pending state through:
+  - `ClearRunAfterCompileContinuation()`
+  - occurring before dispatch (`RunPrepared(...)`) is invoked.
+
+UI enablement finding (Runner-aware OR capability without weakening conventional checks):
+
+- `CompilerGCC::OnUpdateUI(...)` currently enables:
+  - `idMenuRun` via `ExecutableExists(prj)`
+  - `idMenuCompileAndRun` only when:
+    - `(prj && DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(prj))` OR
+    - an editor exists for standalone routing.
+- Conventional enablement semantics remain unchanged.
+- Runner adds an OR capability:
+  - conventional executable/build-and-run capability OR Runner acceptance.
+- Any `Accepts(...)` used for `OnUpdateUI()` must be:
+  - side-effect-free;
+  - non-interactive;
+  - non-process-launching;
+  - no hardware discovery;
+  - cheap enough for repeated UI refresh calls.
+
+Runner lifecycle / stable identity:
+
+- The repository patterns support dispatch-time Runner resolution from manager/registry state, not retention of raw pointers across asynchronous operations:
+  - `PluginManager::GetOffersFor(...)`
+  - `CCManager::GetProviderFor(...)` (resolve provider from current offers, clear cached pointers via `NotifyPluginStatus()`)
+- Plugin unload supports explicit unregister:
+  - `DebuggerManager::UnregisterDebugger(...)`
+
+Architectural consequence:
+
+- Do not retain a raw Runner pointer across asynchronous Build-and-Run.
+- Retain stable Runner identity on acceptance; resolve again at continuation time from current registry state.
+- If the Runner disappears after acceptance, report Runner unavailability/refusal and do not fall back to conventional host execution.
+
 Investigation result (retaining visible “Upload” as a normal `ProjectBuildTarget` was attractive but unsupported):
 Code::Blocks routes normal Build execution through `CompilerGCC`’s target command queue. The only relevant build/target hooks identified (`cbEVT_BUILDTARGET_SELECTED`, `cbEVT_COMPILER_STARTED`, `cbEVT_COMPILER_FINISHED`) are notification-only and do not provide veto/capture/replacement semantics before `CompilerGCC` commits to generating and running the selected target’s commands. Therefore v4.4 does not keep “Upload” as a normal `ProjectBuildTarget`, even if it remains visually named in historical templates.
 
 Batch-build consequence and no-plugin behavior:
-- Because v4.4’s wizard does not generate a final `Upload` build target, headless invocations like `codeblocks --build --target Upload ...` are not part of the v4.4 Arduino architecture. Arduino hardware execution is primarily exposed through Run and Build-and-Run via the Alternative Run Provider, with an explicit Arduino Upload UI alias optional if it calls the same provider-owned execution logic.
+- Because v4.4’s wizard does not generate a final `Upload` build target, headless invocations like `codeblocks --build --target Upload ...` are not part of the v4.4 Arduino architecture. Arduino hardware execution is primarily exposed through Run and Build-and-Run via Runner dispatch, with an explicit Arduino Upload UI alias optional if it calls the same Runner-owned execution logic.
 - If `plugins/arduino/` is missing/unavailable, Build/Clean/Rebuild remain normal custom-build behavior; no Upload hardware action is available, and nothing falls through to an inherited or malformed `Upload` make command.
 - Runtime port addresses remain in memory for the current hardware operation.
 - `sketch.yaml` remains authoritative for persistent Arduino build identity.
@@ -156,7 +499,7 @@ It does not bypass:
 `ProjectHasDebuggeeSources()` remains unchanged for the conventional Run/Debug execution paths.
 
 - Ordinary zero-source external-build projects can Build and Clean, but still cannot Run or Debug a leftover executable.
-- Arduino-managed projects with an Alternative Run Provider available may support Run and Build-and-Run via provider-owned upload, without adding any `allow_run_without_debuggee_sources` project option.
+- Arduino-managed projects with an Arduino Runner available may support Run and Build-and-Run via Runner-owned upload, without adding any `allow_run_without_debuggee_sources` project option.
 
 ### 1.3 Verified Change 1 behavior
 
@@ -168,7 +511,7 @@ Runtime checks passed for:
 4. Save/close/reopen preserved the property.
 5. Batch build reached the custom command.
 6. Invalid compiler still blocked execution.
-7. Run and Debug remained refused for ordinary zero-source projects (Arduino-managed Run/Build-and-Run is handled by the Alternative Run Provider seam, not by `AllowBuildWithoutSources`).
+7. Run and Debug remained refused for ordinary zero-source projects (Arduino-managed Run/Build-and-Run is handled by the Runner seam, not by `AllowBuildWithoutSources`).
 8. Existing ordinary project behavior remained unchanged for the intended regression scope.
 9. Arduino `.ino` project with no dummy `.cpp` built successfully and resolved project-local StepperDriver.
 
@@ -360,21 +703,55 @@ The scripted wizard is a project generator. It does not remain active after proj
 
 The landed script currently:
 
-- shows introduction, project path, and compiler pages;
-- generates `<name>.ino` and `sketch.yaml`;
-- creates `libraries/`;
-- sets `SetMakefileCustom(true)`;
-- sets `SetAllowBuildWithoutSources(true)`;
-- creates commands-only Build and historical proof Upload targets;
-- clears project/target `AskRebuildNeeded`;
-- configures Clean and DistClean;
-- keeps `.ino` outside `FileTypeOf()`.
+- The script shows:
+  - Introduction;
+  - Project path;
+  - Arduino Toolchain;
+  - AVR Core;
+  - Connected board;
+  - Compiler page.
 
-The landed Upload target and `$(ARDUINO_PORT)` command are historical M1 scaffolding and must be removed from the final v4.4 wizard. The “retain Upload as a normal ProjectBuildTarget” UX was investigated and rejected because there is no clean pre-dispatch hook to let `plugins/arduino/` own Upload execution before `CompilerGCC` commits to generating/executing the selected target’s command queue.
+- The script detects/configures Arduino CLI through the M4 flow.
+- The script detects/confirms `arduino:avr` through the M4 flow.
+- The script performs creation-time board discovery using:
+  - `arduino-cli board list --format json`
+- The script selects a recognized board FQBN or falls back to:
+  - `arduino:avr:uno`
+- The script does not persist the discovered port.
+
+- The script generates:
+  - `<name>.ino`
+  - `sketch.yaml`
+  - `.cbp` project
+  - `libraries/`
+
+- The script writes the selected/fallback FQBN as:
+  - `default_fqbn`
+
+- The script sets:
+  - `SetMakefileCustom(true)`
+  - `SetAllowBuildWithoutSources(true)`
+
+- The script creates Build only as the commands-only build target.
+- The script defines virtual target `All` as `Build` only.
+- The script clears project/Build-target `AskRebuildNeeded`.
+- The script configures Clean and DistClean.
+- The script writes the Arduino-managed Extensions marker.
+- The script keeps `.ino` outside `FileTypeOf()` ftSource classification.
+
+The current landed wizard does NOT:
+
+- create an Upload target;
+- generate `ARDUINO_PORT`;
+- generate `$(ARDUINO_PORT)`;
+- persist `port.address`;
+- implement runtime Upload;
+- implement runtime board resolution;
+- implement Serial Monitor behavior.
 
 ### 4.2 Required final v4.4 SetupProject
 
-The final wizard must:
+The final v4.4 SetupProject project shape is now implemented and runtime-verified. Its required invariants are:
 
 - rename `default` to `Build`;
 - make Build `ttCommandsOnly`;
@@ -392,7 +769,7 @@ The final wizard must:
 - create empty `libraries/` with `IO.CreateDirectory(libs_dir, 0755)`;
 - write the Arduino-managed project marker under `Extensions`.
 
-The final wizard must not:
+The final v4.4 SetupProject project shape must not:
 
 - create an Upload target;
 - mention or generate `ARDUINO_PORT`;
@@ -443,14 +820,30 @@ Creation-time selection establishes persistent build identity. Runtime resolutio
 The compiled runtime Arduino plugin at `plugins/arduino/` (plugin name: `arduino`) owns all post-creation hardware behavior during the IDE session.
 This is NOT the scripted project wizard at `src/plugins/scriptedwizard/resources/arduino/`, which runs only during File -> New -> Project.
 
+Layering clarification:
+
+```text
+plugins/arduino/
+    Arduino plugin
+        |
+        +-- Arduino Runner implements generic SDK Runner contract
+        |
+        +-- configured `arduino-cli` resolver
+        +-- runtime board resolver
+        +-- upload execution
+        +-- later Serial Monitor
+```
+
+The generic Runner SDK layer must know nothing about Arduino-specific details such as `FQBN`, `sketch.yaml`, `arduino-cli`, ports, Upload execution, or serial hardware.
+
 ### 5.1 Initial UI
 
-Arduino hardware execution is available through the normal Code::Blocks Run and Build-and-Run actions via the Alternative Run Provider seam.
+Arduino hardware execution is available through the normal Code::Blocks Run and Build-and-Run actions via the Runner seam.
 
 Optionally (for discoverability), the plugin may also expose an Arduino-specific UI alias conceptually equivalent to:
 
 ```text
-Run / Build and Run (provider-owned)
+Run / Build and Run (Runner-owned)
 and optionally: Project -> Arduino -> Upload (alias)
 ```
 
@@ -493,9 +886,9 @@ Rules:
 
 The resolver does not scan COM ports, `/dev`, WMI, IOKit, or USB independently. It uses only Arduino CLI discovery.
 
-### 5.3 Provider-owned Run / Upload operation
+### 5.3 Runner-owned Run / Upload operation
 
-Run (Arduino v4.4 implementation) uploads the existing build artifact and never compiles. An explicit Arduino Upload UI alias (if present) must call the same provider-owned execution logic.
+Run (Arduino v4.4 implementation) uploads the existing build artifact and never compiles. An explicit Arduino Upload UI alias (if present) must call the same Runner-owned execution logic.
 
 After resolution, the plugin constructs a literal command:
 
@@ -683,10 +1076,32 @@ Serial Monitor remains not implemented.
 | `configure.ac` | Generates Arduino wizard resource Makefile. |
 | `src/sdk/resources/lexers/lexer_cpp.xml` | Adds `*.ino` to C/C++ highlighting only. |
 | `src/include/cbproject.h`, `src/sdk/cbproject.cpp`, `src/sdk/projectloader.cpp` | Generic `AllowBuildWithoutSources`; existing Extensions support. |
-| `src/plugins/compilergcc/compilergcc.cpp` | Generic source-gate checks plus Alternative Run Provider handoff integration; no Arduino hardware logic. |
+| `src/plugins/compilergcc/compilergcc.cpp` | Generic source-gate checks plus Runner handoff integration; no Arduino hardware logic. |
 | `src/sdk/scripting/bindings/scriptbindings.cpp` | Project scripting bindings including `AllowBuildWithoutSources` and Extensions helper. |
 | `plugins/arduino/` | Compiled runtime Arduino hardware operations (plugin name: `arduino`): project recognition, board discovery, FQBN reconciliation, port resolution, Upload action, and later Serial Monitor/recording. Also includes plugin build/install integration (Automake `Makefile.am`, `SUBDIRS`, `configure.ac` registration where required, and platform packaging resources) as a normal compiled-plugin component. |
 | `src/include/pipedprocess.h`, `src/sdk/pipedprocess.cpp` | Existing process infrastructure reused by plugin. |
+
+New generic (non-Arduino) area required by the Runner infrastructure (SDK-owned):
+
+- SDK public interface area (typically `src/include/` and/or an appropriate exported include area):
+  - generic Runner contract/types (non-Arduino; stable identity type; execution-result type)
+- SDK implementation area (typically `src/sdk/` and/or the repository’s corresponding SDK implementation area):
+  - generic Runner registration/unregistration
+  - discovery/representation of accepting Runners (0..N)
+  - stable-identity lookup/resolution and safe “Runner unavailable after disappearance” handling
+- `src/plugins/compilergcc/compilergcc.cpp` consumer/integration point:
+  - generic Runner routing/handoff integration, with no Arduino-specific behavior
+- `plugins/arduino/`:
+  - normal compiled Arduino plugin containing the concrete Arduino Runner (Arduino-specific runtime behavior only)
+
+The generic Runner registry/manager is owned by Code::Blocks SDK infrastructure (not by `CompilerGCC`, not by `plugins/arduino/`, and not by the Arduino wizard). Concrete plugins implement and register/unregister concrete Runners.
+
+Exact SDK locations/names remain unfrozen until Step 1 performs the repository-precedent inspection.
+
+Conceptually:
+- plugin load -> register concrete Runner;
+- Code::Blocks Run/UI routing -> query generic Runner infrastructure -> obtain accepting Runners;
+- plugin unload -> unregister concrete Runner.
 
 Unchanged in intent:
 
@@ -707,7 +1122,7 @@ Unchanged in intent:
 | M1 | Prove compiler profile, custom Build, zero-`ftSource` path, diagnostics, and physical upload mechanics. | Build path complete. Historical Upload proof complete; dispatch mechanism superseded. |
 | M2 | Project-local StepperDriver and dependency behavior. | Passed. BMP280 sibling dependency test also passed. |
 | Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
-| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Build-and-Run reaches the known conventional no-debuggee-source refusal until the Alternative Run Provider seam is implemented. |
+| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Build-and-Run reaches the known conventional no-debuggee-source refusal until the Runner seam is implemented. |
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver remains pending. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
@@ -717,30 +1132,75 @@ Unchanged in intent:
 
 ### Next implementation order
 
-1. Implement the generic Alternative Run Provider seam and prove it with a bounded non-Arduino test provider:
-   - validate provider acceptance allows Build-and-Run to proceed through the existing Build path;
-   - validate provider handling replaces the conventional Run continuation (no host executable is queued);
-   - validate failure/cancellation does not fall back to conventional host execution.
-2. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
+1. Step 2 - Direct Run integration only
+   Required behavior:
+   - query accepting Runners before conventional zero-source refusal;
+   - no accepting Runner -> existing conventional Run path unchanged;
+   - selected Runner -> Runner owns execution; conventional run command is not queued;
+   - Runner busy/unavailable/refusal/failure after acceptance does not fall back to host execution;
+   - ordinary zero-source projects remain refused.
+2. Step 3 - UI enablement (Runner-aware OR, without weakening `ProjectHasDebuggeeSources()`)
+   Required:
+   - `OnUpdateUI()` capability checks become Runner-aware as an OR extension
+   - `Accepts(...)` used here is cheap and side-effect-free (no process launch, no dialogs, no hardware discovery)
+3. Step 4 - Bounded direct-Run proof
+   Before touching asynchronous Build-and-Run continuation:
+   - prove direct Run routing with a bounded non-Arduino test Runner/fixture
+   Verify:
+   - no Runner -> conventional Run unchanged
+   - selected Runner -> Runner invoked exactly once
+   - accepted zero-source -> Runner invoked exactly once (ProjectHasDebuggeeSources semantics unchanged)
+   - busy/unavailable/refused/failed -> no conventional fallback
+   - MCS51 host-application Run remains unchanged
+4. Step 5 - Build-and-Run pending Runner state
+   Required:
+   - extend the existing pending Build-and-Run continuation identity to record:
+     - that this request was accepted for Runner-owned execution
+     - stable identity of the selected Runner
+   - do not retain a raw Runner pointer across asynchronous Build
+   - arm this state before Build; reuse the existing Build pipeline
+5. Step 6 - Build-and-Run continuation integration
+   Required:
+   - at successful final Build completion:
+     - consume pending Runner state exactly once
+     - resolve the originally selected Runner by stable identity from the current registry
+     - invoke the Runner exactly once
+     - do not call conventional `RunPrepared()` / host execution for the Runner-owned request
+   - on failed/cancelled Build:
+     - Runner is not invoked
+     - host Run is not invoked
+   - on Runner disappearance:
+     - report Runner unavailable
+     - never fall back to conventional host execution
+6. Step 7 - Bounded Build-and-Run proof
+   Verify with the non-Arduino test Runner/fixture:
+   - successful Build -> Runner invoked exactly once
+   - failed/cancelled Build -> Runner invoked zero times
+   - disappearing Runner during pending Build-and-Run -> no stale-pointer access and no host fallback
+   - conventional non-Arduino Build-and-Run remains unchanged.
+
+Only after Steps 1-7 are proven:
+
+8. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
    - investigate and update the plugin’s Automake `Makefile.am` / `SUBDIRS` / `configure.ac` registration as required by this repository’s build system
    - ensure normal platform packaging/resource registration so the plugin is built/installed/loaded like neighboring compiled plugins
-3. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
+9. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
    - `CompilerFactory::GetCompiler("arduino-cli")`
    - `GetPrograms().C`, `GetMasterPath()`, `GetExtraPaths()`
    - mirror the `Compiler::IsValid()` candidate order for Program C
    - apply MacrosManager macro replacement before `wxFileExists(...)`
    - no SDK modifications and no compiler/environment/process mutation
-4. Add board-list execution, JSON parsing, and runtime resolver.
-5. Add provider-owned Run behavior in the compiled runtime Arduino plugin (`plugins/arduino/`), where Run means “upload the existing artifact”:
+10. Add board-list execution, JSON parsing, and runtime resolver.
+11. Add Runner-owned Run behavior in the compiled runtime Arduino plugin (`plugins/arduino/`), where Run means “upload the existing artifact”:
    - resolved CLI executable
    - literal resolved `port.address`
    - absolute `--input-dir` build artifact path
    - `PipedProcess`
-6. Runtime acceptance on Windows and macOS:
+12. Runtime acceptance on Windows and macOS:
    - Run = upload existing artifact (no compile, no host executable launch)
-   - Build and Run = Build exactly once, then upload via the provider
-   - successful Build triggers provider exactly once
-7. Implement Serial Monitor and recording.
+   - Build and Run = Build exactly once, then upload via the Runner
+   - successful Build triggers Runner exactly once
+13. Implement Serial Monitor and recording.
 
 ---
 
@@ -795,16 +1255,27 @@ Unchanged in intent:
 39. A second hardware action cannot overlap an active Upload.
 40. Ordinary non-Arduino projects do not gain Arduino hardware behavior.
 
-### Run and Build-and-Run integration (Alternative Run Provider)
+### Run and Build-and-Run integration (Runner integration)
 
-41. Arduino-managed project + Arduino Alternative Run Provider available:
-   - Run invokes the provider-owned upload (no compile, no conventional host executable launch).
-   - Build and Run builds exactly once, then invokes the provider only after successful Build.
-   - failed/cancelled Build does not invoke the provider.
-42. Arduino-managed project + provider absent:
+Generic Runner seam acceptance criteria (non-Arduino):
+
+- No accepting Runner: conventional Run/Build-and-Run behavior remains unchanged (including conventional zero-source refusal).
+- Accepted direct Run: Runner invoked exactly once; no Build; no `DoRunQueue(...)` reached for the conventional host executable.
+- Accepted zero-source direct Run: Runner invoked exactly once; `ProjectHasDebuggeeSources()` semantics remain unchanged.
+- Accepted Runner busy/refused/failure: Runner result is reported; no conventional host fallback occurs.
+- Accepted Build-and-Run: successful Build executes exactly once and invokes the Runner exactly once; conventional host execution does not occur.
+- Accepted Build-and-Run: failed or cancelled Build does not invoke the Runner and must not run the conventional host executable.
+- Runner disappearance after acceptance must not cause conventional host fallback.
+- If multiple Runners accept, deterministic selection is used and only one Runner is invoked.
+
+41. Arduino-managed project + Arduino Runner available:
+   - Run invokes the Runner-owned upload (no compile, no conventional host executable launch).
+   - Build and Run builds exactly once, then invokes the Runner only after successful Build.
+   - failed/cancelled Build does not invoke the Runner.
+42. Arduino-managed project + Runner absent:
    - Build continues to work (custom build path unchanged).
    - Run/Build and Run refuse safely without falling through to conventional host execution.
-43. Provider busy/refused/failure:
+43. Runner busy/refused/failure:
    - no conventional host executable fallback occurs.
 44. Ordinary projects remain unchanged:
    - source projects run as before;
@@ -829,7 +1300,7 @@ Unchanged in intent:
 56. Existing AVR GCC wizard/profile remains functional.
 57. Ordinary GCC projects remain unaffected.
 58. `AllowBuildWithoutSources` remains opt-in and generic.
-59. Ordinary Run/Debug behavior remains unchanged; Arduino-managed projects with Alternative Run Provider support Run and Build-and-Run uploads while Debug remains unsupported.
+59. Ordinary Run/Debug behavior remains unchanged; Arduino-managed projects with Arduino Runner support Run and Build-and-Run uploads while Debug remains unsupported.
 60. Compile-current-file remains deferred and unchanged.
 
 ---
@@ -841,7 +1312,7 @@ Unchanged in intent:
 - Add `.ino` to `FileTypeOf()`.
 - Add dummy `.cpp` files to satisfy source detection.
 - Do not change `ProjectHasDebuggeeSources()` semantics or weaken its conventional gating behavior.
-- Alternative Run Provider acceptance is an independent execution capability checked before applying the conventional Run refusal; Debugger paths remain unchanged.
+- Runner acceptance is an independent execution capability checked before applying the conventional Run refusal; Debugger paths remain unchanged.
 - Modify `DirectCommands`, `CompileFileDefault`, or `GetMakeCommandFor` for Arduino.
 - Put Arduino hardware semantics in `CompilerGCC`.
 - Add a public Compiler SDK executable-resolution API solely for v4.4 Arduino integration.
@@ -858,7 +1329,7 @@ Unchanged in intent:
 - Download Arduino CLI on Windows.
 - Vendor cores or automatically download arbitrary libraries.
 - Add debugging or simulation to v4.4.
-- Do not add a persistent `allow_run_without_debuggee_sources`-style project option; Run capability is determined by Alternative Run Provider acceptance (Arduino provider + Extensions marker), not by a new Run opt-in boolean.
+- Do not add a persistent `allow_run_without_debuggee_sources`-style project option; Run capability is determined by Runner acceptance (Arduino Runner + Extensions marker), not by a new Run opt-in boolean.
 
 ---
 
@@ -877,16 +1348,32 @@ Unchanged in intent:
 - Arduino CLI child-tool behavior with direct absolute executable invocation must be verified on Windows and macOS without preemptive global PATH mutation.
 - `PipedProcess` working-directory arguments must remain unused by the plugin unless their global-CWD behavior is fixed generically.
 - Hardware actions are single-flight.
-- Provider disappearing during an in-flight Build-and-Run must not cause a fallback to conventional host executable execution. If the provider becomes unavailable, the run/upload must be skipped with a clear provider-side refusal/error.
-- Multiple Alternative Run Providers accepting the same project must be resolved deterministically (priority or registration order) to avoid ambiguous behavior.
-- Alternative Run “handled/refused” status must be interpreted strictly as “do not queue conventional DoRunQueue host execution” when handled.
-- A provider failure (immediate error or async busy/refused) must never fall through to conventional executable launch.
-- Provider registration/unregistration must not leave stale provider pointers; lookups during the run continuation must be safe against provider lifecycle changes.
+- Runner `Accepts(...)` may be called from hot `OnUpdateUI()` paths and therefore must remain cheap and side-effect-free.
+- Runner acceptance and Runner execution are separate stages; acceptance establishes routing ownership.
+- Existing `CompilerGCC` continuation uses a consume-before-dispatch pattern (`ClearRunAfterCompileContinuation()` before calling `RunPrepared(...)`) and a success guard based on `m_LastExitCode == 0`; Runner handling should mirror these semantics rather than invent a new build-success definition.
+- `KillProcess()` clears conventional pending execution state via `ClearRunAfterCompileContinuation()`; Runner pending state must be cleared on the same cancellation lifecycle.
+- Runner must never be represented ambiguously as conventional `Run() == 0 -> DoRunQueue(...)` host execution success.
+- Runner disappearing during an in-flight Build-and-Run must not cause a fallback to conventional host executable execution. If the Runner becomes unavailable, the run/upload must be skipped with a clear Runner-side refusal/error.
+- Multiple Runners may legitimately accept the same project; v4.4 must handle that condition deterministically, but any temporary deterministic rule used by v4.4 must not accidentally become the permanent Runner-selection UX contract (explicit Runner-selection UX remains deferred until a real project type intentionally supplies multiple meaningful Runners).
+- Runner “handled/refused” status must be interpreted strictly as “do not queue conventional DoRunQueue host execution” when handled.
+- A Runner failure (immediate error or async busy/refused) must never fall through to conventional executable launch.
+- Runner registration/unregistration must not leave stale Runner pointers; lookups during the run continuation must be safe against Runner lifecycle changes.
 - Serial recording is user data and survives Clean.
 
 ---
 
-## 14. Done when
+## 14. Testing infrastructure qualification
+
+Repository investigation found no existing focused C++ unit/integration test infrastructure directly covering `CompilerGCC` Run and Build-and-Run routing semantics (including `DoRunQueue(...)` reachability and post-build continuation dispatch).
+
+Existing bounded “script plugin” test infrastructure was identified as a possible harness precedent:
+
+- `src/scripts/tests/script_test_plugin.script`
+- `src/scripts/tests/test_base.script`
+
+However, this plan does not assume scripting bindings exist (or will exist) for any future C++ Runner API. The precise bounded test Runner mechanism remains an implementation decision.
+
+## 15. Done when
 
 A real Arduino project can be created, edited, built, cleaned, uploaded, monitored, commanded, and used for bounded serial-data acquisition entirely from Code::Blocks.
 
@@ -904,8 +1391,8 @@ The hardware path belongs to the compiled runtime Arduino plugin (`plugins/ardui
 - persistent FQBN comes from `sketch.yaml`;
 - current hardware comes from `arduino-cli board list --format json`;
 - ambiguous or incompatible boards are not guessed;
-- Run (provider-owned) invokes the configured absolute CLI executable and uploads the existing artifact;
-- Build and Run delegates to the Alternative Run Provider after a successful Build;
+- Run (Runner-owned) invokes the configured absolute CLI executable and uploads the existing artifact;
+- Build and Run delegates its Run portion to the selected Runner after a successful Build;
 - Upload uses an absolute artifact directory and current literal port;
 - Upload does not compile or mutate project configuration;
 - Serial Monitor later reuses the same resolver.
@@ -916,7 +1403,7 @@ Simulation and source-level debugging remain outside v4.4.
 
 ---
 
-## 15. Scope freeze
+## 16. Scope freeze
 
 Included in v4.4:
 
@@ -927,8 +1414,8 @@ Included in v4.4:
 - Toolchain and AVR core pages.
 - Creation-time FQBN suggestion.
 - Compiled runtime Arduino plugin (`plugins/arduino/`), including its private read-only configured-executable resolver.
-- Generic Alternative Run Provider seam and Arduino provider-owned Run/Build-and-Run uploads;
-- A discoverable Arduino Upload alias may remain if it calls the same provider-owned execution logic.
+- Generic Runner seam and Arduino Runner-owned Run/Build-and-Run uploads;
+- A discoverable Arduino Upload alias may remain if it calls the same Runner-owned execution logic.
 - One project-bound Serial Monitor pane.
 - Baud and line-ending selection.
 - Incoming-byte interval recording and sidecar metadata.

@@ -61,6 +61,8 @@ ALLHEADERS = annoyingdialog.h \
 				cygwin.h \
 				debuggermanager.h \
 				debuggeedescription.h \
+				cbrunner.h \
+				runnermanager.h \
 				editarrayfiledlg.h \
 				editarrayorderdlg.h \
 				editarraystringdlg.h \
