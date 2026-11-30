@@ -6,6 +6,186 @@
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+// Arduino CLI auto-detection helpers.
+ArduinoCliMaster <- _T("");       // Returned by Wizard.AutoDetectCompiler()
+ArduinoCliExecutable <- _T("");   // Resolved from ArduinoCliMaster
+
+function ArduinoReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function ArduinoResolveCliExecutable(master)
+{
+    if (master.IsEmpty())
+        return _T("");
+
+    // Candidate order mirrors how Code::Blocks validates external compiler
+    // profiles: master/bin/<exe> first, then master/<exe>.
+    local program = (PLATFORM == PLATFORM_MSW) ? _T("arduino-cli.exe") : _T("arduino-cli");
+
+    local cand1 = master + wxFILE_SEP_PATH + _T("bin") + wxFILE_SEP_PATH + program;
+    if (IO.FileExists(cand1))
+        return cand1;
+
+    local cand2 = master + wxFILE_SEP_PATH + program;
+    if (IO.FileExists(cand2))
+        return cand2;
+
+    return _T("");
+}
+
+function ArduinoHasExactCore(coreListOutput, coreId)
+{
+    // Avoid loose substring matching: require the first token on a line
+    // to equal coreId.
+    local text = coreListOutput;
+
+    while (true)
+    {
+        local nl = text.Find(_T("\n"));
+        local line;
+        if (nl == -1)
+        {
+            line = text;
+            text = _T("");
+        }
+        else
+        {
+            line = text.Mid(0, nl);
+            text = text.Mid(nl + 1, text.Length() - (nl + 1));
+        }
+
+        line = line.Trim();
+        if (!line.IsEmpty())
+        {
+            // First token ends at first whitespace character.
+            local sp = line.Find(_T(" "));
+            local tab = line.Find(_T("\t"));
+            if (sp == -1 || (tab != -1 && tab < sp))
+                sp = tab;
+            if (sp == -1)
+                sp = line.Length();
+
+            local token = line.Mid(0, sp).Trim();
+            if (token == coreId)
+                return true;
+        }
+
+        if (text.IsEmpty())
+            break;
+    }
+
+    return false;
+}
+
+function ArduinoDetectToolchainAndConfigure(allowHomebrewInstall)
+{
+    ArduinoCliMaster = _T("");
+    ArduinoCliExecutable = _T("");
+
+    local report = Wizard.AutoDetectCompiler(_T("arduino-cli"));
+    local found = ArduinoReportField(report, _T("found")).Matches(_T("1"));
+    local detected = ArduinoReportField(report, _T("detected")).Matches(_T("1"));
+    local master = ArduinoReportField(report, _T("master"));
+
+    if (found && detected && !master.IsEmpty())
+    {
+        ArduinoCliMaster = master;
+        ArduinoCliExecutable = ArduinoResolveCliExecutable(master);
+
+        if (ArduinoCliExecutable.IsEmpty())
+        {
+            ShowError(_("Arduino CLI was auto-detected, but its executable could not be resolved from the detected master directory.\n\n") +
+                      _("Detected master: ") + master);
+            return false;
+        }
+
+        return true;
+    }
+
+    if (!allowHomebrewInstall || PLATFORM != PLATFORM_MAC)
+        return false;
+
+    // macOS: reuse the existing Homebrew formula/install-confirmation support.
+    // Install only after explicit user confirmation.
+    local brewReport = Wizard.MacBrewFormula(_T("arduino-cli"));
+    local state = ArduinoReportField(brewReport, _T("state"));
+    local access = ArduinoReportField(brewReport, _T("access"));
+
+    if (!access.Matches(_T("works")))
+    {
+        ShowError(_("Homebrew could not be used by Code::Blocks to access arduino-cli.\n\n") +
+                  _("Please install/configure Arduino CLI and restart the wizard."));
+        return false;
+    }
+
+    if (!state.Matches(_T("missing")))
+    {
+        // Unknown brew state: do not try to guess.
+        ShowError(_("Arduino CLI could not be auto-detected into a usable Code::Blocks compiler profile.\n\n") +
+                  _("Homebrew state: ") + state);
+        return false;
+    }
+
+    local explanation = _("This wizard needs Arduino CLI (arduino-cli) to create an Arduino project.\n\n") +
+                         _("Code::Blocks will ask Homebrew to install the formula \"arduino-cli\".\n") +
+                         _("Nothing is installed until you choose Install using Homebrew.\n") +
+                         _("Cancel on that dialog does not start the install.");
+
+    local installReport = Wizard.MacBrewInstall(
+        _T("arduino-cli"),
+        explanation,
+        _("Install arduino-cli using Homebrew"));
+
+    if (ArduinoReportField(installReport, _T("success")).Matches(_T("1")))
+    {
+        // Re-run auto-detection and require a non-empty master directory.
+        return ArduinoDetectToolchainAndConfigure(false);
+    }
+
+    if (ArduinoReportField(installReport, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The install was stopped and is not treated as successful."));
+        return false;
+    }
+
+    if (ArduinoReportField(installReport, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The install was stopped. Nothing was created."));
+        return false;
+    }
+
+    if (ArduinoReportField(installReport, _T("launched")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew did not finish successfully. Arduino CLI was not marked available.\n\n") +
+                  ArduinoReportField(installReport, _T("output")));
+        return false;
+    }
+
+    return false;
+}
+
+function ArduinoRunCoreList()
+{
+    if (ArduinoCliExecutable.IsEmpty())
+        return _T("");
+
+    // Prepend error output when possible so the user sees diagnostics.
+    local cmd = _T("\"") + ArduinoCliExecutable + _T("\" core list");
+    return IO.ExecuteAndGetOutputAndError(cmd, true);
+}
+
 function BeginWizard()
 {
     local wiz_type = Wizard.GetWizardType();
@@ -19,11 +199,97 @@ function BeginWizard()
         Wizard.AddInfoPage(_T("ArduinoIntro"), intro_msg);
         Wizard.AddProjectPathPage();
 
+        // M4 order: Toolchain -> AVR core -> Connected-board insertion point -> Compiler page.
+        Wizard.AddInfoPage(_T("ArduinoToolchain"), _("Checking Arduino CLI toolchain (arduino-cli) ..."));
+        Wizard.AddInfoPage(_T("ArduinoAvrCore"), _("Checking AVR core (arduino:avr) ..."));
+        // Connected-board setup is deferred (not implemented in this milestone).
+        Wizard.AddInfoPage(_T("ArduinoConnectedBoard"), _("Connected board selection is deferred to a later milestone."));
+
         // Force the compiler profile to arduino-cli (and only one default target).
         Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false);
     }
     else
         print(wiz_type);
+}
+
+function OnLeave_ArduinoToolchain(fwd)
+{
+    if (!fwd)
+        return true;
+
+    local ok = ArduinoDetectToolchainAndConfigure(PLATFORM == PLATFORM_MAC);
+    if (!ok)
+    {
+        ShowError(_("Arduino CLI is unavailable to Code::Blocks (either not installed or not auto-detected into a usable compiler profile).\n\n") +
+                  _("Please install/configure Arduino CLI, then return to this wizard step and try again."));
+        return false;
+    }
+
+    ShowMessage(_("Arduino CLI toolchain is ready."));
+    return true;
+}
+
+function OnLeave_ArduinoAvrCore(fwd)
+{
+    if (!fwd)
+        return true;
+
+    if (ArduinoCliExecutable.IsEmpty())
+    {
+        ShowError(_("Arduino CLI toolchain is not configured. Please complete the Arduino CLI toolchain step first."));
+        return false;
+    }
+
+    local listOutput = ArduinoRunCoreList();
+    local hasAvr = ArduinoHasExactCore(listOutput, _T("arduino:avr"));
+    if (hasAvr)
+    {
+        ShowMessage(_("AVR core arduino:avr is already installed."));
+        return true;
+    }
+
+    local choice = Message(
+        _("The AVR core \"arduino:avr\" is not installed.\n\n") +
+        _("Code::Blocks can install it using Arduino CLI.\n\n") +
+        _("Commands to run:\n") +
+        _("  arduino-cli core update-index\n") +
+        _("  arduino-cli core install arduino:avr\n\n") +
+        _("Press Yes to install, or No to stay on this page."),
+        _("Install AVR core"),
+        wxICON_QUESTION | wxYES_NO);
+
+    if (choice != wxID_YES)
+        return false;
+
+    local updateOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" core update-index"), true);
+    // Verification must happen before and after install.
+    local updateLower = updateOut.Lower();
+    if (updateLower.Find(_T("error")) != -1 || updateLower.Find(_T("fatal")) != -1)
+    {
+        ShowError(_("Failed to run \"arduino-cli core update-index\".\n\n") + updateOut);
+        return false;
+    }
+    listOutput = ArduinoRunCoreList();
+    if (ArduinoHasExactCore(listOutput, _T("arduino:avr")))
+    {
+        ShowMessage(_("AVR core arduino:avr became available after update-index."));
+        return true;
+    }
+
+    local installOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" core install arduino:avr"), true);
+    listOutput = ArduinoRunCoreList();
+
+    if (ArduinoHasExactCore(listOutput, _T("arduino:avr")))
+    {
+        ShowMessage(_("AVR core arduino:avr has been installed."));
+        return true;
+    }
+
+    ShowError(_("Failed to install AVR core \"arduino:avr\".\n\n") +
+              _("update-index output:\n") + updateOut + _("\n\n") +
+              _("install output:\n") + installOut + _("\n\n") +
+              _("core list output:\n") + listOutput);
+    return false;
 }
 
 function GetFilesDir()
