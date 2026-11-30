@@ -10,6 +10,14 @@
 ArduinoCliMaster <- _T("");       // Returned by Wizard.AutoDetectCompiler()
 ArduinoCliExecutable <- _T("");   // Resolved from ArduinoCliMaster
 
+// Arduino board selection (M5).
+// This selection only feeds the persistent build identity (sketch.yaml default_fqbn).
+ArduinoSelectedFqbn <- _T("arduino:avr:uno");
+ArduinoConnectedCandidatesFqbn <- wxArrayString();      // parallel array: index -> chosen fqbn
+ArduinoConnectedCandidatesDisplay <- wxArrayString();  // parallel array: index -> user-facing display string
+ArduinoConnectedBoardDiscoveryFailed <- false;
+ArduinoConnectedBoardDiscoveryFailureText <- _T("");
+
 function ArduinoReportField(report, key)
 {
     local needle = key + _T("=");
@@ -192,6 +200,316 @@ function ArduinoRunCoreList()
     return IO.ExecuteAndGetOutputAndError(cmd, true);
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Connected board discovery (M5): parse `arduino-cli board list --format json`
+////////////////////////////////////////////////////////////////////////////////
+
+function ArduinoJsonExtractQuotedStringValue(json, key)
+{
+    // Extracts the JSON string value for a key, e.g. key="fqbn" from `"fqbn": "..."`.
+    // Returns "" on failure.
+    if (json.IsEmpty())
+        return _T("");
+
+    local needle = _T("\"") + key + _T("\":");
+    local at = json.Find(needle);
+    if (at == -1)
+        return _T("");
+
+    local rest = json.Mid(at + needle.Length(), json.Length() - (at + needle.Length()));
+
+    // Skip whitespace.
+    while (rest.Length() > 0 &&
+          (rest.Left(1) == _T(" ") || rest.Left(1) == _T("\t") || rest.Left(1) == _T("\r") || rest.Left(1) == _T("\n")))
+        rest = rest.Mid(1, rest.Length() - 1);
+
+    if (rest.Left(1) != _T("\""))
+        return _T("");
+
+    // Parse until the next unescaped quote.
+    rest = rest.Mid(1, rest.Length() - 1); // drop opening quote
+    local out = _T("");
+    local escaped = false;
+
+    for (local i = 0; i < rest.Length(); i += 1)
+    {
+        local ch = rest.Mid(i, 1);
+
+        if (escaped)
+        {
+            out = out + ch;
+            escaped = false;
+            continue;
+        }
+
+        if (ch == _T("\\"))
+        {
+            escaped = true;
+            continue;
+        }
+
+        if (ch == _T("\""))
+            break;
+
+        out = out + ch;
+    }
+
+    return out;
+}
+
+function ArduinoJsonExtractObjectAt(json, startBraceIndex)
+{
+    // Extracts a `{ ... }` JSON object starting at startBraceIndex.
+    // Returns empty string on failure.
+    if (startBraceIndex < 0 || startBraceIndex >= json.Length())
+        return _T("");
+
+    local depth = 0;
+    local in_string = false;
+    local escaped = false;
+
+    for (local i = startBraceIndex; i < json.Length(); i += 1)
+    {
+        local ch = json.Mid(i, 1);
+
+        if (in_string)
+        {
+            if (escaped)
+            {
+                escaped = false;
+            }
+            else if (ch == _T("\\"))
+            {
+                escaped = true;
+            }
+            else if (ch == _T("\""))
+            {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if (ch == _T("\""))
+        {
+            in_string = true;
+            continue;
+        }
+
+        if (ch == _T("{"))
+            depth += 1;
+        else if (ch == _T("}"))
+        {
+            depth -= 1;
+            if (depth == 0)
+                return json.Mid(startBraceIndex, i - startBraceIndex + 1);
+        }
+    }
+
+    return _T("");
+}
+
+function ArduinoJsonExtractArrayAt(json, startBracketIndex)
+{
+    // Extracts a `[ ... ]` JSON array starting at startBracketIndex.
+    // Returns empty string on failure.
+    if (startBracketIndex < 0 || startBracketIndex >= json.Length())
+        return _T("");
+
+    local depth = 0;
+    local in_string = false;
+    local escaped = false;
+
+    for (local i = startBracketIndex; i < json.Length(); i += 1)
+    {
+        local ch = json.Mid(i, 1);
+
+        if (in_string)
+        {
+            if (escaped)
+            {
+                escaped = false;
+            }
+            else if (ch == _T("\\"))
+            {
+                escaped = true;
+            }
+            else if (ch == _T("\""))
+            {
+                in_string = false;
+            }
+            continue;
+        }
+
+        if (ch == _T("\""))
+        {
+            in_string = true;
+            continue;
+        }
+
+        if (ch == _T("["))
+            depth += 1;
+        else if (ch == _T("]"))
+        {
+            depth -= 1;
+            if (depth == 0)
+                return json.Mid(startBracketIndex, i - startBracketIndex + 1);
+        }
+    }
+
+    return _T("");
+}
+
+function ArduinoDiscoverBoardsForWizard()
+{
+    // Sets:
+    // - ArduinoConnectedCandidatesFqbn
+    // - ArduinoConnectedCandidatesDisplay
+    // - ArduinoConnectedBoardDiscoveryFailed + failure text
+    // - ArduinoSelectedFqbn (fallback or auto-selected when possible)
+
+    ArduinoConnectedCandidatesFqbn = wxArrayString();
+    ArduinoConnectedCandidatesDisplay = wxArrayString();
+
+    ArduinoConnectedBoardDiscoveryFailed = false;
+    ArduinoConnectedBoardDiscoveryFailureText = _T("");
+
+    ArduinoSelectedFqbn = _T("arduino:avr:uno"); // safe fallback
+
+    if (ArduinoCliExecutable.IsEmpty())
+    {
+        ArduinoConnectedBoardDiscoveryFailed = true;
+        ArduinoConnectedBoardDiscoveryFailureText = _("Arduino CLI executable is not configured.");
+        return;
+    }
+
+    local cmd = _T("\"") + ArduinoCliExecutable + _T("\" board list --format json");
+    local json = IO.ExecuteAndGetOutputAndError(cmd, true);
+    if (json.IsEmpty())
+    {
+        ArduinoConnectedBoardDiscoveryFailed = true;
+        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list returned no output.");
+        return;
+    }
+
+    // Find detected_ports array.
+    local dpNeedle = _T("\"detected_ports\":");
+    local dpAt = json.Find(dpNeedle);
+    if (dpAt == -1)
+    {
+        ArduinoConnectedBoardDiscoveryFailed = true;
+        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list output does not contain detected_ports.");
+        return;
+    }
+
+    local dpRest = json.Mid(dpAt + dpNeedle.Length(), json.Length() - (dpAt + dpNeedle.Length()));
+    local dpBracketRel = dpRest.Find(_T("["));
+    if (dpBracketRel == -1)
+    {
+        ArduinoConnectedBoardDiscoveryFailed = true;
+        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports has no JSON array.");
+        return;
+    }
+
+    local dpArrayStart = dpAt + dpNeedle.Length() + dpBracketRel;
+    local dpArrayText = ArduinoJsonExtractArrayAt(json, dpArrayStart);
+    if (dpArrayText.IsEmpty())
+    {
+        ArduinoConnectedBoardDiscoveryFailed = true;
+        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports JSON is malformed.");
+        return;
+    }
+
+    // Split detected_ports array into top-level `{ ... }` objects.
+    local cursor = 0;
+    while (cursor < dpArrayText.Length())
+    {
+        local sub = dpArrayText.Mid(cursor, dpArrayText.Length() - cursor);
+        local objRel = sub.Find(_T("{"));
+        if (objRel == -1)
+            break;
+
+        local objStart = cursor + objRel;
+        local objText = ArduinoJsonExtractObjectAt(dpArrayText, objStart);
+        if (objText.IsEmpty())
+            break;
+
+        // Extract port address (optional for candidate usability, but required for display).
+        local portAddress = _T("");
+        local portNeedle = _T("\"port\"");
+        local portAt = objText.Find(portNeedle);
+        if (portAt != -1)
+        {
+            local portRest = objText.Mid(portAt + portNeedle.Length(), objText.Length() - (portAt + portNeedle.Length()));
+            local portBraceRel = portRest.Find(_T("{"));
+            if (portBraceRel != -1)
+            {
+                local portStart = portAt + portNeedle.Length() + portBraceRel;
+                local portObjText = ArduinoJsonExtractObjectAt(objText, portStart);
+                if (!portObjText.IsEmpty())
+                    portAddress = ArduinoJsonExtractQuotedStringValue(portObjText, _T("address"));
+            }
+        }
+
+        // Extract matching_boards[]. Each matching_boards entry becomes a candidate iff fqbn is non-empty.
+        local mbNeedle = _T("\"matching_boards\":");
+        local mbAt = objText.Find(mbNeedle);
+        if (mbAt != -1)
+        {
+            local mbRest = objText.Mid(mbAt + mbNeedle.Length(), objText.Length() - (mbAt + mbNeedle.Length()));
+            local mbBracketRel = mbRest.Find(_T("["));
+            if (mbBracketRel != -1)
+            {
+                local mbArrayStart = mbAt + mbNeedle.Length() + mbBracketRel;
+                local mbArrayText = ArduinoJsonExtractArrayAt(objText, mbArrayStart);
+                if (!mbArrayText.IsEmpty())
+                {
+                    local bCursor = 0;
+                    while (bCursor < mbArrayText.Length())
+                    {
+                        local bSub = mbArrayText.Mid(bCursor, mbArrayText.Length() - bCursor);
+                        local bObjRel = bSub.Find(_T("{"));
+                        if (bObjRel == -1)
+                            break;
+
+                        local bObjStart = bCursor + bObjRel;
+                        local bObjText = ArduinoJsonExtractObjectAt(mbArrayText, bObjStart);
+                        if (bObjText.IsEmpty())
+                            break;
+
+                        local fqbn = ArduinoJsonExtractQuotedStringValue(bObjText, _T("fqbn"));
+                        if (!fqbn.IsEmpty())
+                        {
+                            local name = ArduinoJsonExtractQuotedStringValue(bObjText, _T("name"));
+
+                            ArduinoConnectedCandidatesFqbn.Add(fqbn, 1);
+
+                            local display = portAddress;
+                            if (display.IsEmpty())
+                                display = _T("<no-port-address>");
+                            display = display + _T(" - ");
+                            if (!name.IsEmpty())
+                                display = display + name;
+                            else
+                                display = display + _T("<no-board-name>");
+                            display = display + _T(" - ") + fqbn;
+
+                            ArduinoConnectedCandidatesDisplay.Add(display, 1);
+                        }
+
+                        bCursor = bObjStart + bObjText.Length();
+                    }
+                }
+            }
+        }
+
+        cursor = objStart + objText.Length();
+    }
+
+    // Auto-select when exactly one candidate is usable.
+    if (ArduinoConnectedCandidatesFqbn.GetCount() == 1)
+        ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(0);
+}
+
 function BeginWizard()
 {
     local wiz_type = Wizard.GetWizardType();
@@ -208,8 +526,59 @@ function BeginWizard()
         // M4 order: Toolchain -> AVR core -> Connected-board insertion point -> Compiler page.
         Wizard.AddInfoPage(_T("ArduinoToolchain"), _("Checking Arduino CLI toolchain (arduino-cli) ..."));
         Wizard.AddInfoPage(_T("ArduinoAvrCore"), _("Checking AVR core (arduino:avr) ..."));
-        // Connected-board setup is deferred (not implemented in this milestone).
-        Wizard.AddInfoPage(_T("ArduinoConnectedBoard"), _("Connected board selection is deferred to a later milestone."));
+        // M5: connected-board discovery + default_fqbn selection.
+        //
+        // NOTE: This wizard page requires `arduino-cli` to be available.
+        // We reuse the existing M4-resolved executable (ArduinoCliExecutable)
+        // when possible, and fall back to `arduino:avr:uno` on discovery failures.
+        //
+        // Discovery is performed once when the wizard is created, and the
+        // results are then used to populate/validate the page state.
+        ArduinoDetectToolchainAndConfigure(false); // detect only; no install from this helper
+        ArduinoDiscoverBoardsForWizard();
+
+        local candidatesCount = ArduinoConnectedCandidatesFqbn.GetCount();
+        if (ArduinoConnectedBoardDiscoveryFailed)
+        {
+            Wizard.AddInfoPage(
+                _T("ArduinoConnectedBoard"),
+                _("Arduino board discovery failed.\n") +
+                _("A safe fallback will be used: arduino:avr:uno.\n\n") +
+                _("You can proceed, or come back after fixing the Arduino CLI setup."));
+        }
+        else if (candidatesCount == 0)
+        {
+            Wizard.AddInfoPage(
+                _T("ArduinoConnectedBoard"),
+                _("No recognized Arduino board with a usable FQBN was found.\n") +
+                _("A safe fallback will be used: arduino:avr:uno.\n\n") +
+                _("This does not persist port.address."));
+        }
+        else if (candidatesCount == 1)
+        {
+            Wizard.AddInfoPage(
+                _T("ArduinoConnectedBoard"),
+                _("Recognized Arduino board:\n\n") +
+                ArduinoConnectedCandidatesDisplay.Item(0) + _("\n\n") +
+                _("Code::Blocks will write this board's FQBN as sketch.yaml default_fqbn."));
+        }
+        else
+        {
+            // Build semicolon-separated list for the generic single-choice list UI.
+            local opts = _T("");
+            for (local i = 0; i < candidatesCount; i += 1)
+            {
+                if (i > 0)
+                    opts = opts + _T(";");
+                opts = opts + ArduinoConnectedCandidatesDisplay.Item(i);
+            }
+
+            Wizard.AddGenericSingleChoiceListPage(
+                _T("ArduinoConnectedBoard"),
+                _("Multiple recognized Arduino boards were found. Please select one:"),
+                opts,
+                0);
+        }
 
         // Force the compiler profile to arduino-cli (and only one default target).
         Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false);
@@ -298,6 +667,37 @@ function OnLeave_ArduinoAvrCore(fwd)
     return false;
 }
 
+function OnLeave_ArduinoConnectedBoard(fwd)
+{
+    if (!fwd)
+        return true;
+
+    // For the multi-candidate case, the page is a GenericChoiceList page.
+    if (ArduinoConnectedCandidatesFqbn.GetCount() > 1)
+    {
+        local sel = Wizard.GetListboxSelection(_T("GenericChoiceList"));
+        if (sel >= 0 && sel < ArduinoConnectedCandidatesFqbn.GetCount())
+        {
+            ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(sel);
+        }
+        else
+        {
+            ArduinoSelectedFqbn = _T("arduino:avr:uno");
+        }
+    }
+
+    if (ArduinoSelectedFqbn.IsEmpty())
+    {
+        ShowError(_("No valid FQBN is available for sketch.yaml default_fqbn."));
+        return false;
+    }
+
+    if (ArduinoConnectedBoardDiscoveryFailed && !ArduinoConnectedBoardDiscoveryFailureText.IsEmpty())
+        ShowMessage(_("Arduino board discovery details:\n\n") + ArduinoConnectedBoardDiscoveryFailureText);
+
+    return true;
+}
+
 function GetFilesDir()
 {
     return _T("");
@@ -322,13 +722,7 @@ function GetGeneratedFile(file_index)
     }
     else if (file_index == 1)
     {
-        // Body comes from a resource template file (no string-literal YAML body).
-        local path = Wizard.FindTemplateFile(_T("arduino/files/sketch.yaml"));
-        local buffer = IO.ReadFileContents(path);
-
-        while (buffer.Length() > 0 && (buffer.Right(1) == _T("\n") || buffer.Right(1) == _T("\r")))
-            buffer = buffer.Mid(0, buffer.Length() - 1);
-
+        local buffer = _T("default_fqbn: ") + ArduinoSelectedFqbn;
         return _T("sketch.yaml") + _T(";") + buffer;
     }
 

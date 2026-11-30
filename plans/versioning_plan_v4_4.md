@@ -15,12 +15,17 @@ Implemented and runtime-verified:
   - `src/plugins/scriptedwizard/resources/arduino/Makefile` added to `configure.ac` generation.
   - `IO.CreateDirectory(libs_dir, 0755)` corrected to match the scripting API.
 - Historical M1 upload proof to a physical Arduino Mega, including artifact reuse and runtime firmware execution.
+- M4 wizard pages implemented and runtime-verified on Apple Silicon macOS:
+  - Arduino CLI toolchain page detects/configures `arduino-cli` and blocks forward navigation until available.
+  - AVR core page detects `arduino:avr` (accepts already-installed as-is) and supports the missing-core detection + explicit reinstall path.
+  - Wizard ordering: Toolchain -> AVR core -> Connected-board placeholder -> Compiler.
+- M5 creation-time connected-board discovery + FQBN selection implemented and runtime-verified on Apple Silicon macOS:
+  - connected Mega recognized as `arduino:avr:mega` (port displayed as `/dev/cu.usbmodem2101` for creation-time discovery/display);
+  - disconnected/no-board fallback verified: `arduino:avr:uno` (wizard allowed project creation and Build without a connected board);
+  - port address is treated as transient discovery/display information and is not persisted into `sketch.yaml`.
 
 Still to implement:
 
-- Wizard toolchain detection/install page.
-- AVR core detection/install page.
-- Creation-time connected-board page.
 - Compiled runtime Arduino plugin at `plugins/arduino/`, including its private configured-`arduino-cli` executable resolver.
 - Compiled runtime Arduino plugin at `plugins/arduino/` owns runtime board resolution and the Upload action.
 - Serial Monitor pane and recording.
@@ -419,7 +424,7 @@ AVR core page:
 - do not download until the user explicitly accepts;
 - do not advance while the core remains absent.
 
-Connected-board page:
+Connected-board page (M5 implemented):
 
 - run `arduino-cli board list --format json`;
 - parse `port.address` and `matching_boards[].fqbn` / `name`;
@@ -703,8 +708,8 @@ Unchanged in intent:
 | M2 | Project-local StepperDriver and dependency behavior. | Passed. BMP280 sibling dependency test also passed. |
 | Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
 | M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Build-and-Run reaches the known conventional no-debuggee-source refusal until the Alternative Run Provider seam is implemented. |
-| M4 | Detect/install CLI and confirm/install `arduino:avr`. | Pending. |
-| M5 | Creation-time board suggestion and reusable runtime board resolver. | CLI discovery proven; wizard page and plugin resolver pending. |
+| M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
+| M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver remains pending. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
 | M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Underlying CLI semantics proven; plugin path pending. |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
@@ -712,37 +717,30 @@ Unchanged in intent:
 
 ### Next implementation order
 
-1. Finalize wizard project shape:
-   - remove Upload target;
-   - remove `ARDUINO_PORT`;
-   - add Arduino-managed Extensions marker.
-2. Add wizard toolchain page.
-3. Add AVR core page.
-4. Add creation-time board page writing FQBN only.
-5. Implement the generic Alternative Run Provider seam and prove it with a bounded non-Arduino test provider:
+1. Implement the generic Alternative Run Provider seam and prove it with a bounded non-Arduino test provider:
    - validate provider acceptance allows Build-and-Run to proceed through the existing Build path;
    - validate provider handling replaces the conventional Run continuation (no host executable is queued);
    - validate failure/cancellation does not fall back to conventional host execution.
-6. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
+2. Add compiled runtime Arduino plugin skeleton under `plugins/arduino/` (plugin name: `arduino`) and integrate it as a normal compiled Code::Blocks plugin:
    - investigate and update the plugin’s Automake `Makefile.am` / `SUBDIRS` / `configure.ac` registration as required by this repository’s build system
    - ensure normal platform packaging/resource registration so the plugin is built/installed/loaded like neighboring compiled plugins
-7. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
+3. In the compiled runtime Arduino plugin at `plugins/arduino/`, add the private configured-executable resolver:
    - `CompilerFactory::GetCompiler("arduino-cli")`
    - `GetPrograms().C`, `GetMasterPath()`, `GetExtraPaths()`
    - mirror the `Compiler::IsValid()` candidate order for Program C
    - apply MacrosManager macro replacement before `wxFileExists(...)`
    - no SDK modifications and no compiler/environment/process mutation
-8. Add board-list execution, JSON parsing, and runtime resolver.
-9. Add provider-owned Run behavior in the compiled runtime Arduino plugin (`plugins/arduino/`), where Run means “upload the existing artifact”:
+4. Add board-list execution, JSON parsing, and runtime resolver.
+5. Add provider-owned Run behavior in the compiled runtime Arduino plugin (`plugins/arduino/`), where Run means “upload the existing artifact”:
    - resolved CLI executable
    - literal resolved `port.address`
    - absolute `--input-dir` build artifact path
    - `PipedProcess`
-10. Runtime acceptance on Windows and macOS:
+6. Runtime acceptance on Windows and macOS:
    - Run = upload existing artifact (no compile, no host executable launch)
    - Build and Run = Build exactly once, then upload via the provider
    - successful Build triggers provider exactly once
-11. Implement Serial Monitor and recording.
+7. Implement Serial Monitor and recording.
 
 ---
 
