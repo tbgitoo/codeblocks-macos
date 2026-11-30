@@ -516,6 +516,7 @@ AC_CONFIG_FILES([Makefile
 	src/plugins/projectsimporter/Makefile
 	src/plugins/projectsimporter/resources/Makefile
 	src/plugins/ogretools/Makefile
+	src/plugins/arduino/Makefile
 	src/plugins/scriptedwizard/Makefile
 	src/plugins/scriptedwizard/resources/Makefile
 	src/plugins/scriptedwizard/resources/arduino/Makefile

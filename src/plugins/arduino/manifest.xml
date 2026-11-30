@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<CodeBlocks_plugin_manifest_file>
+    <SdkVersion major="1" minor="10" release="0" />
+    <Plugin name="Arduino">
+        <Value title="Arduino" />
+        <Value version="0.1" />
+        <Value description="Arduino Runner integration (Runner-only, Step 4 logging-only Run)" />
+        <Value author="Code::Blocks Contributors" />
+        <Value authorEmail="" />
+        <Value authorWebsite="https://www.codeblocks.org" />
+        <Value thanksTo="" />
+        <Value license="GPL" />
+    </Plugin>
+</CodeBlocks_plugin_manifest_file>
+

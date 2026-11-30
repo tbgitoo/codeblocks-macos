@@ -54,6 +54,8 @@ if BUILD_OGRETOOLS
 MAYBE_OGRETOOLS=ogretools
 endif
 
+MAYBE_ARDUINO=arduino
+
 if BUILD_SCRIPTEDWIZARD
 MAYBE_SCRIPTEDWIZARD=scriptedwizard
 endif
@@ -74,6 +76,7 @@ SUBDIRS=$(MAYBE_ABBREVIATIONS) \
 		$(MAYBE_MIMEHANDLER) \
 		$(MAYBE_PROJECTSIMPORTER) \
 		$(MAYBE_OGRETOOLS) \
+		$(MAYBE_ARDUINO) \
 		$(MAYBE_OCCURRENCESHIGHLIGHTING) \
 		$(MAYBE_OPENFILESLIST) \
 		$(MAYBE_SCRIPTEDWIZARD) \
@@ -94,6 +97,7 @@ DIST_SUBDIRS = abbreviations \
 		openfileslist \
 		projectsimporter \
 		ogretools \
+		arduino \
 		scriptedwizard \
 		todo \
 		xpmanifest \

@@ -2292,6 +2292,38 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
     PrintBanner(baRun, m_pProject, target);
 
+    // Runner-owned Run requests do not require a conventional real build target.
+    // If a runner was selected but we have no real target (e.g. virtual-only "All"),
+    // invoke the runner with a nullptr target and return immediately to suppress
+    // conventional host execution.
+    if (runnerSelected && !target)
+    {
+        if (selectedRunner)
+        {
+            const cbRunnerRunResult rr = selectedRunner->Run(m_pProject, nullptr);
+            switch (rr)
+            {
+                case cbRunnerRunResult::Handled:
+                    break;
+                case cbRunnerRunResult::Busy:
+                    LogMessage(_("Runner busy; execution not queued."), cltError);
+                    break;
+                case cbRunnerRunResult::Unavailable:
+                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                    break;
+                case cbRunnerRunResult::Failed:
+                    LogMessage(_("Runner failed; execution not queued."), cltError);
+                    break;
+            }
+        }
+        else
+        {
+            LogMessage(_("Runner identity could not be resolved; execution not queued."), cltError);
+        }
+
+        return 1;
+    }
+
     DoPrepareQueue(false);
     if (   !(target && (   target->GetTargetType() == ttCommandsOnly // do not require compiler for commands-only target
                         || target->GetCompilerID() == "null" ))) // do not require compiler for "No Compiler" (why would you?)
