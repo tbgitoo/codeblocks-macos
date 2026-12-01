@@ -397,6 +397,25 @@ Generic Runner execution is split conceptually into:
 This split makes the logging lifetime boundary explicit and prevents unsafe API shapes where a Runner might retain a borrowed
 logger pointer beyond the synchronous caller window.
 
+Successful Prepare() establishes a prepared operation owned by the selected Runner.
+
+Run() is valid only after successful preparation.
+
+Run() starts/consumes that prepared operation.
+
+If an explicit Arduino Upload UI alias is added later, it must use the SAME Prepare(...) -> Run() lifecycle and must not
+bypass preparation by calling Run() directly.
+
+Phase-specific `cbRunnerRunResult` meaning:
+
+Prepare():
+- Handled: preparation succeeded; call `Run()` exactly once.
+- Busy / Unavailable / Failed: stop; `Run()` is not called; no conventional fallback.
+
+Run():
+- Handled: execution accepted/started/handled.
+- Busy / Unavailable / Failed: execution remains Runner-owned; no conventional host fallback.
+
 ### 12.2 Output model separation
 
 Runner preparation output belongs to the synchronous Build-log path.
@@ -1224,36 +1243,14 @@ Unchanged in intent:
 
 ### Next implementation order
 
-1. Step 4 - Production `src/plugins/arduino/` skeleton + minimal ArduinoRunner + direct-Run end-to-end proof
-   Completed implementation (runtime-verified on macOS with the real wizard project `gfe`):
-   - create the real production compiled plugin at `src/plugins/arduino/`
-   - integrate it as a normal Code::Blocks compiled plugin (neighboring compiled-plugin precedent)
-   - implement the real production ArduinoRunner deriving from `cbRunner`
-   - register ArduinoRunner when the plugin is attached/loaded
-   - unregister ArduinoRunner before plugin destruction/unload
-
-   ArduinoRunner contract (Step 4):
-   - `ArduinoRunner::GetId()` stable namespaced production identity: `org.codeblocks.arduino.hardware`
-   - `ArduinoRunner::GetName()` human-readable production name: conceptually “Physical Arduino”
-   - `ArduinoRunner::Accepts(project)` inspects the existing Arduino-managed `.cbp` `Extensions` marker;
-     - project-level, cheap, side-effect-free, non-interactive, non-process-launching
-     - must NOT invoke `arduino-cli`, read `sketch.yaml`, perform board discovery, resolve a port, upload, or modify project configuration
-   - `ArduinoRunner::Prepare(project, target, log)` initial Step 4 behavior (synchronous hand-off):
-     - if `log` is non-null, log an unambiguous hand-off message (conceptually “Arduino Runner: Physical Arduino”)
-     - return `cbRunnerRunResult::Handled`
-     - no arduino-cli resolution, no sketch.yaml parsing, no board discovery, no JSON parsing, no port resolution, no Upload, and no `PipedProcess`
-   - `ArduinoRunner::Run()` initial Step 4 behavior (execution placeholder):
-     - no real Arduino hardware execution yet
-     - return `cbRunnerRunResult::Handled`
-
-2. Step 5 - Arduino plugin private configured-arduino-cli resolver
+1. Step 5 - Arduino plugin private configured-arduino-cli resolver
    - `CompilerFactory::GetCompiler("arduino-cli")`
    - `GetPrograms().C`, `GetMasterPath()`, `GetExtraPaths()`
    - mirror `Compiler::IsValid()` Program C candidate order
    - apply MacrosManager macro replacement before `wxFileExists(...)`
    - no SDK modifications and no compiler/environment/process mutation
 
-3. Step 6 - Runtime Arduino board resolver
+2. Step 6 - Runtime Arduino board resolver
    - called synchronously from `ArduinoRunner::Prepare(...)` during direct Runner execution (execution phase starts in `Run()`)
    - read persistent FQBN from `sketch.yaml`
    - run `arduino-cli board list --format json`
@@ -1262,7 +1259,7 @@ Unchanged in intent:
    - resolve current literal `port.address`
    - handle zero/one/several matches
 
-4. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
+3. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
    - `Prepare(...)`:
      - resolve configured `arduino-cli` executable
      - load/confirm project FQBN identity from persistent `sketch.yaml`
@@ -1275,42 +1272,60 @@ Unchanged in intent:
      - do not compile and do not pass `--libraries`
      - stream asynchronous stdout/stderr and report the real child exit status to Program Console
 
-5. Step 8 - Direct Arduino Run acceptance on macOS and Windows
+4. Step 8 - Direct Arduino Run acceptance on macOS and Windows
    Required proof:
-   - real wizard-generated Arduino project recognized by Arduino-managed Extensions marker
-   - ArduinoRunner::Accepts(project) == true
+   - real wizard-generated Arduino project is recognized
    - Runner-aware UI enables Run
-   - user presses Run; compiler dispatch selects ArduinoRunner exactly once
-   - ArduinoRunner `Prepare(...)` called exactly once
-   - Build log shows the caller-supplied Runner hand-off message via `cbRunnerLog` (not the general application LogManager channel)
-   - ArduinoRunner::Run returns `Handled`
-   - no conventional host executable launch and no conventional DoRunQueue host execution for the Runner-owned request
-   Also verify:
-   - ordinary non-Arduino projects are not accepted by ArduinoRunner
-   - conventional Run for ordinary projects remains unchanged
-   - ArduinoRunner unregisters safely on plugin unload
+   - ArduinoRunner selected exactly once
+   - Prepare(...) called exactly once
+   - configured `arduino-cli` resolved
+   - persistent project FQBN read from `sketch.yaml`
+   - current matching board discovered
+   - current `port.address` resolved
+   - absolute existing artifact directory prepared
+   - Build log shows synchronous Runner setup/handoff messages
+   - Run() called exactly once
+   - Run() starts real Upload through `PipedProcess`
+   - no compile occurs during `Run()`
+   - no `--libraries` is passed during Upload
+   - Program Console receives `arduino-cli` / `avrdude` stdout and stderr
+   - real child exit status is reported
+   - physical Arduino accepts the existing artifact
+   - firmware execution is verified where practical
+   - no conventional host executable launches
+   - no conventional `DoRunQueue(...)` fallback occurs
+   - ordinary non-Arduino projects remain unchanged
+   - ArduinoRunner unregisters safely on plugin/application shutdown
 
-6. Step 9 - pending Runner Build-and-Run state
+5. Step 9 - pending Runner Build-and-Run state
    - record Runner-owned request acceptance
    - store stable Runner identity
    - no raw Runner pointer across Build
    - do not implement Runner-owned Build-and-Run execution yet (arm pending state only)
 
-7. Step 10 - post-Build Runner continuation
+6. Step 10 - post-Build Runner continuation
    - successful Build only
    - consume pending state exactly once
-   - resolve same Runner ID from current registry state
-   - invoke the Runner exactly once
-   - failed/cancelled Build -> no Runner and no conventional host execution
-   - disappeared Runner -> report Runner unavailable and never fall back
+   - resolve the same stable Runner ID from current registry state
+   - call Prepare(project, target, callerLog) exactly once
+   - if Prepare returns `cbRunnerRunResult::Handled`:
+     - call Run() exactly once
+   - if Prepare returns `cbRunnerRunResult::Busy` / `Unavailable` / `Failed`:
+     - Run() is not called
+   - failed/cancelled Build:
+     - neither Prepare() nor Run() is called
+   - disappeared Runner:
+     - neither phase is called
+     - report unavailable
+   - never fall back to conventional host execution
 
-8. Step 11 - Arduino Build-and-Run acceptance
+7. Step 11 - Arduino Build-and-Run acceptance
    - Build exactly once
    - after successful Build: ArduinoRunner upload exactly once
    - failed/cancelled Build: no upload
    - no conventional host fallback
 
-9. Step 12 - Serial Monitor and recording
+8. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
@@ -1491,9 +1506,16 @@ Investigation conclusion:
 - no existing `cbRunner` scripting bindings were found;
 - therefore adding `cbRunner` scripting bindings solely for the direct-Runner proof is rejected as disproportionate;
 - creating a disposable compiled mock Runner plugin is also rejected as duplicative of the production plugin lifecycle;
-- the first concrete Runner proof therefore uses the real production `src/plugins/arduino/` Runner with the deliberately minimal Step 4 behavior:
-  - `Prepare(...)` reaches the caller-owned `cbRunnerLog` sink and emits the visible Build-log handoff message;
-  - parameterless `Run()` returns `cbRunnerRunResult::Handled` without starting any hardware/upload.
+- the first concrete Runner proof used the real production `src/plugins/arduino/` Runner rather than disposable mock infrastructure.
+  - production plugin registration/unregistration;
+  - real Extensions-based acceptance;
+  - Runner-aware UI capability;
+  - virtual `All` -> `target == nullptr` behavior;
+  - nullable target support;
+  - caller-provided `cbRunnerLog`;
+  - synchronous `Prepare()` / execution `Run()` split;
+  - Build-log handoff output;
+  - no-fallback Runner ownership.
 
 ## 15. Done when
 
