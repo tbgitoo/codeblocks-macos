@@ -148,27 +148,50 @@ SDK Runner contract (Code::Blocks SDK)
 
 Only the Arduino Runner implementation is in v4.4 scope.
 
-Exact C++ identifiers remain unfrozen until Step 1 checks existing Code::Blocks naming and conventions for collisions such as “Runner”, “cbRunner”, and “RunResult”.
+Step 1 established the following Runner SDK identifiers and locations:
+
+- `cbRunner`
+- `cbRunnerId = wxString`
+- `cbRunnerRunResult`
+- `RunnerManager`
+- `Manager::GetRunnerManager()`
+
+The new planned identifier for this architectural clarification is:
+
+- `cbRunnerLog`
+
+Exact C++ export declarations and file placement remain implementation details.
 
 Conceptual contract shape:
 
 ```cpp
-class Runner
+// Caller-owned synchronous execution-preparation logging sink.
+class cbRunnerLog
 {
 public:
-    virtual ~Runner() = default;
+    virtual ~cbRunnerLog() = default;
+    virtual void Log(const wxString& message) = 0;
+};
 
-    // Stable identity for registry resolution and Build-and-Run continuation.
-    virtual RunnerId GetId() const = 0;
+// Generic Runner execution extension point implemented by compiled plugins.
+class cbRunner
+{
+public:
+    virtual ~cbRunner() = default;
 
-    // Human-readable display name (may be used in a future selection UI).
+    virtual cbRunnerId GetId() const = 0;
     virtual wxString GetName() const = 0;
-
-    // Project acceptance is project-level by default (not target-level).
     virtual bool Accepts(const cbProject* project) const = 0;
 
-    // Run execution; once invoked, the Runner owns the request.
-    virtual RunResult Run(cbProject* project, ProjectBuildTarget* target) = 0;
+    // Synchronous preparation/hand-off stage.
+    // log may be nullptr and must not be retained beyond Prepare() return.
+    virtual cbRunnerRunResult Prepare(cbProject* project,
+                                       ProjectBuildTarget* target,
+                                       cbRunnerLog* log) = 0;
+
+    // Execution phase; may start asynchronous work.
+    // Run receives no borrowed cbRunnerLog pointer.
+    virtual cbRunnerRunResult Run() = 0;
 };
 ```
 
@@ -211,7 +234,7 @@ unless later repository evidence demonstrates a real need for target-specific ac
 Reason:
 
 - `Accepts(project)` answers: “Is this a kind of project this Runner knows how to run?”
-- `Run(project, target)` may still require the active target as execution context.
+- `Prepare(project, target, log)` may still require the active target as execution context.
 
 For the current Arduino design, recognition depends only on the Arduino-managed `.cbp` `Extensions` marker and does not depend on target internals.
 
@@ -342,6 +365,32 @@ Every later execution outcome means: do not fall back to conventional host execu
 
 Do not use conventional `Run() == 0` semantics to represent Runner-handled execution.
 
+### 12.1 Two-phase Runner execution (Prepare vs Run)
+
+Generic Runner execution is split conceptually into:
+
+1. `Prepare(...)` is synchronous and caller-owned:
+   - it may use the caller-provided `cbRunnerLog*` sink for synchronous setup/handoff messages;
+   - all uses of the borrowed `cbRunnerLog*` must complete before `Prepare(...)` returns;
+   - `log` may be nullptr and the Runner must tolerate it.
+
+2. `Run()` is the execution phase and may start asynchronous work:
+   - it receives no borrowed logging pointer;
+   - it must not depend on retaining or using the caller-owned `cbRunnerLog*` after `Prepare(...)` returns.
+
+This split makes the logging lifetime boundary explicit and prevents unsafe API shapes where a Runner might retain a borrowed
+logger pointer beyond the synchronous caller window.
+
+### 12.2 Output model separation
+
+Runner preparation output belongs to the synchronous Build-log path.
+
+Runner-owned external process output belongs to the Program Console / process-output surface used for program execution and must not be
+channeled through the preparation `cbRunnerLog` sink.
+
+Serial Monitor output is a separate long-lived Arduino facility and does not consume Runner preparation or external-process
+stdout/stderr streams.
+
 ### 13. Stable Runner identity across Build-and-Run
 
 For Build-and-Run:
@@ -353,7 +402,10 @@ At acceptance/selection time:
 
 At successful Build continuation:
 - resolve the same Runner identity from current registry state;
-- if still present: invoke that Runner;
+- if still present: invoke that Runner by performing:
+  - synchronous `Prepare(project, target, callerLog)` using the caller-owned Build-log sink;
+  - `Prepare(...)` finishes all use of `callerLog` before returning;
+  - if preparation succeeds: start the execution phase via `Run()` (which receives no borrowed log pointer);
 - if absent: report Runner unavailability; do not choose another Runner; do not fall back to conventional Run.
 
 This preserves Runner ownership across the asynchronous Build without keeping an unsafe plugin pointer.
@@ -953,7 +1005,11 @@ Initial concurrency behavior:
 - no generalized scheduler;
 - no cancellation/Stop action in the first implementation.
 
-Upload streams raw Arduino CLI / avrdude stdout and stderr to a visible plugin or application log and reports the actual exit status. Upload output is not fed through compiler diagnostic regexes.
+Upload streams raw Arduino CLI / avrdude stdout and stderr to the Program Console / the normal program-process output surface and reports the actual exit status. Upload output is not fed through compiler diagnostic regexes (it is not parsed as compiler diagnostics).
+
+Output model clarification:
+- Runner preparation output belongs to the synchronous Build-log path (caller-provided `cbRunnerLog`).
+- Runner-owned external process output belongs to Program Console / program-process output (not to Build-log).
 
 ---
 
@@ -1042,6 +1098,8 @@ The pane opens the resolved serial port directly and provides:
 - separate Send operation;
 - interval recording of incoming bytes only.
 
+Serial Monitor receives only the sketch's serial bytes; it must not act as a relay for Runner-owned arduino-cli / avrdude stdout/stderr.
+
 Recording requirements remain:
 
 - recording starts off;
@@ -1091,6 +1149,7 @@ New generic (non-Arduino) area required by the Runner infrastructure (SDK-owned)
 
 - SDK public interface area (typically `src/include/` and/or an appropriate exported include area):
   - generic Runner contract/types (non-Arduino; stable identity type; execution-result type)
+  - `cbRunnerLog` interface (caller-supplied, synchronous preparation logging sink)
 - SDK implementation area (typically `src/sdk/` and/or the repository’s corresponding SDK implementation area):
   - generic Runner registration/unregistration
   - discovery/representation of accepting Runners (0..N)
@@ -1163,10 +1222,13 @@ Unchanged in intent:
    - `ArduinoRunner::Accepts(project)` inspects the existing Arduino-managed `.cbp` `Extensions` marker;
      - project-level, cheap, side-effect-free, non-interactive, non-process-launching
      - must NOT invoke `arduino-cli`, read `sketch.yaml`, perform board discovery, resolve a port, upload, or modify project configuration
-   - `ArduinoRunner::Run(project, target)` initial Step 4 behavior:
-     - log an unambiguous message showing that the Arduino Runner was invoked
+   - `ArduinoRunner::Prepare(project, target, log)` initial Step 4 behavior (synchronous hand-off):
+     - if `log` is non-null, log an unambiguous hand-off message (conceptually “Arduino Runner: Physical Arduino”)
      - return `cbRunnerRunResult::Handled`
      - no arduino-cli resolution, no sketch.yaml parsing, no board discovery, no JSON parsing, no port resolution, no Upload, and no `PipedProcess`
+   - `ArduinoRunner::Run()` initial Step 4 behavior (execution placeholder):
+     - no real Arduino hardware execution yet
+     - return `cbRunnerRunResult::Handled`
 
 2. Step 5 - Arduino plugin private configured-arduino-cli resolver
    - `CompilerFactory::GetCompiler("arduino-cli")`
@@ -1198,7 +1260,8 @@ Unchanged in intent:
    - ArduinoRunner::Accepts(project) == true
    - Runner-aware UI enables Run
    - user presses Run; compiler dispatch selects ArduinoRunner exactly once
-   - ArduinoRunner::Run(...) called exactly once; visible log shows “Arduino Runner invoked”
+   - ArduinoRunner `Prepare(...)` called exactly once
+   - Build log shows the caller-supplied Runner hand-off message via `cbRunnerLog` (not the general application LogManager channel)
    - ArduinoRunner::Run returns `Handled`
    - no conventional host executable launch and no conventional DoRunQueue host execution for the Runner-owned request
    Also verify:
@@ -1357,6 +1420,8 @@ Generic Runner seam acceptance criteria (non-Arduino):
 - Vendor cores or automatically download arbitrary libraries.
 - Add debugging or simulation to v4.4.
 - Do not add a persistent `allow_run_without_debuggee_sources`-style project option; Run capability is determined by Runner acceptance (Arduino Runner + Extensions marker), not by a new Run opt-in boolean.
+- Do not pass a borrowed `cbRunnerLog*` pointer into a potentially asynchronous execution phase (Run) and retain it beyond `Prepare(...)` return.
+- Do not route Runner execution output through the borrowed preparation log sink.
 
 ---
 
