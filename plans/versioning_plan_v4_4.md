@@ -53,6 +53,17 @@ Implemented and runtime-verified:
   - `ArduinoRunner::Run()` is invoked after successful/Handled preparation, returns `cbRunnerRunResult::Handled`, and performs no hardware work yet;
   - conventional host execution remains suppressed, and the runtime “no target” banner is not treated as proof that execution stopped at banner time.
 
+- Runner Step 5 (configured `arduino-cli` executable resolver):
+  - added a private, read-only resolver inside `src/plugins/arduino/` that mirrors `Compiler::IsValid()` Program C candidate order:
+    - `<master>/bin/<programC>`;
+    - `<master>/<programC>`;
+    - then `<extra-path>/<programC>` in configured order
+  - `ArduinoRunner::Prepare(...)` resolved the configured compiler ID `arduino-cli` and emitted the resolved absolute path to the CompilerGCC Build log via `cbRunnerLog`:
+    - `Arduino CLI: /opt/homebrew/bin/arduino-cli`
+  - no `arduino-cli` process was started in Step 5 (filesystem checks only);
+  - resolver failure maps to `cbRunnerRunResult::Unavailable` and suppresses `Run()` and any conventional host fallback;
+  - Step 6 is now the next implementation step.
+
 Investigated (no code changes; control-flow validation only):
 
 - Generic Runner control-flow investigated against the actual `CompilerGCC` implementation.
@@ -63,7 +74,6 @@ Investigated (no code changes; control-flow validation only):
 - The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
-- Step 5: Arduino plugin private configured-`arduino-cli` executable resolver.
 - Step 6: Runtime Arduino board/FQBN/port resolver.
 - Step 7: Upload execution through the ArduinoRunner Prepare()/Run() path.
 - Step 9-11: Runner-owned Build-and-Run continuation (arm/consume pending state, invoke Runner after successful Build).
@@ -1243,14 +1253,7 @@ Unchanged in intent:
 
 ### Next implementation order
 
-1. Step 5 - Arduino plugin private configured-arduino-cli resolver
-   - `CompilerFactory::GetCompiler("arduino-cli")`
-   - `GetPrograms().C`, `GetMasterPath()`, `GetExtraPaths()`
-   - mirror `Compiler::IsValid()` Program C candidate order
-   - apply MacrosManager macro replacement before `wxFileExists(...)`
-   - no SDK modifications and no compiler/environment/process mutation
-
-2. Step 6 - Runtime Arduino board resolver
+1. Step 6 - Runtime Arduino board resolver
    - called synchronously from `ArduinoRunner::Prepare(...)` during direct Runner execution (execution phase starts in `Run()`)
    - read persistent FQBN from `sketch.yaml`
    - run `arduino-cli board list --format json`
@@ -1259,7 +1262,7 @@ Unchanged in intent:
    - resolve current literal `port.address`
    - handle zero/one/several matches
 
-3. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
+2. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
    - `Prepare(...)`:
      - resolve configured `arduino-cli` executable
      - load/confirm project FQBN identity from persistent `sketch.yaml`
@@ -1272,7 +1275,7 @@ Unchanged in intent:
      - do not compile and do not pass `--libraries`
      - stream asynchronous stdout/stderr and report the real child exit status to Program Console
 
-4. Step 8 - Direct Arduino Run acceptance on macOS and Windows
+3. Step 8 - Direct Arduino Run acceptance on macOS and Windows
    Required proof:
    - real wizard-generated Arduino project is recognized
    - Runner-aware UI enables Run
@@ -1297,13 +1300,13 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-5. Step 9 - pending Runner Build-and-Run state
+4. Step 9 - pending Runner Build-and-Run state
    - record Runner-owned request acceptance
    - store stable Runner identity
    - no raw Runner pointer across Build
    - do not implement Runner-owned Build-and-Run execution yet (arm pending state only)
 
-6. Step 10 - post-Build Runner continuation
+5. Step 10 - post-Build Runner continuation
    - successful Build only
    - consume pending state exactly once
    - resolve the same stable Runner ID from current registry state
@@ -1319,13 +1322,13 @@ Unchanged in intent:
      - report unavailable
    - never fall back to conventional host execution
 
-7. Step 11 - Arduino Build-and-Run acceptance
+6. Step 11 - Arduino Build-and-Run acceptance
    - Build exactly once
    - after successful Build: ArduinoRunner upload exactly once
    - failed/cancelled Build: no upload
    - no conventional host fallback
 
-8. Step 12 - Serial Monitor and recording
+7. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
