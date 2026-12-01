@@ -2599,6 +2599,9 @@
 		<Unit filename="sdk/macrosmanager.cpp">
 			<Option target="sdk" />
 		</Unit>
+		<Unit filename="sdk/runnermanager.cpp">
+			<Option target="sdk" />
+		</Unit>
 		<Unit filename="sdk/manager.cpp">
 			<Option target="sdk" />
 		</Unit>
