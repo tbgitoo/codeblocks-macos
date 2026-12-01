@@ -19,6 +19,7 @@
 // Forward declarations to keep the contract lightweight and stable for SDK consumers.
 class cbProject;
 class ProjectBuildTarget;
+class cbRunnerLog;
 
 /// Stable Runner identity used for registration, unregistration, and resolution.
 /// Invalid identity is an empty wxString.
@@ -71,8 +72,33 @@ public:
     /// Project-level acceptance query for this Runner.
     virtual bool Accepts(const cbProject* project) const = 0;
 
-    /// Execute the Runner-owned Run request.
-    virtual cbRunnerRunResult Run(cbProject* project, ProjectBuildTarget* target) = 0;
+    /// Synchronous runner preparation / handoff phase.
+    ///
+    /// The supplied log pointer, if non-null, is owned by the caller and must not be
+    /// retained beyond the duration of this call.
+    virtual cbRunnerRunResult Prepare(cbProject* project,
+                                       ProjectBuildTarget* target,
+                                       cbRunnerLog* log) = 0;
+
+    /// Execution phase; may start asynchronous work.
+    ///
+    /// The caller-provided Prepare() log is not available here.
+    virtual cbRunnerRunResult Run() = 0;
+};
+
+/**
+ * Caller-owned log sink for synchronous runner preparation / handoff output.
+ *
+ * Ownership/lifetime:
+ * - caller owns cbRunnerLog;
+ * - pointer is non-owning and may be nullptr;
+ * - Runner must not retain it after Prepare() returns.
+ */
+class DLLIMPORT cbRunnerLog
+{
+public:
+    virtual ~cbRunnerLog() = default;
+    virtual void Log(const wxString& message) = 0;
 };
 
 #endif // CB_RUNNER_H

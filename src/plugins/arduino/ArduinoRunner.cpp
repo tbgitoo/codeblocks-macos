@@ -11,7 +11,6 @@
 
 #include "cbproject.h"
 #include "manager.h"
-#include "logmanager.h"
 
 cbRunnerId ArduinoRunner::GetId() const
 {
@@ -54,15 +53,23 @@ bool ArduinoRunner::Accepts(const cbProject* project) const
     return wxString(value) == "true";
 }
 
-cbRunnerRunResult ArduinoRunner::Run(cbProject* project, ProjectBuildTarget* target)
+cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
+                                         ProjectBuildTarget* target,
+                                         cbRunnerLog* log)
 {
     (void)project;
     (void)target;
 
-    if (Manager::Get() && Manager::Get()->GetLogManager())
-        Manager::Get()->GetLogManager()->Log(_("Arduino Runner invoked"));
+    // Step 4 only: emit a visible synchronous handoff message to the caller-owned log sink.
+    if (log)
+        log->Log(_("Arduino Runner: Physical Arduino"));
 
-    // Step 4 only: do not do any Arduino hardware/build/upload work.
+    return cbRunnerRunResult::Handled;
+}
+
+cbRunnerRunResult ArduinoRunner::Run()
+{
+    // Step 4 only: do not do any Arduino hardware/build/upload work yet.
     return cbRunnerRunResult::Handled;
 }
 

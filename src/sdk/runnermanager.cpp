@@ -28,7 +28,11 @@ namespace
 {
     // Compile-time sanity checks for the Step 1 contract shapes.
     static_assert(std::is_same<cbRunnerRunResult,
-                               decltype(std::declval<cbRunner&>().Run(nullptr, nullptr))>::value,
+                               decltype(std::declval<cbRunner&>().Prepare(nullptr, nullptr, (cbRunnerLog*)nullptr))>::value,
+                  "cbRunner::Prepare must return cbRunnerRunResult");
+
+    static_assert(std::is_same<cbRunnerRunResult,
+                               decltype(std::declval<cbRunner&>().Run())>::value,
                   "cbRunner::Run must return cbRunnerRunResult");
 
     static_assert(std::is_same<cbRunnerId,

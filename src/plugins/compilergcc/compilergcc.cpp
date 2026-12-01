@@ -2292,6 +2292,21 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
     PrintBanner(baRun, m_pProject, target);
 
+    // Adapter for caller-provided cbRunnerLog sinks (synchronous preparation output)
+    // into the existing CompilerGCC Build log pane.
+    struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
+    {
+        CompilerGCC* m_gcc = nullptr;
+        explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
+
+        void Log(const wxString& message) override
+        {
+            if (!m_gcc)
+                return;
+            m_gcc->LogMessage(message, cltNormal, ltAll);
+        }
+    };
+
     // Runner-owned Run requests do not require a conventional real build target.
     // If a runner was selected but we have no real target (e.g. virtual-only "All"),
     // invoke the runner with a nullptr target and return immediately to suppress
@@ -2300,7 +2315,24 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     {
         if (selectedRunner)
         {
-            const cbRunnerRunResult rr = selectedRunner->Run(m_pProject, nullptr);
+            CompilerGCCRunnerLogAdapter logAdapter(this);
+            const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, nullptr, &logAdapter);
+            switch (prep)
+            {
+                case cbRunnerRunResult::Handled:
+                    break;
+                case cbRunnerRunResult::Busy:
+                    LogMessage(_("Runner busy; execution not queued."), cltError);
+                    return 1;
+                case cbRunnerRunResult::Unavailable:
+                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                    return 1;
+                case cbRunnerRunResult::Failed:
+                    LogMessage(_("Runner failed; execution not queued."), cltError);
+                    return 1;
+            }
+
+            const cbRunnerRunResult rr = selectedRunner->Run();
             switch (rr)
             {
                 case cbRunnerRunResult::Handled:
@@ -2368,7 +2400,24 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     {
         if (selectedRunner)
         {
-            const cbRunnerRunResult rr = selectedRunner->Run(m_pProject, target);
+            CompilerGCCRunnerLogAdapter logAdapter(this);
+            const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+            switch (prep)
+            {
+                case cbRunnerRunResult::Handled:
+                    break;
+                case cbRunnerRunResult::Busy:
+                    LogMessage(_("Runner busy; execution not queued."), cltError);
+                    return 1;
+                case cbRunnerRunResult::Unavailable:
+                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                    return 1;
+                case cbRunnerRunResult::Failed:
+                    LogMessage(_("Runner failed; execution not queued."), cltError);
+                    return 1;
+            }
+
+            const cbRunnerRunResult rr = selectedRunner->Run();
             switch (rr)
             {
                 case cbRunnerRunResult::Handled:

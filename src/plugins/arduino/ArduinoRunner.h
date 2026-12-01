@@ -20,7 +20,10 @@ public:
     cbRunnerId GetId() const override;
     wxString GetName() const override;
     bool Accepts(const cbProject* project) const override;
-    cbRunnerRunResult Run(cbProject* project, ProjectBuildTarget* target) override;
+    cbRunnerRunResult Prepare(cbProject* project,
+                               ProjectBuildTarget* target,
+                               cbRunnerLog* log) override;
+    cbRunnerRunResult Run() override;
 };
 
 #endif // ARDUINO_RUNNER_H
