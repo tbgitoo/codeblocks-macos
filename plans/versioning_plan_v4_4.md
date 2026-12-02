@@ -50,7 +50,7 @@ Implemented and runtime-verified:
     - `Prepare(project, target, cbRunnerLog*)` is called synchronously;
     - for virtual target `All`, `target == nullptr`;
     - `Prepare(...)` logs exactly one handoff message to the CompilerGCC Build log via the caller-provided `cbRunnerLog` adapter: `Arduino Runner: Physical Arduino`;
-  - `ArduinoRunner::Run()` is invoked after successful/Handled preparation, returns `cbRunnerRunResult::Handled`, and performs no hardware work yet;
+  - In this historical Step 4 direct-Run proof, `ArduinoRunner::Run()` is invoked after successful/Handled preparation, returns `cbRunnerRunResult::Handled`, and performs no hardware work yet; actual upload execution in `Run()` remains pending until Step 7. 
   - conventional host execution remains suppressed, and the runtime “no target” banner is not treated as proof that execution stopped at banner time.
 
 - Runner Step 5 (configured `arduino-cli` executable resolver):
@@ -60,9 +60,58 @@ Implemented and runtime-verified:
     - then `<extra-path>/<programC>` in configured order
   - `ArduinoRunner::Prepare(...)` resolved the configured compiler ID `arduino-cli` and emitted the resolved absolute path to the CompilerGCC Build log via `cbRunnerLog`:
     - `Arduino CLI: /opt/homebrew/bin/arduino-cli`
+    - Windows evidence (configured direct master layout on this machine): `Arduino CLI: C:\Users\thoma\.vscode\extensions\vscode-arduino.vscode-arduino-community-0.7.2-win32-x64\assets\platform\win32-x64\arduino-cli/arduino-cli.exe`
+      - Note: this is runtime evidence for the configured direct-master-path case only; it is not a required installation path.
   - no `arduino-cli` process was started in Step 5 (filesystem checks only);
   - resolver failure maps to `cbRunnerRunResult::Unavailable` and suppresses `Run()` and any conventional host fallback;
-  - Step 6 is now the next implementation step.
+ - Runner Step 6 (runtime Arduino board/FQBN/port resolver):
+  - implemented inside `src/plugins/arduino/` and invoked from `ArduinoRunner::Prepare(...)`.
+  - behavior includes:
+    - read persistent `default_fqbn` from `sketch.yaml`;
+    - run `arduino-cli board list --format json`;
+    - parse discovered `matching_boards[].fqbn` and resolve compatible `detected_ports[].port.address` as transient runtime state;
+    - mismatch hardware is not guessed or persisted back to `sketch.yaml` / `.cbp`.
+  - Windows positive-path runtime proof (Mega configured, Mega connected) verified:
+    - Real Arduino Mega was physically connected.
+    - `sketch.yaml` contained `default_fqbn: arduino:avr:mega`.
+    - `ArduinoRunner::Prepare(...)` resolved:
+      - `Resolved Arduino board: COM3 - Arduino Mega or Mega 2560`
+      - `Resolved Arduino board FQBN: arduino:avr:mega`
+    - the configured Arduino CLI executable was resolved;
+    - persistent project FQBN matched the discovered board;
+    - the current COM3 port was resolved at runtime;
+    - no persistent port configuration was required;
+    - Code::Blocks remained responsive and quit normally afterward.
+  - Windows negative-path runtime proof (Uno configured, Mega connected) verified:
+    - `sketch.yaml default_fqbn: arduino:avr:uno`
+    - runtime discovery produced `No detected Arduino board matches sketch.yaml default_fqbn.`
+    - runner failure did not fall back to a conventional host path; Code::Blocks remained closable and quit normally after the failure path.
+  - Conclusion: Step 6 is implemented and runtime-verified on Windows for both the matching-board and mismatching-board paths.
+  - Upload execution in `ArduinoRunner::Run()` remains pending until Step 7.
+
+ - Generic Runner direct-Run lifecycle defect found and fixed (Windows runtime A/B):
+  - minimal A/B: accepting inert Runner (`Accepts() == true`) caused closure failure (currently-compiling state stale) while refusal path (`Accepts() == false`) quit normally.
+  - root cause:
+    - `CompilerGCC::RunActiveProjectAfterPrepare(...)` set `CurrentlyCompilingTarget` before Runner dispatch in the target-exists path;
+    - Runner-owned direct dispatch suppressed the conventional `DoRunQueue(...)` path that normally clears it;
+    - cleanup was not performed on the Runner-owned exit, so `ProjectManager::CloseProject(...)` refused closure while `GetCurrentlyCompilingTarget()` stayed non-null.
+  - generic fix:
+    - `src/plugins/compilergcc/compilergcc.cpp` now clears `CurrentlyCompilingTarget` at the common Runner-owned direct-dispatch exit before returning;
+    - cleanup applies regardless of Runner-owned `Prepare()/Run()` outcome once the Runner-owned path replaced conventional `DoRunQueue(...)`.
+  - structural coverage vs runtime evidence:
+    - structural coverage: the `CurrentlyCompilingTarget` cleanup applies to all Runner-owned exits from the target-exists direct-dispatch branch once that generic direct-dispatch path is used.
+    - runtime evidence specifically covers:
+      - the inert accepting Runner path (Prepare/Run both `Handled`);
+      - the Step 6 matching-board success path (`default_fqbn: arduino:avr:mega` with a connected Mega) where Prepare resolved the compatible FQBN and COM3, and Code::Blocks remained responsive and quit normally afterward;
+      - the Step 6 mismatching-board failure path (`default_fqbn: arduino:avr:uno` with a connected Mega) where the Runner refused to queue execution and Code::Blocks remained closable.
+  - runtime verification:
+    - the same accepting inert Runner now dispatches correctly and Code::Blocks quits normally;
+    - restored production Arduino Step 5 Runner behavior also resolves the configured Arduino CLI correctly and Code::Blocks quits normally after Run;
+    - the Step 6 matching-board success path continues to exit normally without a conventional fallback;
+    - and the Step 6 mismatching-board refusal path continues to fail cleanly without a conventional fallback;
+    - no Arduino-specific workaround was required.
+  - record as the generic invariant:
+    - when Runner-owned direct execution suppresses a conventional path that would normally restore temporary CompilerGCC/project execution state, Runner dispatch must perform the corresponding generic cleanup before returning.
 
 Investigated (no code changes; control-flow validation only):
 
@@ -74,7 +123,6 @@ Investigated (no code changes; control-flow validation only):
 - The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
-- Step 6: Runtime Arduino board/FQBN/port resolver.
 - Step 7: Upload execution through the ArduinoRunner Prepare()/Run() path.
 - Step 9-11: Runner-owned Build-and-Run continuation (arm/consume pending state, invoke Runner after successful Build).
 - Serial Monitor pane and recording.
@@ -180,7 +228,7 @@ Step 1 established the following Runner SDK identifiers and locations:
 - `RunnerManager`
 - `Manager::GetRunnerManager()`
 
-The new planned identifier for this architectural clarification is:
+Step 4 established the additional Runner SDK identifier:
 
 - `cbRunnerLog`
 
@@ -473,6 +521,10 @@ Direct Run (existing host queuing meaning is `Run() == 0`):
 
 - `CompilerGCC::OnRun(...)` calls `Run()` and queues conventional execution only when `Run() == 0`:
   - `if (Run() == 0) DoRunQueue(...)`
+- During the target-exists direct Run path, `CompilerGCC::RunActiveProjectAfterPrepare(...)` sets `CurrentlyCompilingTarget` before Runner dispatch.
+- The Runner-owned direct dispatch intentionally suppresses the conventional `DoRunQueue(...)` path, so the corresponding state cleanup must be performed on the Runner-owned exit before returning.
+- Prior behavior failure mode (runtime-proven): if the Runner-owned exit did not perform the cleanup, `ProjectManager::CloseProject(...)` refused closure because `GetCurrentlyCompilingTarget()` remained non-null.
+- Generic fix: `src/plugins/compilergcc/compilergcc.cpp` now clears `CurrentlyCompilingTarget` at the common Runner-owned direct-dispatch exit before returning, regardless of the Runner-owned `Prepare()/Run()` outcome.
 - `CompilerGCC::Run()` routes identity and target via:
   - `PrepareBuildOrRunRouting(route, standalonePath)`
   - then dispatches to `RunActiveProjectAfterPrepare(...)` for the conventional host execution path.
@@ -1245,28 +1297,19 @@ Unchanged in intent:
 | Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
 | M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Direct Runner Run is available, while Build-and-Run reaches the known conventional no-debuggee-source refusal until the Runner-owned Build-and-Run continuation (Steps 9-11) is implemented. |
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
-| M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver remains pending. |
+| M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
-| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Underlying CLI semantics proven; plugin path pending. |
+| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Upload execution (Runner-owned Prepare()/Run()) remains pending. |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
 | M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Clean/library preservation partly passed; remaining regression checks pending. |
 
 ### Next implementation order
 
-1. Step 6 - Runtime Arduino board resolver
-   - called synchronously from `ArduinoRunner::Prepare(...)` during direct Runner execution (execution phase starts in `Run()`)
-   - read persistent FQBN from `sketch.yaml`
-   - run `arduino-cli board list --format json`
-   - parse JSON
-   - reconcile matching boards’ FQBNs
-   - resolve current literal `port.address`
-   - handle zero/one/several matches
-
-2. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
+1. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
    - `Prepare(...)`:
      - resolve configured `arduino-cli` executable
      - load/confirm project FQBN identity from persistent `sketch.yaml`
-     - call the runtime board resolver (Step 6) and resolve current `port.address`
+     - call the completed Step 6 runtime board resolver and resolve current `port.address`
      - determine absolute `--input-dir` artifact directory
      - report synchronous setup/handoff messages through caller-provided `cbRunnerLog*`
      - establish Runner-owned prepared Upload operation state
@@ -1275,7 +1318,7 @@ Unchanged in intent:
      - do not compile and do not pass `--libraries`
      - stream asynchronous stdout/stderr and report the real child exit status to Program Console
 
-3. Step 8 - Direct Arduino Run acceptance on macOS and Windows
+2. Step 8 - Direct Arduino Run acceptance on macOS and Windows
    Required proof:
    - real wizard-generated Arduino project is recognized
    - Runner-aware UI enables Run
@@ -1300,13 +1343,13 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-4. Step 9 - pending Runner Build-and-Run state
+3. Step 9 - pending Runner Build-and-Run state
    - record Runner-owned request acceptance
    - store stable Runner identity
    - no raw Runner pointer across Build
    - do not implement Runner-owned Build-and-Run execution yet (arm pending state only)
 
-5. Step 10 - post-Build Runner continuation
+4. Step 10 - post-Build Runner continuation
    - successful Build only
    - consume pending state exactly once
    - resolve the same stable Runner ID from current registry state
@@ -1322,13 +1365,13 @@ Unchanged in intent:
      - report unavailable
    - never fall back to conventional host execution
 
-6. Step 11 - Arduino Build-and-Run acceptance
+5. Step 11 - Arduino Build-and-Run acceptance
    - Build exactly once
    - after successful Build: ArduinoRunner upload exactly once
    - failed/cancelled Build: no upload
    - no conventional host fallback
 
-7. Step 12 - Serial Monitor and recording
+6. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
@@ -1390,6 +1433,7 @@ Generic Runner seam acceptance criteria (non-Arduino):
 
 - No accepting Runner: conventional Run/Build-and-Run behavior remains unchanged (including conventional zero-source refusal).
 - Accepted direct Run: `Prepare(project, target, cbRunnerLog*)` is called exactly once; if it returns `Handled`, `Run()` is called exactly once; no Build; no `DoRunQueue(...)` reached for the conventional host executable.
+- Accepted direct-Run Runner lifecycle regression: after any accepted direct-Run Runner outcome (Handled/Busy/Unavailable/Failed as applicable), temporary `CurrentlyCompilingTarget` state must not remain stale; the project must remain closable and Code::Blocks must be able to exit normally; conventional `DoRunQueue(...)` host execution must remain suppressed once Runner-owned dispatch has been selected.
 - Accepted zero-source direct Run: same `Prepare`/`Run` semantics; `ProjectHasDebuggeeSources()` behavior remains unchanged for the conventional host refusal path.
 - Accepted Runner busy/refused/failure: `Prepare(...)` returns Busy/Unavailable/Failed and `Run()` is not called; no conventional host fallback occurs.
 - Accepted Build-and-Run: successful Build executes exactly once, then `Prepare(...)` is called exactly once and (if successful) `Run()` is called exactly once; conventional host execution does not occur.
@@ -1519,6 +1563,11 @@ Investigation conclusion:
   - synchronous `Prepare()` / execution `Run()` split;
   - Build-log handoff output;
   - no-fallback Runner ownership.
+
+Direct-Run lifecycle defect isolation debugging method (focused regression):
+the Windows defect was isolated using the production Arduino Runner reduced to an inert Handled sequence (real Runner registration + real Arduino project acceptance, with `Prepare()` returning `Handled` immediately and `Run()` returning `Handled` immediately).
+The decisive A/B test changed only the Runner acceptance gate (`Accepts()` false vs true): false triggered the conventional zero-source refusal and normal shutdown, while true triggered inert Runner dispatch and the shutdown failure.
+The generic `CurrentlyCompilingTarget` cleanup correction restored normal shutdown, providing a narrowly scoped regression test without creating a separate mock Runner plugin or any scripting test infrastructure.
 
 ## 15. Done when
 
