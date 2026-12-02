@@ -11,6 +11,8 @@
 
 #include "cbproject.h"
 #include "manager.h"
+#include "logmanager.h"
+#include "macrosmanager.h"
 
 #include "compilerfactory.h"
 
@@ -784,6 +786,14 @@ cbRunnerRunResult ArduinoRunner::Run()
     // Arduino Upload log header (start + exact command).
     if (m_uploadLogIndex >= 0)
     {
+        // If the user previously toggled the tab closed, explicitly bring it back.
+        // The logger pointer still exists in LogManager even when the UI tab is hidden.
+        if (Logger* uploadLogger = Manager::Get()->GetLogManager()->Slot(m_uploadLogIndex).GetLogger())
+        {
+            CodeBlocksLogEvent evtSwitch(cbEVT_SWITCH_TO_LOG_WINDOW, uploadLogger);
+            Manager::Get()->ProcessEvent(evtSwitch);
+        }
+
         Manager::Get()->GetLogManager()->Log(_("=== Arduino Upload Start ==="), m_uploadLogIndex, Logger::info);
         Manager::Get()->GetLogManager()->Log(_("Command: ") + cmd, m_uploadLogIndex, Logger::info);
     }

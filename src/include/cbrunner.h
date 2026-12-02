@@ -15,6 +15,7 @@
 #include <wx/string.h>
 
 #include "prep.h"
+#include "settings.h"
 
 // Forward declarations to keep the contract lightweight and stable for SDK consumers.
 class cbProject;

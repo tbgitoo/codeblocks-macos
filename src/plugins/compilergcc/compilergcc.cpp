@@ -313,6 +313,8 @@ CompilerGCC::CompilerGCC() :
     m_pToolTarget(nullptr),
     m_RunAfterCompile(false),
     m_RunAfterCompileRoute(asrProject),
+    m_RunAfterCompileRunnerOwned(false),
+    m_RunAfterCompileRunnerId(wxEmptyString),
     m_LastExitCode(0),
     m_NotifiedMaxErrors(false),
     m_NotifiedSilenceCompilerLog(false),
@@ -1196,6 +1198,8 @@ void CompilerGCC::ClearRunAfterCompileContinuation()
     m_RunAfterCompile = false;
     m_RunAfterCompileRoute = asrProject;
     m_RunAfterCompilePath.clear();
+    m_RunAfterCompileRunnerOwned = false;
+    m_RunAfterCompileRunnerId.clear();
 }
 
 void CompilerGCC::ArmRunAfterCompile(ActiveSourceRoute route, const wxString& standalonePath)
@@ -1457,9 +1461,95 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
                 {
                     const ActiveSourceRoute route = m_RunAfterCompileRoute;
                     const wxString path = m_RunAfterCompilePath;
+                    const bool runnerOwned = m_RunAfterCompileRunnerOwned;
+                    const cbRunnerId runnerId = m_RunAfterCompileRunnerId;
                     ClearRunAfterCompileContinuation();
-                    if (RunPrepared(route, path) == 0)
-                        DoRunQueue(timer); // Recursion
+                    if (m_LastExitCode == 0)
+                    {
+                        if (runnerOwned)
+                        {
+                            // Step 10: execute the selected Runner exactly once (no conventional host fallback).
+                            CheckProject();
+                            if (!m_pProject)
+                            {
+                                LogMessage(_("Runner execution aborted: active project is unavailable."), cltError);
+                            }
+                            else
+                            {
+                                RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
+                                cbRunner* selectedRunner = runnerManager ? runnerManager->ResolveRunner(runnerId) : nullptr;
+
+                                if (!selectedRunner)
+                                {
+                                    LogMessage(_("Runner identity could not be resolved; execution not queued."), cltError);
+                                }
+                                else
+                                {
+                                    ProjectBuildTarget* target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
+                                    if (!target)
+                                    {
+                                        LogMessage(_("Runner execution aborted: no active build target."), cltError);
+                                    }
+                                    else
+                                    {
+                                        // Adapter: synchronous Prepare(...) output goes into the existing Build log.
+                                        struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
+                                        {
+                                            CompilerGCC* m_gcc = nullptr;
+                                            explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
+                                            void Log(const wxString& message) override
+                                            {
+                                                if (!m_gcc)
+                                                    return;
+                                                m_gcc->LogMessage(message, cltNormal, ltAll);
+                                            }
+                                        };
+
+                                        CompilerGCCRunnerLogAdapter logAdapter(this);
+                                        const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+
+                                        bool runCalled = false;
+                                        switch (prep)
+                                        {
+                                            case cbRunnerRunResult::Handled:
+                                                runCalled = true;
+                                                break;
+                                            case cbRunnerRunResult::Busy:
+                                                LogMessage(_("Runner busy; execution not queued."), cltError);
+                                                break;
+                                            case cbRunnerRunResult::Unavailable:
+                                                LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                                break;
+                                            case cbRunnerRunResult::Failed:
+                                                LogMessage(_("Runner failed; execution not queued."), cltError);
+                                                break;
+                                        }
+
+                                        if (runCalled)
+                                        {
+                                            const cbRunnerRunResult rr = selectedRunner->Run();
+                                            switch (rr)
+                                            {
+                                                case cbRunnerRunResult::Handled:
+                                                    break;
+                                                case cbRunnerRunResult::Busy:
+                                                    LogMessage(_("Runner busy; execution not queued."), cltError);
+                                                    break;
+                                                case cbRunnerRunResult::Unavailable:
+                                                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                                    break;
+                                                case cbRunnerRunResult::Failed:
+                                                    LogMessage(_("Runner failed; execution not queued."), cltError);
+                                                    break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else if (RunPrepared(route, path) == 0)
+                            DoRunQueue(timer); // Recursion
+                    }
                 }
                 return 0;
             }
@@ -4620,10 +4710,32 @@ void CompilerGCC::OnCompileAndRun(cb_unused wxCommandEvent& event)
     if (!PrepareBuildOrRunRouting(route, standalonePath))
         return; // cancel ≡ never pressed
 
+    // Step 9 (Runner-owned Build-and-Run pending state) temporary configuration:
+    // decide whether the continuation should be treated as Runner-owned before Build starts.
+    m_RunAfterCompileRunnerOwned = false;
+    m_RunAfterCompileRunnerId.clear();
+
     if (route == asrProject)
     {
         AskForActiveProject();
-        if (!m_pProject || !DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject))
+        // Query accepting Runners before applying the conventional zero-source refusal.
+        bool runnerAcceptsActiveProject = false;
+        cbRunnerId selectedRunnerId;
+        if (m_pProject)
+        {
+            RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
+            if (runnerManager)
+            {
+                const std::vector<cbRunnerId> acceptingIds = runnerManager->GetAcceptingRunnerIds(m_pProject);
+                if (!acceptingIds.empty())
+                {
+                    runnerAcceptsActiveProject = true;
+                    selectedRunnerId = acceptingIds.front(); // deterministic selection
+                }
+            }
+        }
+
+        if (!m_pProject || (!runnerAcceptsActiveProject && !DebuggeeDescriptionUtil::ProjectHasDebuggeeSources(m_pProject)))
         {
             LogMessage(_("Cannot build and run: the active project has no source files."), cltError);
             cbMessageBox(_("The active project has no source files to build and run.\n"
@@ -4631,6 +4743,12 @@ void CompilerGCC::OnCompileAndRun(cb_unused wxCommandEvent& event)
                            "build and run a single file."),
                          _("Build and run"), wxICON_WARNING);
             return;
+        }
+
+        if (runnerAcceptsActiveProject)
+        {
+            m_RunAfterCompileRunnerOwned = true;
+            m_RunAfterCompileRunnerId = selectedRunnerId;
         }
     }
 
@@ -5583,9 +5701,95 @@ void CompilerGCC::OnJobEnd(size_t procIndex, int exitCode)
                 // failed compile → cancel continuation, do not launch.
                 const ActiveSourceRoute route = m_RunAfterCompileRoute;
                 const wxString path = m_RunAfterCompilePath;
+                const bool runnerOwned = m_RunAfterCompileRunnerOwned;
+                const cbRunnerId runnerId = m_RunAfterCompileRunnerId;
                 ClearRunAfterCompileContinuation();
-                if (m_LastExitCode == 0 && RunPrepared(route, path) == 0)
-                    DoRunQueue(idle_wake_up_timer);
+                if (m_LastExitCode == 0)
+                {
+                    if (runnerOwned)
+                    {
+                        // Step 10: execute the selected Runner exactly once (no conventional host fallback).
+                        CheckProject();
+                        if (!m_pProject)
+                        {
+                            LogMessage(_("Runner execution aborted: active project is unavailable."), cltError);
+                        }
+                        else
+                        {
+                            RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
+                            cbRunner* selectedRunner = runnerManager ? runnerManager->ResolveRunner(runnerId) : nullptr;
+
+                            if (!selectedRunner)
+                            {
+                                LogMessage(_("Runner identity could not be resolved; execution not queued."), cltError);
+                            }
+                            else
+                            {
+                                ProjectBuildTarget* target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
+                                if (!target)
+                                {
+                                    LogMessage(_("Runner execution aborted: no active build target."), cltError);
+                                }
+                                else
+                                {
+                                    // Adapter: synchronous Prepare(...) output goes into the existing Build log.
+                                    struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
+                                    {
+                                        CompilerGCC* m_gcc = nullptr;
+                                        explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
+                                        void Log(const wxString& message) override
+                                        {
+                                            if (!m_gcc)
+                                                return;
+                                            m_gcc->LogMessage(message, cltNormal, ltAll);
+                                        }
+                                    };
+
+                                    CompilerGCCRunnerLogAdapter logAdapter(this);
+                                    const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+
+                                    bool runCalled = false;
+                                    switch (prep)
+                                    {
+                                        case cbRunnerRunResult::Handled:
+                                            runCalled = true;
+                                            break;
+                                        case cbRunnerRunResult::Busy:
+                                            LogMessage(_("Runner busy; execution not queued."), cltError);
+                                            break;
+                                        case cbRunnerRunResult::Unavailable:
+                                            LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                            break;
+                                        case cbRunnerRunResult::Failed:
+                                            LogMessage(_("Runner failed; execution not queued."), cltError);
+                                            break;
+                                    }
+
+                                    if (runCalled)
+                                    {
+                                        const cbRunnerRunResult rr = selectedRunner->Run();
+                                        switch (rr)
+                                        {
+                                            case cbRunnerRunResult::Handled:
+                                                break;
+                                            case cbRunnerRunResult::Busy:
+                                                LogMessage(_("Runner busy; execution not queued."), cltError);
+                                                break;
+                                            case cbRunnerRunResult::Unavailable:
+                                                LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                                break;
+                                            case cbRunnerRunResult::Failed:
+                                                LogMessage(_("Runner failed; execution not queued."), cltError);
+                                                break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else if (RunPrepared(route, path) == 0)
+                        DoRunQueue(idle_wake_up_timer);
+                }
             }
             else if (!Manager::IsBatchBuild())
             {

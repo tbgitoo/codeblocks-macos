@@ -19,6 +19,7 @@
 #include "compilerfactory.h"
 #include "logger.h"
 #include "sdk_events.h"
+#include "cbrunner.h"
 #include "settings.h" // SDK
 
 #include "compilermessages.h"
@@ -312,6 +313,8 @@ class CompilerGCC : public cbCompilerPlugin
         /** Identity retained with m_RunAfterCompile (Launch Identity — do not re-resolve at finish). */
         ActiveSourceRoute   m_RunAfterCompileRoute;
         wxString            m_RunAfterCompilePath; ///< standalone post-save path; empty for project route
+        bool                m_RunAfterCompileRunnerOwned;
+        cbRunnerId          m_RunAfterCompileRunnerId; ///< stable identity selected at Build-and-Run start (Step 9/10)
         wxString            m_CdRun;
         wxString            m_RunCmd;
         int                 m_LastExitCode;
