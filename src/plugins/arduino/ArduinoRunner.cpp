@@ -18,8 +18,47 @@
 #include <wx/textfile.h>
 #include <vector>
 
+#include "pipedprocess.h"
+
 namespace
 {
+    int idArduinoUploadProcess = wxNewId();
+
+    // Minimal wxEvtHandler to consume PipedProcess output/events for this upload step.
+    // It does not depend on ArduinoRunner lifetime.
+    class ArduinoUploadEventHandler : public wxEvtHandler
+    {
+    public:
+        ArduinoUploadEventHandler() = default;
+
+        void OnArduinoUploadStdout(CodeBlocksEvent& event)
+        {
+            (void)event;
+            // For this step we intentionally discard stdout; PipedProcess still drains pipes.
+        }
+
+        void OnArduinoUploadStderr(CodeBlocksEvent& event)
+        {
+            (void)event;
+            // For this step we intentionally discard stderr; PipedProcess still drains pipes.
+        }
+
+        void OnArduinoUploadTerminated(CodeBlocksEvent& event)
+        {
+            const int status = event.GetInt();
+            Manager::Get()->GetLogManager()->Log(wxString::Format(_("Arduino upload terminated (exit status: %d)."), status));
+            delete this;
+        }
+
+        DECLARE_EVENT_TABLE()
+    };
+
+    BEGIN_EVENT_TABLE(ArduinoUploadEventHandler, wxEvtHandler)
+        EVT_PIPEDPROCESS_STDOUT(idArduinoUploadProcess, ArduinoUploadEventHandler::OnArduinoUploadStdout)
+        EVT_PIPEDPROCESS_STDERR(idArduinoUploadProcess, ArduinoUploadEventHandler::OnArduinoUploadStderr)
+        EVT_PIPEDPROCESS_TERMINATED(idArduinoUploadProcess, ArduinoUploadEventHandler::OnArduinoUploadTerminated)
+    END_EVENT_TABLE()
+
     struct ArduinoCliResolveResult
     {
         bool ok = false;
@@ -680,16 +719,76 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
 
 cbRunnerRunResult ArduinoRunner::Run()
 {
-    // Step 7A only: Run() stays inert; no upload process is started yet.
-    // Consume/invalidate prepared state to prevent stale reuse.
+    // Step 7B: Launch the prepared Arduino upload via PipedProcess.
+    // Run() must reject calls without valid prepared state.
+    if (!m_hasPreparedUpload)
+        return cbRunnerRunResult::Unavailable;
+
+    // Reject overlapping uploads.
+    if (m_uploadPvThis && *m_uploadPvThis != nullptr)
+        return cbRunnerRunResult::Busy;
+
+    // Consume/invalidate prepared operation so subsequent Run() calls cannot reuse it.
+    const wxString cliExePath = m_preparedArduinoCliExePath;
+    wxString artifactDir = m_preparedArtifactDir;
+    const wxString port = m_portAddress;
+
     m_hasPreparedUpload = false;
     m_preparedArduinoCliExePath.clear();
     m_preparedArtifactDir.clear();
+
+    // Normalize for Windows command-line quoting:
+    // if the directory ends with a trailing backslash, it can escape the closing quote.
+    while (!artifactDir.IsEmpty())
+    {
+        const wxChar last = artifactDir[artifactDir.Length() - 1];
+        if (last == wxT('\\') || last == wxT('/'))
+            artifactDir.RemoveLast();
+        else
+            break;
+    }
+
+    const wxString cmd =
+        wxT("\"") + cliExePath + wxT("\" upload --input-dir \"") + artifactDir +
+        wxT("\" -p ") + port;
+
+    // Allocate a stable pvThis handle for PipedProcess so it can set the handle to nullptr
+    // on termination, even if the Runner object is released later.
+    m_uploadPvThis = new PipedProcess*(nullptr);
+
+    auto* handler = new ArduinoUploadEventHandler();
+    PipedProcess* proc = new PipedProcess(m_uploadPvThis, handler, idArduinoUploadProcess, true, wxEmptyString);
+    *m_uploadPvThis = proc;
+
+    const int pid = proc->Launch(cmd, wxEXEC_ASYNC);
+    if (!pid)
+    {
+        // Launch failed: no termination event will come.
+        if (handler)
+            delete handler;
+        if (proc)
+        {
+            proc->ForfeitStreams();
+            delete proc;
+        }
+        delete m_uploadPvThis;
+        m_uploadPvThis = nullptr;
+
+        Manager::Get()->GetLogManager()->Log(_("Arduino upload launch failed."));
+        return cbRunnerRunResult::Failed;
+    }
+
+    Manager::Get()->GetLogManager()->Log(wxString::Format(_("Launching Arduino upload: %s"), cmd));
     return cbRunnerRunResult::Handled;
 }
 
 ArduinoRunner::~ArduinoRunner()
 {
-    // no-op (Step 6 only stores runtime state; no background work is retained).
+    // Best-effort cleanup of the pvThis handle used by PipedProcess.
+    // Never delete the handle while an upload is still running because PipedProcess
+    // will still write to it on termination.
+    if (m_uploadPvThis && *m_uploadPvThis == nullptr)
+        delete m_uploadPvThis;
+    m_uploadPvThis = nullptr;
 }
 

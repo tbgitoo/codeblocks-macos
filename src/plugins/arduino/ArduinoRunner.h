@@ -10,6 +10,7 @@
 
 class cbProject;
 class ProjectBuildTarget;
+class PipedProcess;
 
 /// Production Runner for Arduino projects.
 ///
@@ -38,6 +39,11 @@ private:
     bool m_hasPreparedUpload = false;
     wxString m_preparedArduinoCliExePath; // resolved absolute arduino-cli executable path
     wxString m_preparedArtifactDir;       // absolute path to the project's build/ directory
+
+    // Step 7B: one Upload at a time.
+    // We keep only a handle to a process pointer stored in heap memory, so
+    // PipedProcess' pvThis assignment remains valid even if the Runner is released.
+    PipedProcess** m_uploadPvThis = nullptr;
 };
 
 #endif // ARDUINO_RUNNER_H
