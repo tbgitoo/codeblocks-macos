@@ -2402,35 +2402,40 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
         {
             CompilerGCCRunnerLogAdapter logAdapter(this);
             const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+            bool runCalled = false;
             switch (prep)
             {
                 case cbRunnerRunResult::Handled:
+                    runCalled = true;
                     break;
                 case cbRunnerRunResult::Busy:
                     LogMessage(_("Runner busy; execution not queued."), cltError);
-                    return 1;
+                    break;
                 case cbRunnerRunResult::Unavailable:
                     LogMessage(_("Runner unavailable; execution not queued."), cltError);
-                    return 1;
+                    break;
                 case cbRunnerRunResult::Failed:
                     LogMessage(_("Runner failed; execution not queued."), cltError);
-                    return 1;
+                    break;
             }
 
-            const cbRunnerRunResult rr = selectedRunner->Run();
-            switch (rr)
+            if (runCalled)
             {
-                case cbRunnerRunResult::Handled:
-                    break;
-                case cbRunnerRunResult::Busy:
-                    LogMessage(_("Runner busy; execution not queued."), cltError);
-                    break;
-                case cbRunnerRunResult::Unavailable:
-                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
-                    break;
-                case cbRunnerRunResult::Failed:
-                    LogMessage(_("Runner failed; execution not queued."), cltError);
-                    break;
+                const cbRunnerRunResult rr = selectedRunner->Run();
+                switch (rr)
+                {
+                    case cbRunnerRunResult::Handled:
+                        break;
+                    case cbRunnerRunResult::Busy:
+                        LogMessage(_("Runner busy; execution not queued."), cltError);
+                        break;
+                    case cbRunnerRunResult::Unavailable:
+                        LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                        break;
+                    case cbRunnerRunResult::Failed:
+                        LogMessage(_("Runner failed; execution not queued."), cltError);
+                        break;
+                }
             }
         }
         else
@@ -2438,6 +2443,9 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
             LogMessage(_("Runner identity could not be resolved; execution not queued."), cltError);
         }
 
+        // Runner-owned direct dispatch suppresses DoRunQueue(...), so we must manually clear
+        // the "currently compiling target" state that ProjectManager uses to block closing.
+        m_pProject->SetCurrentlyCompilingTarget(nullptr);
         return 1;
     }
 
