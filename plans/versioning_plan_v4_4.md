@@ -141,7 +141,7 @@ Investigated (no code changes; control-flow validation only):
 
 Still to implement:
 - Step 8: Direct Arduino Run acceptance on macOS and Windows.
-- Serial Monitor pane and recording.
+- Step 12B through Step 12H: standalone Serial Monitor functionality increments beyond the inert Step 12A pane.
 
 The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC wizard and `avr-gcc` compiler profile remain unchanged.
 
@@ -827,7 +827,7 @@ Compiled runtime Arduino plugin memory
 Serial Monitor state, later
     baud
     line ending
-    connected project
+    associated project (optional assistance only)
     recording interval
 ```
 
@@ -1204,10 +1204,11 @@ It is not:
 - `IO::Execute`;
 - `DirectCommands`.
 
-The pane opens the resolved serial port directly and provides:
+The pane is a standalone IDE facility and provides:
 
-- one project-bound monitor session;
-- baud selection based on `arduino-cli monitor -p <port> --describe`;
+- one standalone monitor session; project association is optional assistance only;
+- user-controlled serial port selection and baud-rate selection (no Arduino project required);
+- optional board/FQBN-based suggestions only when an Arduino-managed project is active;
 - line endings: None, LF, CR, CRLF;
 - incoming display;
 - separate Send operation;
@@ -1218,29 +1219,44 @@ Serial Monitor receives only the sketch's serial bytes; it must not act as a rel
 Recording requirements remain:
 
 - recording starts off;
-- each on-transition exclusively creates a new file under `serial-logs/`;
+- each on-transition exclusively creates a new recording file (destination depends on whether the session is project-associated or standalone);
+- project-associated sessions:
+  - create recording files under `<project>/serial-logs/`;
+- standalone sessions:
+  - the standalone recording destination and sidecar metadata policy are an explicit design decision to resolve before recording implementation (project identity is optional in sidecar metadata, rather than mandatory);
 - off flushes and closes the file without closing the port;
 - transmitted bytes and status text are not recorded;
 - pre-upload and post-upload intervals use different files;
-- sidecar JSON stores start/end time, project, FQBN, resolved port, baud, line ending, and filename;
+- sidecar JSON stores start/end time, resolved port, baud, line ending, and filename;
+- for project-associated sessions, sidecar JSON also stores project and compatible FQBN identity;
 - display retains the most recent 1,048,576 characters;
 - trimming display does not truncate recording;
 - write failure stops recording but keeps the port connected when possible;
 - unexpected disconnect closes the file and waits for explicit Connect;
-- Clean does not remove `serial-logs/`.
+- Clean does not remove project-associated `<project>/serial-logs/`; standalone recording cleanup policy is deferred until the standalone destination policy is resolved.
 
 Upload while monitor is connected:
 
-1. Save monitor state.
-2. Flush and close active recording.
-3. Close serial handle.
-4. Resolve board again.
-5. Upload existing artifact.
-6. Resolve again after upload.
-7. Reconnect at previous baud/line ending.
-8. If recording was active, create a new recording file.
+Future Upload integration (Step 12G) must detect whether an Upload targets the same monitored serial connection/port currently owned by the monitor.
 
-Serial Monitor remains not implemented.
+- If there is no actual connection conflict, keep the monitor connected.
+- Only an actual connection conflict requires releasing and reacquiring the monitor connection.
+
+When coordination is required, preserve the planned recording interval separation and reconnection behavior; do not disconnect the monitor by assumption.
+
+For Step 12A, the dockable Arduino Serial Monitor pane is UI-only and inert:
+
+- opened via `View -> Arduino Serial Monitor`;
+- menu entry is always available while the Arduino plugin is loaded;
+- initially hidden;
+- show/hide/reopen uses the same pane instance (no re-creation);
+- the pane displays the placeholder text `Not connected`;
+- no active Arduino project requirement;
+- no `ArduinoRunner::Accepts()`-style menu gating;
+- project switching does not implicitly disconnect/hide the monitor session;
+- plugin release and normal application shutdown are safe.
+
+Serial Monitor connection/recording remains not implemented beyond this UI-only inert pane (Step 12A).
 
 ---
 
@@ -1348,8 +1364,7 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-2. Step 12 - Serial Monitor and recording
-   - implement Serial Monitor pane and recording.
+2. Step 12B - Standalone port selection and Connect/Disconnect (after Step 12A inert pane)
 
 ---
 
@@ -1435,7 +1450,7 @@ Generic Runner seam acceptance criteria (non-Arduino):
 ### Serial Monitor and recording
 
 46. Monitor uses the same resolver.
-47. One project-bound session is supported.
+47. One standalone session is supported; project association is optional assistance only.
 48. Baud and line ending are user-controlled.
 49. Incoming bytes display and Send is independent.
 50. Recording captures incoming bytes only.
@@ -1591,7 +1606,7 @@ Included in v4.4:
 - Compiled runtime Arduino plugin (`src/plugins/arduino/`), including its private read-only configured-executable resolver.
 - Generic Runner seam including caller-provided `cbRunnerLog`, synchronous `Prepare(...)`, and potentially asynchronous parameterless `Run()`; ArduinoRunner owns Run/Build-and-Run Upload execution;
 - A discoverable Arduino Upload alias may remain if it calls the same Runner-owned execution logic.
-- One project-bound Serial Monitor pane.
+- One standalone Serial Monitor pane (project association optional assistance only).
 - Baud and line-ending selection.
 - Incoming-byte interval recording and sidecar metadata.
 - Upload release/reacquire behavior.

@@ -11,6 +11,7 @@
 #include "ArduinoRunner.h"
 
 class TextCtrlLogger;
+class wxPanel;
 
 class ArduinoPlugin : public cbPlugin
 {
@@ -23,6 +24,7 @@ public:
 
     void OnAttach() override;
     void OnRelease(bool appShutDown) override;
+    void BuildMenu(wxMenuBar* menuBar) override;
 
 private:
     ArduinoRunner m_runner;
@@ -31,6 +33,14 @@ private:
     // Dedicated tab under "Logs & others" for asynchronous Arduino Upload output.
     TextCtrlLogger* m_uploadLog = nullptr;
     int m_uploadLogIndex = -1;
+
+    // Inert, dockable Arduino Serial Monitor pane (Step 12A).
+    wxPanel* m_serialMonitorPane = nullptr;
+
+    void OnUpdateArduinoSerialMonitor(wxUpdateUIEvent& event);
+    void OnToggleArduinoSerialMonitor(wxCommandEvent& event);
+
+    DECLARE_EVENT_TABLE();
 };
 
 #endif // ARDUINO_PLUGIN_H
