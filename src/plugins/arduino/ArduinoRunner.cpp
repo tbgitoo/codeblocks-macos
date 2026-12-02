@@ -733,6 +733,16 @@ cbRunnerRunResult ArduinoRunner::Run()
     if (m_uploadPvThis && *m_uploadPvThis != nullptr)
         return cbRunnerRunResult::Busy;
 
+    // Confirmed there is no active upload.
+    // If the previous pvThis heap slot allocation still exists, free it now.
+    // PipedProcess::OnTerminate() sets *m_pvThis = nullptr, so deleting the slot here
+    // cannot race with an active process.
+    if (m_uploadPvThis && *m_uploadPvThis == nullptr)
+    {
+        delete m_uploadPvThis;
+        m_uploadPvThis = nullptr;
+    }
+
     // Consume/invalidate prepared operation so subsequent Run() calls cannot reuse it.
     const wxString cliExePath = m_preparedArduinoCliExePath;
     wxString artifactDir = m_preparedArtifactDir;
