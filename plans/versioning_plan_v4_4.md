@@ -50,7 +50,7 @@ Implemented and runtime-verified:
     - `Prepare(project, target, cbRunnerLog*)` is called synchronously;
     - for virtual target `All`, `target == nullptr`;
     - `Prepare(...)` logs exactly one handoff message to the CompilerGCC Build log via the caller-provided `cbRunnerLog` adapter: `Arduino Runner: Physical Arduino`;
-  - In this historical Step 4 direct-Run proof, `ArduinoRunner::Run()` is invoked after successful/Handled preparation, returns `cbRunnerRunResult::Handled`, and performs no hardware work yet; actual upload execution in `Run()` remains pending until Step 7. 
+  - In this historical Step 4 direct-Run proof, `ArduinoRunner::Run()` is invoked after successful/Handled preparation, returns `cbRunnerRunResult::Handled`, and performs no hardware work yet; the actual upload execution (via `PipedProcess`) is implemented in Step 7B and its stdout/stderr + exit status presentation is implemented in Step 7C.
   - conventional host execution remains suppressed, and the runtime “no target” banner is not treated as proof that execution stopped at banner time.
 
 - Runner Step 5 (configured `arduino-cli` executable resolver):
@@ -87,7 +87,8 @@ Implemented and runtime-verified:
     - runtime discovery produced `No detected Arduino board matches sketch.yaml default_fqbn.`
     - runner failure did not fall back to a conventional host path; Code::Blocks remained closable and quit normally after the failure path.
   - Conclusion: Step 6 is implemented and runtime-verified on Windows for both the matching-board and mismatching-board paths.
-  - Upload execution in `ArduinoRunner::Run()` remains pending until Step 7.
+  - Upload execution is implemented in Step 7B (real PipedProcess upload) and Step 7C (plugin-owned stdout/stderr + exit status presentation in the dedicated Arduino Upload log).
+- Successful Upload log presentation is runtime-verified on Windows; stdout/stderr forwarding paths are code-inspected; actual failure-output runtime verification is intentionally deferred.
 
  - Generic Runner direct-Run lifecycle defect found and fixed (Windows runtime A/B):
   - minimal A/B: accepting inert Runner (`Accepts() == true`) caused closure failure (currently-compiling state stale) while refusal path (`Accepts() == false`) quit normally.
@@ -123,8 +124,7 @@ Investigated (no code changes; control-flow validation only):
 - The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
-- Step 7C: Forward Arduino Upload stdout/stderr and completion
-  feedback to the dedicated Arduino Upload log.
+- Step 8: Direct Arduino Run acceptance on macOS and Windows.
 - Step 9-11: Runner-owned Build-and-Run continuation (arm/consume pending state, invoke Runner after successful Build).
 - Serial Monitor pane and recording.
 
@@ -1302,17 +1302,13 @@ Unchanged in intent:
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
-| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) remains pending. |
+| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred. |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
 | M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Clean/library preservation partly passed; remaining regression checks pending. |
 
 ### Next implementation order
 
-1. Step 7C - Dedicated Arduino Upload log output forwarding/presentation
-   - Upload execution is already implemented via Runner-owned `Prepare()/Run()` using `PipedProcess`.
-   - Pending Step 7C forwards Upload asynchronous stdout/stderr and completion/exit status into the dedicated Arduino Upload log tab so successive uploads remain distinguishable, while keeping Serial Monitor sketch serial bytes separate and independent.
-
-2. Step 8 - Direct Arduino Run acceptance on macOS and Windows
+1. Step 8 - Direct Arduino Run acceptance on macOS and Windows
    Required proof:
    - real wizard-generated Arduino project is recognized
    - Runner-aware UI enables Run
@@ -1337,13 +1333,13 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-3. Step 9 - pending Runner Build-and-Run state
+2. Step 9 - pending Runner Build-and-Run state
    - record Runner-owned request acceptance
    - store stable Runner identity
    - no raw Runner pointer across Build
    - do not implement Runner-owned Build-and-Run execution yet (arm pending state only)
 
-4. Step 10 - post-Build Runner continuation
+3. Step 10 - post-Build Runner continuation
    - successful Build only
    - consume pending state exactly once
    - resolve the same stable Runner ID from current registry state
@@ -1359,13 +1355,13 @@ Unchanged in intent:
      - report unavailable
    - never fall back to conventional host execution
 
-5. Step 11 - Arduino Build-and-Run acceptance
+4. Step 11 - Arduino Build-and-Run acceptance
    - Build exactly once
    - after successful Build: ArduinoRunner upload exactly once
    - failed/cancelled Build: no upload
    - no conventional host fallback
 
-6. Step 12 - Serial Monitor and recording
+5. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
@@ -1417,7 +1413,7 @@ Unchanged in intent:
 35. Upload does not change Code::Blocks global CWD.
 36. Upload does not compile and does not pass `--libraries`.
 37. Upload reuses the existing artifact.
-38. stdout/stderr are visible in the dedicated Arduino Upload log and real child exit status is reported.
+38. Successful upload log presentation is runtime-verified on Windows; stdout/stderr forwarding paths are code-inspected (stdout->Logger::info, stderr->Logger::error); actual failure-output runtime verification is deferred; real child exit status is reported in the dedicated Arduino Upload log.
 39. A second hardware action cannot overlap an active Upload.
 40. Ordinary non-Arduino projects do not gain Arduino hardware behavior.
 
@@ -1517,6 +1513,7 @@ Generic Runner seam acceptance criteria (non-Arduino):
 - Arduino CLI child-tool behavior with direct absolute executable invocation must be verified on Windows and macOS without preemptive global PATH mutation.
 - `PipedProcess` working-directory arguments must remain unused by the plugin unless their global-CWD behavior is fixed generically.
 - Hardware actions are single-flight.
+- Active-upload shutdown ownership remains a known, unverified edge case; normal completed-upload shutdown is runtime-verified.
 - Runner `Accepts(...)` may be called from hot `OnUpdateUI()` paths and therefore must remain cheap and side-effect-free.
 - Runner acceptance and Runner execution are separate stages; acceptance establishes routing ownership.
 - Existing `CompilerGCC` continuation uses a consume-before-dispatch pattern (`ClearRunAfterCompileContinuation()` before calling `RunPrepared(...)`) and a success guard based on `m_LastExitCode == 0`; Runner handling should mirror these semantics rather than invent a new build-success definition.
