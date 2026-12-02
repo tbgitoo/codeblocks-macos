@@ -554,6 +554,11 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
     m_selectedBoardName.clear();
     m_portAddress.clear();
 
+    // Invalidate Step 7A prepared Upload state (never reuse stale prepared operations).
+    m_hasPreparedUpload = false;
+    m_preparedArduinoCliExePath.clear();
+    m_preparedArtifactDir.clear();
+
     // Step 5: resolve the configured arduino-cli executable (filesystem checks only; no execution).
     const ArduinoCliResolveResult rr = ResolveConfiguredArduinoCliExecutable();
     if (!rr.ok)
@@ -639,13 +644,47 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
         log->Log(_("Resolved Arduino board FQBN: ") + m_selectedFqbn);
     }
 
-    // IMPORTANT: Step 6 stops here. No Upload, no Serial Monitor, no Build-and-Run continuation.
+    // Step 7A: Prepare a minimal Runner-owned Upload operation state.
+    // Upload execution itself stays in Step 7B (Run()).
+    const wxString projectTop = project->GetCommonTopLevelPath();
+    if (projectTop.IsEmpty())
+    {
+        if (log)
+            log->Log(_("Project common top-level path is empty; cannot locate the build/ directory."));
+        return cbRunnerRunResult::Failed;
+    }
+
+    wxFileName buildDirFn(projectTop);
+    buildDirFn.AppendDir("build");
+    buildDirFn.Normalize(wxPATH_NORM_ALL);
+    const wxString buildDirAbs = buildDirFn.GetFullPath();
+    if (!wxDirExists(buildDirAbs))
+    {
+        if (log)
+        {
+            log->Log(_("Missing build/ directory. Build the project first, then try Run."));
+            log->Log(_("Expected build directory: ") + buildDirAbs);
+        }
+        return cbRunnerRunResult::Unavailable;
+    }
+
+    m_hasPreparedUpload = true;
+    m_preparedArduinoCliExePath = rr.exePath;
+    m_preparedArtifactDir = buildDirAbs;
+
+    if (log)
+        log->Log(_("Prepared Upload artifact directory: ") + m_preparedArtifactDir);
+
     return cbRunnerRunResult::Handled;
 }
 
 cbRunnerRunResult ArduinoRunner::Run()
 {
-    // Step 4 only: do not do any Arduino hardware/build/upload work yet.
+    // Step 7A only: Run() stays inert; no upload process is started yet.
+    // Consume/invalidate prepared state to prevent stale reuse.
+    m_hasPreparedUpload = false;
+    m_preparedArduinoCliExePath.clear();
+    m_preparedArtifactDir.clear();
     return cbRunnerRunResult::Handled;
 }
 

@@ -33,6 +33,11 @@ private:
     wxString m_selectedFqbn;       // matching_boards[].fqbn
     wxString m_selectedBoardName; // matching_boards[].name (may be empty)
     wxString m_portAddress;       // detected_ports[].port.address (runtime-only)
+
+    // Step 7A prepared Upload state (Runner-owned; consumed in Step 7B Run()).
+    bool m_hasPreparedUpload = false;
+    wxString m_preparedArduinoCliExePath; // resolved absolute arduino-cli executable path
+    wxString m_preparedArtifactDir;       // absolute path to the project's build/ directory
 };
 
 #endif // ARDUINO_RUNNER_H
