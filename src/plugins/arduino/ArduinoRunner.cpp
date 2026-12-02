@@ -582,6 +582,11 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
 {
     (void)target;
 
+    // Single-flight: if an Upload is already active, do not reset/modify any prepared state
+    // and do not perform board discovery. This prevents concurrent Prepare() overwrites.
+    if (m_uploadPvThis && *m_uploadPvThis != nullptr)
+        return cbRunnerRunResult::Busy;
+
     // Step 4 handoff: emit a visible synchronous handoff message to the caller-owned log sink.
     if (log)
         log->Log(_("Arduino Runner: Physical Arduino"));
