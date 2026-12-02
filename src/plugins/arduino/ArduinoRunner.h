@@ -24,6 +24,15 @@ public:
                                ProjectBuildTarget* target,
                                cbRunnerLog* log) override;
     cbRunnerRunResult Run() override;
+    ~ArduinoRunner() override;
+
+private:
+    // Step 6 resolver output (runtime-only state; persisted later by Step 7+ if needed).
+    bool m_hasResolvedHardware = false;
+    wxString m_defaultFqbn;         // sketch.yaml identity (project build identity)
+    wxString m_selectedFqbn;       // matching_boards[].fqbn
+    wxString m_selectedBoardName; // matching_boards[].name (may be empty)
+    wxString m_portAddress;       // detected_ports[].port.address (runtime-only)
 };
 
 #endif // ARDUINO_RUNNER_H

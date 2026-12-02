@@ -15,6 +15,8 @@
 #include "compilerfactory.h"
 
 #include <wx/filefn.h>
+#include <wx/textfile.h>
+#include <vector>
 
 namespace
 {
@@ -100,6 +102,398 @@ namespace
         out.error = _("Configured Arduino CLI executable was not found.");
         return out;
     }
+
+    struct ArduinoBoardCandidate
+    {
+        wxString fqbn;
+        wxString boardName;   // matching_boards[].name
+        wxString portAddress; // detected_ports[].port.address
+    };
+
+    static wxString JsonExtractQuotedStringValue(const wxString& jsonObject, const wxString& key)
+    {
+        const wxString needle = "\"" + key + "\"";
+        const int keyAt = jsonObject.Find(needle);
+        if (keyAt == -1)
+            return wxEmptyString;
+
+        const wxString afterKey = jsonObject.Mid(keyAt + needle.Length());
+        const int colonRel = afterKey.Find(':');
+        if (colonRel == -1)
+            return wxEmptyString;
+
+        const wxString afterColon = afterKey.Mid(colonRel + 1);
+        const int firstQuoteRel = afterColon.Find('"');
+        if (firstQuoteRel == -1)
+            return wxEmptyString;
+
+        const wxString afterFirstQuote = afterColon.Mid(firstQuoteRel + 1);
+        const int secondQuoteRel = afterFirstQuote.Find('"');
+        if (secondQuoteRel == -1)
+            return wxEmptyString;
+
+        return afterFirstQuote.Mid(0, secondQuoteRel);
+    }
+
+    static wxString JsonExtractObjectAt(const wxString& text, size_t startBraceIndex)
+    {
+        if (startBraceIndex >= text.Length())
+            return wxEmptyString;
+        if (text[startBraceIndex] != '{')
+            return wxEmptyString;
+
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+
+        for (size_t i = startBraceIndex; i < text.Length(); ++i)
+        {
+            const wxChar ch = text[i];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (ch == '{')
+                ++depth;
+            else if (ch == '}')
+            {
+                --depth;
+                if (depth == 0)
+                    return text.Mid(startBraceIndex, i - startBraceIndex + 1);
+            }
+        }
+
+        return wxEmptyString;
+    }
+
+    static wxString JsonExtractArrayAt(const wxString& text, size_t startBracketIndex)
+    {
+        if (startBracketIndex >= text.Length())
+            return wxEmptyString;
+        if (text[startBracketIndex] != '[')
+            return wxEmptyString;
+
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+
+        for (size_t i = startBracketIndex; i < text.Length(); ++i)
+        {
+            const wxChar ch = text[i];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (ch == '[')
+                ++depth;
+            else if (ch == ']')
+            {
+                --depth;
+                if (depth == 0)
+                    return text.Mid(startBracketIndex, i - startBracketIndex + 1);
+            }
+        }
+
+        return wxEmptyString;
+    }
+
+    static bool ReadSketchDefaultFqbn(const cbProject* project, wxString& outDefaultFqbn, wxString& errorOut)
+    {
+        outDefaultFqbn.clear();
+
+        if (!project)
+        {
+            errorOut = _("Project is unavailable.");
+            return false;
+        }
+
+        const wxString commonTop = project->GetCommonTopLevelPath();
+        if (commonTop.IsEmpty())
+        {
+            errorOut = _("Project common top-level path is empty; cannot locate sketch.yaml.");
+            return false;
+        }
+
+        const wxString sketchYaml = commonTop + wxFILE_SEP_PATH + "sketch.yaml";
+
+        if (!wxFileExists(sketchYaml))
+        {
+            errorOut = _("sketch.yaml was not found; default_fqbn is required for Arduino hardware resolution.");
+            return false;
+        }
+
+        wxTextFile tf;
+        if (!tf.Open(sketchYaml))
+        {
+            errorOut = _("Failed to open sketch.yaml; cannot read default_fqbn.");
+            return false;
+        }
+
+        for (size_t i = 0; i < tf.GetLineCount(); ++i)
+        {
+            wxString line = tf.GetLine(static_cast<int>(i));
+            line = line.Strip(wxString::both);
+
+            if (line.StartsWith("default_fqbn:"))
+            {
+                wxString rest = line.Mid(wxString("default_fqbn:").Length());
+                rest = rest.Strip(wxString::both);
+
+                if (rest.StartsWith("\"") && rest.EndsWith("\"") && rest.Length() >= 2)
+                    rest = rest.Mid(1, rest.Length() - 2);
+
+                outDefaultFqbn = rest;
+                break;
+            }
+        }
+
+        if (outDefaultFqbn.IsEmpty())
+        {
+            errorOut = _("sketch.yaml default_fqbn is missing or empty.");
+            return false;
+        }
+
+        return true;
+    }
+
+    static bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut)
+    {
+        jsonOut.clear();
+        errorOut.clear();
+
+        const wxString cmd = "\"" + cliExePath + "\" board list --format json";
+
+        wxArrayString output;
+        wxArrayString errors;
+        const int flags = wxEXEC_SYNC | wxEXEC_NOEVENTS;
+
+        // Capture stdout/stderr split by lines. We only require stdout to contain JSON.
+        (void)wxExecute(cmd, output, errors, flags);
+
+        wxString combined;
+        for (size_t i = 0; i < output.GetCount(); ++i)
+        {
+            combined += output[i];
+            combined += "\n";
+        }
+
+        if (combined.IsEmpty())
+        {
+            // Only fail when we truly have no captured JSON.
+            if (!errors.IsEmpty())
+            {
+                wxString combinedErr;
+                for (size_t i = 0; i < errors.GetCount(); ++i)
+                {
+                    combinedErr += errors[i];
+                    combinedErr += "\n";
+                }
+                errorOut = _("arduino-cli board list returned no output. ") + combinedErr;
+            }
+            else
+            {
+                errorOut = _("arduino-cli board list returned no output.");
+            }
+            return false;
+        }
+
+        jsonOut = combined;
+        return true;
+    }
+
+    static bool CollectMatchingCandidatesFromBoardListJson(const wxString& json,
+                                                              const wxString& defaultFqbn,
+                                                              std::vector<ArduinoBoardCandidate>& outCandidates,
+                                                              wxString& errorOut)
+    {
+        outCandidates.clear();
+
+        if (json.IsEmpty())
+        {
+            errorOut = _("arduino-cli board list returned no output.");
+            return false;
+        }
+
+        wxString dpArrayText;
+        const wxString dpKey = "\"detected_ports\"";
+        const int dpAt = json.Find(dpKey);
+        if (dpAt != -1)
+        {
+            wxString dpRest = json.Mid(dpAt + dpKey.Length(), json.Length() - (dpAt + dpKey.Length()));
+            const int dpColonAt = dpRest.Find(":");
+            if (dpColonAt == -1)
+            {
+                errorOut = _("arduino-cli board list detected_ports has no ':' separator.");
+                return false;
+            }
+            dpRest = dpRest.Mid(dpColonAt + 1, dpRest.Length() - (dpColonAt + 1));
+
+            const int dpBracketRel = dpRest.Find("[");
+            if (dpBracketRel == -1)
+            {
+                errorOut = _("arduino-cli board list detected_ports has no JSON array.");
+                return false;
+            }
+
+            const size_t dpArrayStart = static_cast<size_t>(dpAt + dpKey.Length() + dpColonAt + 1 + dpBracketRel);
+            dpArrayText = JsonExtractArrayAt(json, dpArrayStart);
+        }
+        else
+        {
+            // Some arduino-cli versions output a top-level JSON array.
+            const int bracketAt = json.Find("[");
+            if (bracketAt == -1)
+            {
+                errorOut = _("arduino-cli board list output does not contain detected_ports and no top-level JSON array was found.");
+                return false;
+            }
+
+            dpArrayText = JsonExtractArrayAt(json, static_cast<size_t>(bracketAt));
+        }
+
+        if (dpArrayText.IsEmpty())
+        {
+            errorOut = _("arduino-cli board list detected_ports JSON is malformed.");
+            return false;
+        }
+
+        size_t cursor = 0;
+        size_t iterations = 0;
+        while (cursor < dpArrayText.Length())
+        {
+            if ((++iterations % 10) == 0)
+                Manager::Yield();
+
+            wxString sub = dpArrayText.Mid(cursor, dpArrayText.Length() - cursor);
+            const int objRel = sub.Find("{");
+            if (objRel == -1)
+                break;
+
+            const size_t objStart = cursor + static_cast<size_t>(objRel);
+            const wxString objText = JsonExtractObjectAt(dpArrayText, objStart);
+            if (objText.IsEmpty())
+                break;
+
+            // port.address
+            wxString portAddress;
+            const wxString portNeedle = "\"port\"";
+            const int portAt = objText.Find(portNeedle);
+            if (portAt != -1)
+            {
+                const wxString portRest = objText.Mid(portAt + portNeedle.Length(), objText.Length() - (portAt + portNeedle.Length()));
+                const int portBraceRel = portRest.Find("{");
+                if (portBraceRel != -1)
+                {
+                    const size_t portStart = static_cast<size_t>(portAt + portNeedle.Length() + portBraceRel);
+                    const wxString portObjText = JsonExtractObjectAt(objText, portStart);
+                    if (!portObjText.IsEmpty())
+                        portAddress = JsonExtractQuotedStringValue(portObjText, "address");
+                }
+            }
+
+            if (!portAddress.IsEmpty())
+            {
+                // matching_boards[] scan for fqbn == defaultFqbn
+                const wxString mbKey = "\"matching_boards\"";
+                const int mbAt = objText.Find(mbKey);
+                if (mbAt != -1)
+                {
+                    wxString mbRest = objText.Mid(mbAt + mbKey.Length(), objText.Length() - (mbAt + mbKey.Length()));
+                    const int mbColonAt = mbRest.Find(":");
+                    if (mbColonAt != -1)
+                    {
+                        mbRest = mbRest.Mid(mbColonAt + 1, mbRest.Length() - (mbColonAt + 1));
+                        const int mbBracketRel = mbRest.Find("[");
+                        if (mbBracketRel != -1)
+                        {
+                            const size_t mbArrayStart = static_cast<size_t>(mbAt + mbKey.Length() + mbColonAt + 1 + mbBracketRel);
+                            const wxString mbArrayText = JsonExtractArrayAt(objText, mbArrayStart);
+
+                            size_t mbCursor = 0;
+                            size_t mbIters = 0;
+                            while (mbCursor < mbArrayText.Length())
+                            {
+                                if ((++mbIters % 10) == 0)
+                                    Manager::Yield();
+
+                                wxString mbSub = mbArrayText.Mid(mbCursor, mbArrayText.Length() - mbCursor);
+                                const int mbObjRel = mbSub.Find("{");
+                                if (mbObjRel == -1)
+                                    break;
+
+                                const size_t mbObjStart = mbCursor + static_cast<size_t>(mbObjRel);
+                                const wxString mbObjText = JsonExtractObjectAt(mbArrayText, mbObjStart);
+                                if (mbObjText.IsEmpty())
+                                    break;
+
+                                const wxString fqbn = JsonExtractQuotedStringValue(mbObjText, "fqbn");
+                                if (fqbn == defaultFqbn)
+                                {
+                                    ArduinoBoardCandidate c;
+                                    c.fqbn = fqbn;
+                                    c.boardName = JsonExtractQuotedStringValue(mbObjText, "name");
+                                    c.portAddress = portAddress;
+                                    outCandidates.push_back(c);
+                                }
+
+                                mbCursor = mbObjStart + mbObjText.Length();
+                            }
+                        }
+                    }
+                }
+            }
+
+            cursor = objStart + objText.Length();
+        }
+
+        if (outCandidates.empty())
+        {
+            errorOut = _("No detected Arduino board matches sketch.yaml default_fqbn.");
+            return false;
+        }
+
+        return true;
+    }
 } // namespace
 
 cbRunnerId ArduinoRunner::GetId() const
@@ -147,12 +541,18 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
                                          ProjectBuildTarget* target,
                                          cbRunnerLog* log)
 {
-    (void)project;
     (void)target;
 
     // Step 4 handoff: emit a visible synchronous handoff message to the caller-owned log sink.
     if (log)
         log->Log(_("Arduino Runner: Physical Arduino"));
+
+    // Reset Step 6 resolver state (runtime-only).
+    m_hasResolvedHardware = false;
+    m_defaultFqbn.clear();
+    m_selectedFqbn.clear();
+    m_selectedBoardName.clear();
+    m_portAddress.clear();
 
     // Step 5: resolve the configured arduino-cli executable (filesystem checks only; no execution).
     const ArduinoCliResolveResult rr = ResolveConfiguredArduinoCliExecutable();
@@ -163,10 +563,83 @@ cbRunnerRunResult ArduinoRunner::Prepare(cbProject* project,
         return cbRunnerRunResult::Unavailable;
     }
 
-    // Step 5 success: emit the resolved absolute executable path via the caller-provided log sink.
     if (log)
         log->Log(_("Arduino CLI: ") + rr.exePath);
 
+    // Step 6: runtime hardware resolution from sketch.yaml default_fqbn + arduino-cli board list.
+    wxString defaultFqbn;
+    wxString sketchError;
+    if (!ReadSketchDefaultFqbn(project, defaultFqbn, sketchError))
+    {
+        if (log)
+            log->Log(sketchError);
+        return cbRunnerRunResult::Failed;
+    }
+
+    m_defaultFqbn = defaultFqbn;
+    if (log)
+        log->Log(_("sketch.yaml default_fqbn: ") + defaultFqbn);
+
+    wxString json;
+    wxString boardListError;
+    if (!ExecuteArduinoBoardList(rr.exePath, json, boardListError))
+    {
+        if (log)
+            log->Log(boardListError);
+        return cbRunnerRunResult::Failed;
+    }
+
+    std::vector<ArduinoBoardCandidate> candidates;
+    wxString resolveError;
+    if (!CollectMatchingCandidatesFromBoardListJson(json, defaultFqbn, candidates, resolveError))
+    {
+        if (log)
+            log->Log(resolveError);
+        return cbRunnerRunResult::Failed;
+    }
+
+    ArduinoBoardCandidate chosen = candidates.front();
+    if (candidates.size() > 1)
+    {
+        wxArrayString choices;
+        for (size_t i = 0; i < candidates.size(); ++i)
+        {
+            wxString boardName = candidates[i].boardName;
+            if (boardName.IsEmpty())
+                boardName = _("<no-board-name>");
+            choices.Add(candidates[i].portAddress + _(" - ") + boardName);
+        }
+
+        const int sel = cbGetSingleChoiceIndex(
+            _("Multiple matching Arduino boards were found. Please select one:"),
+            _("Arduino board selection"),
+            choices,
+            nullptr);
+
+        if (sel < 0 || static_cast<size_t>(sel) >= candidates.size())
+        {
+            if (log)
+                log->Log(_("Arduino board selection cancelled."));
+            return cbRunnerRunResult::Failed;
+        }
+
+        chosen = candidates[static_cast<size_t>(sel)];
+    }
+
+    // Store runtime-only state for Step 7+ without persisting port/address.
+    m_hasResolvedHardware = true;
+    m_selectedFqbn = chosen.fqbn;
+    m_selectedBoardName = chosen.boardName;
+    m_portAddress = chosen.portAddress;
+
+    if (log)
+    {
+        const wxString boardName = m_selectedBoardName.IsEmpty() ? _("<no-board-name>") : m_selectedBoardName;
+        log->Log(_("Resolved Arduino board: ") + m_portAddress + _(" - ") + boardName);
+        log->Log(_("Resolved Arduino board FQBN: ") + m_selectedFqbn);
+    }
+
+    // IMPORTANT: Step 6 stops here. No Upload, no Serial Monitor, no Build-and-Run continuation.
     return cbRunnerRunResult::Handled;
 }
 
@@ -174,5 +647,10 @@ cbRunnerRunResult ArduinoRunner::Run()
 {
     // Step 4 only: do not do any Arduino hardware/build/upload work yet.
     return cbRunnerRunResult::Handled;
+}
+
+ArduinoRunner::~ArduinoRunner()
+{
+    // no-op (Step 6 only stores runtime state; no background work is retained).
 }
 
