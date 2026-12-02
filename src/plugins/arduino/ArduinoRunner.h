@@ -21,6 +21,8 @@ public:
     cbRunnerId GetId() const override;
     wxString GetName() const override;
     bool Accepts(const cbProject* project) const override;
+    bool IsUploadActive() const { return m_uploadPvThis && *m_uploadPvThis != nullptr; }
+    void SetUploadLogIndex(int uploadLogIndex) { m_uploadLogIndex = uploadLogIndex; }
     cbRunnerRunResult Prepare(cbProject* project,
                                ProjectBuildTarget* target,
                                cbRunnerLog* log) override;
@@ -44,6 +46,10 @@ private:
     // We keep only a handle to a process pointer stored in heap memory, so
     // PipedProcess' pvThis assignment remains valid even if the Runner is released.
     PipedProcess** m_uploadPvThis = nullptr;
+
+    // Step 7C: log forwarding destination (owned by Code::Blocks log infrastructure).
+    // Non-negative index means the Upload log is registered and safe to append to.
+    int m_uploadLogIndex = -1;
 };
 
 #endif // ARDUINO_RUNNER_H

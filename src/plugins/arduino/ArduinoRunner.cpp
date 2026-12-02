@@ -29,28 +29,42 @@ namespace
     class ArduinoUploadEventHandler : public wxEvtHandler
     {
     public:
-        ArduinoUploadEventHandler() = default;
+        explicit ArduinoUploadEventHandler(int uploadLogIndex)
+            : m_uploadLogIndex(uploadLogIndex)
+        {
+        }
 
         void OnArduinoUploadStdout(CodeBlocksEvent& event)
         {
-            (void)event;
-            // For this step we intentionally discard stdout; PipedProcess still drains pipes.
+            if (m_uploadLogIndex < 0)
+                return;
+            Manager::Get()->GetLogManager()->Log(event.GetString(), m_uploadLogIndex, Logger::info);
         }
 
         void OnArduinoUploadStderr(CodeBlocksEvent& event)
         {
-            (void)event;
-            // For this step we intentionally discard stderr; PipedProcess still drains pipes.
+            if (m_uploadLogIndex < 0)
+                return;
+            Manager::Get()->GetLogManager()->Log(event.GetString(), m_uploadLogIndex, Logger::error);
         }
 
         void OnArduinoUploadTerminated(CodeBlocksEvent& event)
         {
             const int status = event.GetInt();
-            Manager::Get()->GetLogManager()->Log(wxString::Format(_("Arduino upload terminated (exit status: %d)."), status));
+            if (m_uploadLogIndex >= 0)
+            {
+                Manager::Get()->GetLogManager()->Log(
+                    wxString::Format(_("=== Arduino Upload Terminated (exit status: %d) ==="), status),
+                    m_uploadLogIndex,
+                    Logger::info);
+            }
             delete this;
         }
 
         DECLARE_EVENT_TABLE()
+
+    private:
+        int m_uploadLogIndex = -1;
     };
 
     BEGIN_EVENT_TABLE(ArduinoUploadEventHandler, wxEvtHandler)
@@ -767,11 +781,18 @@ cbRunnerRunResult ArduinoRunner::Run()
         wxT("\"") + cliExePath + wxT("\" upload --input-dir \"") + artifactDir +
         wxT("\" -p ") + port;
 
+    // Arduino Upload log header (start + exact command).
+    if (m_uploadLogIndex >= 0)
+    {
+        Manager::Get()->GetLogManager()->Log(_("=== Arduino Upload Start ==="), m_uploadLogIndex, Logger::info);
+        Manager::Get()->GetLogManager()->Log(_("Command: ") + cmd, m_uploadLogIndex, Logger::info);
+    }
+
     // Allocate a stable pvThis handle for PipedProcess so it can set the handle to nullptr
     // on termination, even if the Runner object is released later.
     m_uploadPvThis = new PipedProcess*(nullptr);
 
-    auto* handler = new ArduinoUploadEventHandler();
+    auto* handler = new ArduinoUploadEventHandler(m_uploadLogIndex);
     PipedProcess* proc = new PipedProcess(m_uploadPvThis, handler, idArduinoUploadProcess, true, wxEmptyString);
     *m_uploadPvThis = proc;
 
@@ -789,11 +810,16 @@ cbRunnerRunResult ArduinoRunner::Run()
         delete m_uploadPvThis;
         m_uploadPvThis = nullptr;
 
-        Manager::Get()->GetLogManager()->Log(_("Arduino upload launch failed."));
+        if (m_uploadLogIndex >= 0)
+            Manager::Get()->GetLogManager()->Log(_("Arduino upload launch failed."), m_uploadLogIndex, Logger::error);
+        else
+            Manager::Get()->GetLogManager()->Log(_("Arduino upload launch failed."));
         return cbRunnerRunResult::Failed;
     }
 
-    Manager::Get()->GetLogManager()->Log(wxString::Format(_("Launching Arduino upload: %s"), cmd));
+    // Start line was already emitted into the Arduino Upload log when available.
+    if (m_uploadLogIndex < 0)
+        Manager::Get()->GetLogManager()->Log(wxString::Format(_("Launching Arduino upload: %s"), cmd));
     return cbRunnerRunResult::Handled;
 }
 

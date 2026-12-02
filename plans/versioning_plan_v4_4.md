@@ -123,7 +123,8 @@ Investigated (no code changes; control-flow validation only):
 - The implementation can proceed incrementally rather than as one large change.
 
 Still to implement:
-- Step 7: Upload execution through the ArduinoRunner Prepare()/Run() path.
+- Step 7C: Forward Arduino Upload stdout/stderr and completion
+  feedback to the dedicated Arduino Upload log.
 - Step 9-11: Runner-owned Build-and-Run continuation (arm/consume pending state, invoke Runner after successful Build).
 - Serial Monitor pane and recording.
 
@@ -386,7 +387,7 @@ Direct Run through Arduino Runner:
 4. `Prepare(...)` resolves the configured `arduino-cli` and runs `arduino-cli board list --format json`.
 5. `Prepare(...)` finds the currently connected board matching the project FQBN and resolves current `port.address` (runtime board resolver is Step 6 and is called from `Prepare(...)`, not from `Run()`).
 6. `Prepare(...)` determines the absolute artifact directory and emits the visible Build-log handoff message through the caller-provided `cbRunnerLog`.
-7. If `Prepare(...)` returns `cbRunnerRunResult::Handled`, `CompilerGCC` calls the parameterless `Run()`, which starts the Upload using the prepared state (async stdout/stderr + exit status routed to Program Console; no compile happens during `Run()`).
+7. If `Prepare(...)` returns `cbRunnerRunResult::Handled`, `CompilerGCC` calls the parameterless `Run()`, which starts the Upload using the prepared state (async stdout/stderr + exit status routed to the dedicated Arduino Upload log; no compile happens during `Run()`).
 
 Build and Run:
 1. Arduino Runner accepts project before Build.
@@ -395,7 +396,7 @@ Build and Run:
 4. Successful Build resolves the same Runner again.
 5. Arduino Runner `Prepare(...)` runs synchronously (including fresh hardware discovery).
 6. `Prepare(...)` emits the caller-provided Build-log handoff and establishes the prepared Upload state.
-7. Parameterless `Run()` starts the Upload; asynchronous output is routed to Program Console.
+7. Parameterless `Run()` starts the Upload; asynchronous output is routed to the dedicated Arduino Upload log.
 
 Emphasis:
 - hardware discovery is not performed merely because Run is enabled in the UI.
@@ -478,7 +479,7 @@ Run():
 
 Runner preparation output belongs to the synchronous Build-log path.
 
-Runner-owned external process output belongs to the Program Console / process-output surface used for program execution and must not be
+Runner-owned external process output belongs to the dedicated Arduino Upload log (upload-output surface) and must not be
 channeled through the preparation `cbRunnerLog` sink.
 
 Serial Monitor output is a separate long-lived Arduino facility and does not consume Runner preparation or external-process
@@ -1102,11 +1103,11 @@ Initial concurrency behavior:
 - no generalized scheduler;
 - no cancellation/Stop action in the first implementation.
 
-Upload streams raw Arduino CLI / avrdude stdout and stderr to the Program Console / the normal program-process output surface and reports the actual exit status. Upload output is not fed through compiler diagnostic regexes (it is not parsed as compiler diagnostics).
+Upload streams raw Arduino CLI / avrdude stdout and stderr to the dedicated Arduino Upload log and reports the actual exit status. Upload output is not fed through compiler diagnostic regexes (it is not parsed as compiler diagnostics).
 
 Output model clarification:
 - Runner preparation output belongs to the synchronous Build-log path (caller-provided `cbRunnerLog`).
-- Runner-owned external process output belongs to Program Console / program-process output (not to Build-log).
+- Runner-owned external process output belongs to the dedicated Arduino Upload log (not to Build-log).
 
 ---
 
@@ -1170,7 +1171,9 @@ Two defects were implemented and verified:
 1. Missing Arduino resource Makefile generation in `configure.ac`.
 2. Incorrect one-argument `IO.CreateDirectory` call.
 
-The macOS Upload proof remains historical evidence. The final plugin-owned Upload path is not yet implemented.
+The macOS Upload proof remains historical evidence. The final
+plugin-owned Upload path is implemented and runtime-verified on
+Windows; macOS runtime acceptance of this path remains pending.
 
 ---
 
@@ -1299,24 +1302,15 @@ Unchanged in intent:
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
-| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Upload execution (Runner-owned Prepare()/Run()) remains pending. |
+| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) remains pending. |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
 | M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Clean/library preservation partly passed; remaining regression checks pending. |
 
 ### Next implementation order
 
-1. Step 7 - Complete ArduinoRunner Prepare()/Run() Upload execution
-   - `Prepare(...)`:
-     - resolve configured `arduino-cli` executable
-     - load/confirm project FQBN identity from persistent `sketch.yaml`
-     - call the completed Step 6 runtime board resolver and resolve current `port.address`
-     - determine absolute `--input-dir` artifact directory
-     - report synchronous setup/handoff messages through caller-provided `cbRunnerLog*`
-     - establish Runner-owned prepared Upload operation state
-   - `Run()`:
-     - start the prepared Upload using `PipedProcess`
-     - do not compile and do not pass `--libraries`
-     - stream asynchronous stdout/stderr and report the real child exit status to Program Console
+1. Step 7C - Dedicated Arduino Upload log output forwarding/presentation
+   - Upload execution is already implemented via Runner-owned `Prepare()/Run()` using `PipedProcess`.
+   - Pending Step 7C forwards Upload asynchronous stdout/stderr and completion/exit status into the dedicated Arduino Upload log tab so successive uploads remain distinguishable, while keeping Serial Monitor sketch serial bytes separate and independent.
 
 2. Step 8 - Direct Arduino Run acceptance on macOS and Windows
    Required proof:
@@ -1334,7 +1328,7 @@ Unchanged in intent:
    - Run() starts real Upload through `PipedProcess`
    - no compile occurs during `Run()`
    - no `--libraries` is passed during Upload
-   - Program Console receives `arduino-cli` / `avrdude` stdout and stderr
+   - Arduino Upload log receives `arduino-cli` / `avrdude` stdout and stderr
    - real child exit status is reported
    - physical Arduino accepts the existing artifact
    - firmware execution is verified where practical
@@ -1423,7 +1417,7 @@ Unchanged in intent:
 35. Upload does not change Code::Blocks global CWD.
 36. Upload does not compile and does not pass `--libraries`.
 37. Upload reuses the existing artifact.
-38. stdout/stderr are visible and real child exit status is reported.
+38. stdout/stderr are visible in the dedicated Arduino Upload log and real child exit status is reported.
 39. A second hardware action cannot overlap an active Upload.
 40. Ordinary non-Arduino projects do not gain Arduino hardware behavior.
 
@@ -1588,7 +1582,7 @@ The hardware path belongs to the compiled runtime Arduino plugin (`src/plugins/a
 - current hardware comes from `arduino-cli board list --format json`;
 - ambiguous or incompatible boards are not guessed;
 - Prepare(...) performs synchronous Runner setup and emits the visible handoff through the caller-provided `cbRunnerLog` into the CompilerGCC Build log;
-- Run() starts the prepared Upload using `PipedProcess` and routes asynchronous stdout/stderr plus exit status to Program Console;
+- Run() starts the prepared Upload using `PipedProcess` and routes asynchronous stdout/stderr plus exit status to the dedicated Arduino Upload log;
 - Build-and-Run repeats the same lifecycle: after a successful Build, the selected Runner's Prepare(...) runs and (if successful) Run() starts the Upload.
 - Upload uses an absolute artifact directory and current literal port;
 - Upload does not compile or mutate project configuration;

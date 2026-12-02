@@ -10,6 +10,8 @@
 
 #include "ArduinoRunner.h"
 
+class TextCtrlLogger;
+
 class ArduinoPlugin : public cbPlugin
 {
 public:
@@ -25,6 +27,10 @@ public:
 private:
     ArduinoRunner m_runner;
     bool m_runnerRegistered = false;
+
+    // Dedicated tab under "Logs & others" for asynchronous Arduino Upload output.
+    TextCtrlLogger* m_uploadLog = nullptr;
+    int m_uploadLogIndex = -1;
 };
 
 #endif // ARDUINO_PLUGIN_H
