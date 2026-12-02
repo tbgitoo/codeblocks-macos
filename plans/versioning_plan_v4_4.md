@@ -98,6 +98,14 @@ Implemented and runtime-verified:
    - Code::Blocks shutdown after the successful Build-and-Run workflow is runtime-verified.
  - Failure/cancellation and Runner-disappearance runtime verification remains a separate acceptance/regression activity.
 
+ - Step 11 Windows acceptance testing (principal workflows) is runtime-verified:
+   - Build failure: reversible compilation error produced failed Build and no Arduino Upload (PASS);
+   - Successful Build-and-Run: corrected error produced successful Build-and-Run and successful Upload (PASS);
+   - Repeated Build-and-Run: repeated operations continued to work with no duplicate Upload and no stale continuation issue observed (PASS);
+   - Conventional non-Arduino regression: existing FLTK project continued working with no regression in Build-and-Run (PASS);
+   - Application shutdown regression: Code::Blocks exited normally after the tested operations; prior `CurrentlyCompilingTarget` shutdown defect did not recur (PASS).
+   (Untested edge cases remain: Build cancellation, Runner disappearance/unregistration during Build, and all macOS acceptance cases.)
+
  - Generic Runner direct-Run lifecycle defect found and fixed (Windows runtime A/B):
   - minimal A/B: accepting inert Runner (`Accepts() == true`) caused closure failure (currently-compiling state stale) while refusal path (`Accepts() == false`) quit normally.
   - root cause:
@@ -133,7 +141,6 @@ Investigated (no code changes; control-flow validation only):
 
 Still to implement:
 - Step 8: Direct Arduino Run acceptance on macOS and Windows.
-- Step 11: Arduino Build-and-Run acceptance (Windows regression checks beyond the successful workflow).
 - Serial Monitor pane and recording.
 
 The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC wizard and `avr-gcc` compiler profile remain unchanged.
@@ -1310,7 +1317,7 @@ Unchanged in intent:
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
-| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred. |
+| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred; principal Step 11 Windows acceptance runtime-verified: build failure suppresses Upload (PASS), corrected Build-and-Run uploads successfully (PASS), repeated Build-and-Run continues working without duplicate Upload or stale continuation issues (PASS), conventional non-Arduino Build-and-Run remains functional (PASS), and Code::Blocks shuts down normally after tested operations (PASS). |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
 | M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Clean/library preservation partly passed; remaining regression checks pending. |
 
@@ -1341,13 +1348,7 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-2. Step 11 - Arduino Build-and-Run acceptance (Windows regression checks beyond the successful workflow)
-   - Build exactly once
-   - after successful Build: ArduinoRunner upload exactly once
-   - failed/cancelled Build: no upload
-   - no conventional host fallback
-
-3. Step 12 - Serial Monitor and recording
+2. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
