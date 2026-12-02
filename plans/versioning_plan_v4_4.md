@@ -88,7 +88,15 @@ Implemented and runtime-verified:
     - runner failure did not fall back to a conventional host path; Code::Blocks remained closable and quit normally after the failure path.
   - Conclusion: Step 6 is implemented and runtime-verified on Windows for both the matching-board and mismatching-board paths.
   - Upload execution is implemented in Step 7B (real PipedProcess upload) and Step 7C (plugin-owned stdout/stderr + exit status presentation in the dedicated Arduino Upload log).
-- Successful Upload log presentation is runtime-verified on Windows; stdout/stderr forwarding paths are code-inspected; actual failure-output runtime verification is intentionally deferred.
+ - Successful Upload log presentation is runtime-verified on Windows; stdout/stderr forwarding paths are code-inspected; actual failure-output runtime verification is intentionally deferred.
+ 
+ - Steps 9 and 10 (Runner-owned Build-and-Run) are implemented and successfully verified on Windows:
+   - Runner selection occurs before the conventional zero-source refusal;
+   - the build uses the existing async Build-and-Run continuation with stable Runner identity retention;
+   - successful Build dispatches the selected Runner for Prepare()/Run() and performs Upload;
+   - no conventional host fallback occurs after Runner ownership is selected;
+   - Code::Blocks shutdown after the successful Build-and-Run workflow is runtime-verified.
+ - Failure/cancellation and Runner-disappearance runtime verification remains a separate acceptance/regression activity.
 
  - Generic Runner direct-Run lifecycle defect found and fixed (Windows runtime A/B):
   - minimal A/B: accepting inert Runner (`Accepts() == true`) caused closure failure (currently-compiling state stale) while refusal path (`Accepts() == false`) quit normally.
@@ -125,7 +133,7 @@ Investigated (no code changes; control-flow validation only):
 
 Still to implement:
 - Step 8: Direct Arduino Run acceptance on macOS and Windows.
-- Step 9-11: Runner-owned Build-and-Run continuation (arm/consume pending state, invoke Runner after successful Build).
+- Step 11: Arduino Build-and-Run acceptance (Windows regression checks beyond the successful workflow).
 - Serial Monitor pane and recording.
 
 The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC wizard and `avr-gcc` compiler profile remain unchanged.
@@ -1298,7 +1306,7 @@ Unchanged in intent:
 | M1 | Prove compiler profile, custom Build, zero-`ftSource` path, diagnostics, and physical upload mechanics. | Build path complete. Historical Upload proof complete; dispatch mechanism superseded. |
 | M2 | Project-local StepperDriver and dependency behavior. | Passed. BMP280 sibling dependency test also passed. |
 | Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
-| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Direct Runner Run is available, while Build-and-Run reaches the known conventional no-debuggee-source refusal until the Runner-owned Build-and-Run continuation (Steps 9-11) is implemented. |
+| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Direct Runner Run is available, and Arduino Build-and-Run proceeds through the implemented Runner-owned Build-and-Run continuation (Steps 9-10) to reach the upload workflow. |
 | M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
@@ -1333,35 +1341,13 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-2. Step 9 - pending Runner Build-and-Run state
-   - record Runner-owned request acceptance
-   - store stable Runner identity
-   - no raw Runner pointer across Build
-   - do not implement Runner-owned Build-and-Run execution yet (arm pending state only)
-
-3. Step 10 - post-Build Runner continuation
-   - successful Build only
-   - consume pending state exactly once
-   - resolve the same stable Runner ID from current registry state
-   - call Prepare(project, target, callerLog) exactly once
-   - if Prepare returns `cbRunnerRunResult::Handled`:
-     - call Run() exactly once
-   - if Prepare returns `cbRunnerRunResult::Busy` / `Unavailable` / `Failed`:
-     - Run() is not called
-   - failed/cancelled Build:
-     - neither Prepare() nor Run() is called
-   - disappeared Runner:
-     - neither phase is called
-     - report unavailable
-   - never fall back to conventional host execution
-
-4. Step 11 - Arduino Build-and-Run acceptance
+2. Step 11 - Arduino Build-and-Run acceptance (Windows regression checks beyond the successful workflow)
    - Build exactly once
    - after successful Build: ArduinoRunner upload exactly once
    - failed/cancelled Build: no upload
    - no conventional host fallback
 
-5. Step 12 - Serial Monitor and recording
+3. Step 12 - Serial Monitor and recording
    - implement Serial Monitor pane and recording.
 
 ---
