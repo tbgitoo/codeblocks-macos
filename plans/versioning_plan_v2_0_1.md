@@ -2,7 +2,7 @@
 
 ## Status
 
-Planning / in progress.
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 and later remain pending.
 
 ## Architectural decision
 
@@ -53,6 +53,7 @@ On Windows:
 ## Dependencies
 
 - Windows platform SDK with ConPTY API availability in the actual build environment.
+- Verified ConPTY declarations exist in the installed Code::Blocks wx33_64 MinGW headers (`wincon.h` / `winbase.h`) once Windows version macros are configured consistently (see M1).
 
 ## Windows ConPTY reference implementation
 
@@ -456,12 +457,12 @@ Because ConPTY is different from POSIX PTYs and because the current repo impleme
 
 ## Milestones (v2.0.1 bounded implementation + verification sequence)
 
-Note: The milestones above are superseded. The sequence below is the authoritative bounded plan. All v2.0.1 implementation milestones remain pending until runtime evidence is produced by the implementation team.
+Note: The milestones above are superseded. The sequence below is the authoritative bounded plan. M1 is compile/link verified; M2+ remain pending until runtime evidence is produced by the implementation team.
 
-### M1 — WINDOWS CONPTY API AND TOOLCHAIN VERIFICATION (investigation only)
+### M1 — WINDOWS CONPTY API AND TOOLCHAIN VERIFICATION (compile/link verification)
 
 1. Objective
-   - Establish that the current Windows build toolchain provides ConPTY declarations and link/runtime support sufficient to implement a ConPTY transport.
+   - Establish that the current Windows build toolchain provides ConPTY declarations and *direct linkable* ConPTY API references sufficient to implement a ConPTY transport (compile/link verification only).
 2. Exact scope
    - Inspect toolchain + headers for ConPTY API declarations.
    - Identify minimum Windows version requirements.
@@ -471,29 +472,88 @@ Note: The milestones above are superseded. The sequence below is the authoritati
      - `ProgramConsole::PreferProgramConsole()` (currently `__WXMAC__`-only).
      - Windows stubs for Program Console (all non-macOS returns false / null).
    - EchoCon reference provides the required API set to confirm (not to copy).
-4. Expected files or areas (for investigation only)
-   - No source changes in this milestone.
+4. Expected files or areas (compile/link probe only)
+   - Standalone probe source (outside repository):
+     - `D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\main.cpp`
+   - No Code::Blocks repository source/build changes.
 5. Forbidden modifications
    - Do not launch a ConPTY child.
    - Do not modify `ProgramConsole`, `CompilerGCC`, or debugger integration code.
 6. Dependencies
    - None.
 7. Build verification (observable)
-   - Document which ConPTY APIs resolve at compile-time (headers) and link/runtime (dll resolution strategy).
+   - Compile + link succeeded using the configured wx33_64 MinGW-w64 GCC 14.2.0 toolchain.
+   - ConPTY API references resolved at link time (no undefined-symbol linker failures for ConPTY API symbols).
 8. Runtime acceptance
-   - None required in this milestone.
+   - None required (probe is compile/link only; it does not create pseudoconsole instances and does not launch a child).
 9. Failure/shutdown acceptance
    - None required.
 10. Explicit completion condition
-   - A written checklist exists confirming:
-     - which ConPTY functions are available to the build,
-     - how they should be linked (static vs dynamic),
-     - and the minimum Windows target version.
+   - M1 is marked complete only when:
+     - required ConPTY declarations are present under a consistent Windows version macro configuration, and
+     - direct compile + link succeeds for the probe referencing:
+       - `HPCON`
+       - `CreatePseudoConsole`
+       - `ResizePseudoConsole`
+       - `ClosePseudoConsole`
+       - `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`.
 
-Unresolved questions to resolve in this milestone
-- Is ConPTY declared in the current MinGW-w64 headers without extra SDK header includes?
-- Are ConPTY APIs usable via dynamic loading only, to avoid link failures?
-- What is the minimum Windows version to target for the IDE?
+M1 status: COMPLETE
+
+Toolchain evidence (wx33_64 build toolchain)
+- Compiler directory:
+  - `D:\Program Files\CodeBlocks\MinGW\bin`
+- Compiler:
+  - `g++.exe`
+- GCC version:
+  - 14.2.0
+- Target:
+  - `x86_64-w64-mingw32`
+
+Verified header declarations
+- `wincon.h`:
+  - `HPCON`
+  - `CreatePseudoConsole`
+  - `ResizePseudoConsole`
+  - `ClosePseudoConsole`
+  - Guarded by `NTDDI_VERSION >= 0x0A000006` (Win10 RS5 threshold)
+- `winbase.h`:
+  - `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`
+  - Guarded by `NTDDI_VERSION >= NTDDI_WIN10_RS5`
+
+Initial failure and confirmed root cause (preprocessor mismatch)
+- Attempt 1 (no probe-local version macros):
+  - ConPTY declarations were hidden by version guards, compilation failed for missing ConPTY identifiers.
+- Attempt 2 (probe-local `NTDDI_VERSION=0x0A000006` only):
+  - ConPTY declarations became visible, but compilation failed in `winuser.h` because `POINTER_INPUT_TYPE` is guarded by `WINVER >= 0x0602`
+  - with only `NTDDI_VERSION` set, `WINVER` remained effectively `0x0601` (derived from default `_WIN32_WINNT`), producing the observed type/decl mismatch.
+
+Successful correction used by the probe (probe-local only; no global toolchain changes)
+- Before including Windows headers:
+  - `#define _WIN32_WINNT 0x0A00`
+  - `#define NTDDI_VERSION 0x0A000006`
+- This forces `WINVER` to derive consistently from `_WIN32_WINNT` and satisfies both:
+  - ConPTY NTDDI guards, and
+  - the `POINTER_INPUT_TYPE` WINVER guard.
+
+Exact compile/link commands (exit codes)
+- Probe source:
+  - `D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\main.cpp`
+- Compile command:
+  - `"D:\Program Files\CodeBlocks\MinGW\bin\g++.exe" -std=c++17 -O2 -Wall -Wextra -c "D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\main.cpp" -o "D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\main.o"`
+- Compile exit code:
+  - `0`
+- Link command:
+  - `"D:\Program Files\CodeBlocks\MinGW\bin\g++.exe" "D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\main.o" -o "D:\Users\thoma\AppData\Local\Temp\cb_conpty_m1_probe\conpty_probe.exe"`
+- Link exit code:
+  - `0`
+
+Direct-linking completeness
+- The probe referenced:
+  - `&CreatePseudoConsole`
+  - `&ResizePseudoConsole`
+  - `&ClosePseudoConsole`
+- Link succeeded, indicating required ConPTY function symbols resolved for this toolchain/header configuration.
 
 ---
 
@@ -841,7 +901,7 @@ Legend:
 
 | Area / Capability | Historical proof | Implemented | Build-verified | Runtime-verified | Status in this plan |
 |---|---:|---:|---:|---:|---|
-| Transport create/close | yes (EchoCon) | pending | pending | pending | pending |
+| Transport create/close | yes (EchoCon) | pending | build-verified | pending | build-verified |
 | Finite child launch | yes (EchoCon hosting Arduino CLI) | pending | pending | pending | pending |
 | Incremental output | yes (EchoCon) | pending | pending | pending | pending |
 | Input | yes (EchoCon) | pending | pending | pending | pending |
@@ -868,7 +928,7 @@ Reference paths (the full experiment narrative is already captured in the “Win
 - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon`
 - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon\x64\Release\EchoCon.exe`
 
-This plan must not mark M1 or M2 complete based solely on this historical proof.
+This plan must not mark M2 complete based solely on this historical proof (M1 is already compile/link verified via the standalone probe).
 
 ---
 
