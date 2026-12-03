@@ -57,6 +57,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v1.1** | **Released** — tag `v1.1` @ `cf3e4f0`. Claim-off handshake; `cb_debug_console_hold`; single Terminal window. | [versioning_plan_v1_1.md](versioning_plan_v1_1.md) |
 | **v1.2** | **Released** — through `80d8e89`. Bundled companion GDB (`5564fbe`); debugger entitlement; `code_signing.md`. | [versioning_plan_v1_2.md](versioning_plan_v1_2.md) |
 | **v2.0** | **In progress** — M1–M5 DONE in tree (Program Console default; Terminal.app optional; focus policies). | [versioning_plan_v2_0.md](versioning_plan_v2_0.md) |
+| **v2.0.1** | **Planning.** Extend Program Console to Windows with a ConPTY backend; v4.4.1 may later consume this infrastructure. | [versioning_plan_v2_0_1.md](versioning_plan_v2_0_1.md) |
 | **v2.1** | **DONE** (tree) — standalone Debug / Step Into (DebuggerGDB). Tag/release when ready. | [versioning_plan_v2_1.md](versioning_plan_v2_1.md) |
 | **v2.2** | **DONE** (tree) — M1–M6 in UI (ownership, Save As C/C++, Rename, unbuffered Debug stdout, readable `std::string` Watches). Tag/release when ready. | [versioning_plan_v2_2.md](versioning_plan_v2_2.md) |
 | **v2.3** | **Complete** (tree) — M1–M6. Tag/release when ready. | [versioning_plan_v2_3.md](versioning_plan_v2_3.md) |
@@ -78,6 +79,8 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.2.1** | **Planning.** OGRE PRs #3823 and #3832 are merged. Assimp PR #7057 quotes the ccache launcher. The wizard and the DLL copies stay local. | [versioning_plan_v4_2_1.md](versioning_plan_v4_2_1.md) |
 | **v4.2.2** | **Planning.** Windows `Tools -> OGRE` for the v4.2 SDK: Import, the tools folder, SampleBrowser, and Install / Repair. The macOS menu is unchanged. | [versioning_plan_v4_2_2.md](versioning_plan_v4_2_2.md) |
 | **v4.3** | **DONE** on Apple Silicon. The rebuilt app shows `a[0]` as the character payload, and expression watches refresh when the program advances. Windows smoke was not run. | [versioning_plan_v4_3.md](versioning_plan_v4_3.md) |
+| **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
+| **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
 
 
 ### One-line outcomes
@@ -109,6 +112,9 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.2.1** | OGRE PRs #3823 and #3832 are merged and use `GetModuleHandleEx` for the config dialog and the two GLSupport lookups. The pinned 14.6.3 rename patch stays until that pin moves. Assimp PR #7057 puts literal quotes around the ccache path. The Windows wizard and its space-skip patch stay local. |
 | **v4.2.2** | `Tools -> OGRE` on Windows imports a 3D asset, opens the installed tools folder, launches SampleBrowser, and repairs the SDK without creating a project. The same four actions as v3.8.2. The managed `bin` is the v4.2 install. |
 | **v4.3** | A function watch evaluates, the Watches value is the GDB payload (`49 '1'` on the rebuilt app), and the expression refreshes when the program advances. The companion GDB repair is `780135ca580`. |
+| **v2.0.1** | Windows Program Console enabled via a ConPTY transport backend; foundational console infrastructure for future reuse. |
+| **v4.4** | Core Arduino wizard + build + upload integrated; Serial Monitor deferred to v4.4.1. |
+| **v4.4.1** | Standalone Arduino Serial Monitor facility integrated into the IDE (steps 12A–12H), initially using existing console preference. |
 
 
 ---

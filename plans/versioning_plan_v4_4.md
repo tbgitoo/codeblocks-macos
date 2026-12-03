@@ -2,7 +2,10 @@
 
 ## Status
 
-Implementation is in progress.
+Core Arduino integration is implemented and principally runtime-verified on Windows.
+Remaining work is release acceptance, regression, cross-platform verification, and packaging.
+Serial Monitor functionality is deferred to v4.4.1.
+Implementation is in progress (v4.4 is not marked released).
 
 Implemented and runtime-verified:
 
@@ -141,7 +144,7 @@ Investigated (no code changes; control-flow validation only):
 
 Still to implement:
 - Step 8: Direct Arduino Run acceptance on macOS and Windows.
-- Step 12B through Step 12H: standalone Serial Monitor functionality increments beyond the inert Step 12A pane.
+- Step 12B through Step 12H: standalone Serial Monitor functionality increments are deferred to v4.4.1.
 
 The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC wizard and `avr-gcc` compiler profile remain unchanged.
 
@@ -1192,7 +1195,7 @@ Windows; macOS runtime acceptance of this path remains pending.
 
 ---
 
-## 8. Serial Monitor and recording
+## 8. Serial Monitor and recording (deferred to v4.4.1)
 
 The future Serial Monitor belongs in the compiled runtime Arduino plugin at `src/plugins/arduino/` and reuses the same board resolver.
 
@@ -1334,8 +1337,8 @@ Unchanged in intent:
 | M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
 | M6 | Build with board unplugged and local libraries. | Passed. |
 | M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred; principal Step 11 Windows acceptance runtime-verified: build failure suppresses Upload (PASS), corrected Build-and-Run uploads successfully (PASS), repeated Build-and-Run continues working without duplicate Upload or stale continuation issues (PASS), conventional non-Arduino Build-and-Run remains functional (PASS), and Code::Blocks shuts down normally after tested operations (PASS). |
-| M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Not implemented. |
-| M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Clean/library preservation partly passed; remaining regression checks pending. |
+| M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Deferred to v4.4.1. |
+| M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Deferred to v4.4.1. |
 
 ### Next implementation order
 
@@ -1364,7 +1367,7 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-2. Step 12B - Standalone port selection and Connect/Disconnect (after Step 12A inert pane)
+2. Step 12B through Step 12H - Standalone Serial Monitor functionality is deferred to v4.4.1.
 
 ---
 
@@ -1447,18 +1450,9 @@ Generic Runner seam acceptance criteria (non-Arduino):
    - zero-source projects remain non-runnable as before.
 45. Debug remains unchanged/unavailable for the Arduino v4.4 integration.
 
-### Serial Monitor and recording
+### Serial Monitor and recording (deferred to v4.4.1)
 
-46. Monitor uses the same resolver.
-47. One standalone session is supported; project association is optional assistance only.
-48. Baud and line ending are user-controlled.
-49. Incoming bytes display and Send is independent.
-50. Recording captures incoming bytes only.
-51. Each interval creates a new file and sidecar.
-52. Upload closes/reopens monitor correctly and separates recording files.
-53. Unexpected disconnect closes current file and does not auto-reconnect.
-54. Display bound does not truncate recording.
-55. Shutdown flushes, closes, and joins safely.
+Serial Monitor and recording acceptance criteria (Steps 12B through 12H) are owned by v4.4.1; v4.4 excludes monitor functionality.
 
 ### Regression
 
@@ -1526,7 +1520,7 @@ Generic Runner seam acceptance criteria (non-Arduino):
 - Runner “handled/refused” status must be interpreted strictly as “do not queue conventional DoRunQueue host execution” when handled.
 - A Runner failure (immediate error or async busy/refused) must never fall through to conventional executable launch.
 - Runner registration/unregistration must not leave stale Runner pointers; lookups during the run continuation must be safe against Runner lifecycle changes.
-- Serial recording is user data and survives Clean.
+- Serial recording is user data and will survive Clean (v4.4.1 scope).
 
 ---
 
@@ -1564,7 +1558,7 @@ The generic `CurrentlyCompilingTarget` cleanup correction restored normal shutdo
 
 ## 15. Done when
 
-A real Arduino project can be created, edited, built, cleaned, uploaded, monitored, commanded, and used for bounded serial-data acquisition entirely from Code::Blocks.
+A real Arduino project can be created, edited, built, cleaned, and uploaded entirely from Code::Blocks.
 
 The build path remains the generic Code::Blocks custom-build pipeline:
 
@@ -1585,7 +1579,6 @@ The hardware path belongs to the compiled runtime Arduino plugin (`src/plugins/a
 - Build-and-Run repeats the same lifecycle: after a successful Build, the selected Runner's Prepare(...) runs and (if successful) Run() starts the Upload.
 - Upload uses an absolute artifact directory and current literal port;
 - Upload does not compile or mutate project configuration;
-- Serial Monitor later reuses the same resolver.
 
 The final architecture contains no generated Upload target and no `ARDUINO_PORT` macro or variable.
 
@@ -1606,10 +1599,7 @@ Included in v4.4:
 - Compiled runtime Arduino plugin (`src/plugins/arduino/`), including its private read-only configured-executable resolver.
 - Generic Runner seam including caller-provided `cbRunnerLog`, synchronous `Prepare(...)`, and potentially asynchronous parameterless `Run()`; ArduinoRunner owns Run/Build-and-Run Upload execution;
 - A discoverable Arduino Upload alias may remain if it calls the same Runner-owned execution logic.
-- One standalone Serial Monitor pane (project association optional assistance only).
-- Baud and line-ending selection.
-- Incoming-byte interval recording and sidecar metadata.
-- Upload release/reacquire behavior.
+- Step 12A's inert dockable Arduino Serial Monitor pane exists in the tree as a development artifact, but v4.4 ships without Serial Monitor functionality.
 
 Deferred:
 
@@ -1618,6 +1608,9 @@ Deferred:
 - plotting and protocol interpretation;
 - per-line timestamps and file rotation;
 - Library Manager and automatic library downloads;
+- Serial Monitor implementation (standalone connect/send/receive + project-associated assistance as specified in v4.4.1);
+- Serial Monitor recording + sidecar JSON metadata + standalone recording destination open-decision resolution;
+- Upload coordination with the monitored serial connection (disconnect/reacquire policy deferred to v4.4.1);
 - multiple monitor sessions;
 - background USB watching;
 - physical-device identity database;
