@@ -36,7 +36,7 @@ Explicit non-goals:
 
 ## Ordering (incremental)
 
-1. ConPTY transport works end-to-end for a simple console child.
+1. ConPTY transport works end-to-end for a simple console child (start from the local EchoCon ConPTY reference implementation; do not blindly copy ownership/cleanup behavior).
 2. Resize and input forwarding are correct (no GUI thread blocking).
 3. Program Console teardown is deterministic and safe under shutdown and session stop.
 4. Run/Debug flows on Windows using Program Console mode are accepted.
@@ -53,4 +53,853 @@ On Windows:
 ## Dependencies
 
 - Windows platform SDK with ConPTY API availability in the actual build environment.
+
+## Windows ConPTY reference implementation
+
+REFERENCE LOCATION
+
+D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon
+
+This directory contains Microsoft's EchoCon ConPTY sample,
+locally adapted and successfully built to launch Arduino CLI
+0.31.0 monitor instead of the original ping command.
+
+The verified executable is located at:
+
+D:\Users\thoma\Documents\git\terminal\samples\
+ConPTY\EchoCon\x64\Release\EchoCon.exe
+
+EXPERIMENTAL EVIDENCE
+
+The adapted EchoCon executable was launched on Windows.
+
+It hosted:
+
+arduino-cli monitor -p COM3 --config baudrate=9600
+
+COM3 was the discovered port during the experiment,
+not a required or persistent port address.
+
+Observed:
+- Arduino CLI accepted the ConPTY environment.
+- No "not running in a terminal" error occurred.
+- The physical Arduino Mega connected successfully.
+- The Mega emitted alternating Hello World LED ON/OFF
+  messages.
+- Serial output appeared continuously.
+- Ctrl+C returned control to the CMD prompt.
+
+CONCLUSION
+
+ConPTY compatibility with Arduino CLI 0.31.0 is
+runtime-verified on Windows.
+
+The local EchoCon source provides a concrete, working
+reference for:
+
+- ConPTY creation;
+- child process attachment;
+- terminal input/output plumbing;
+- hosting a terminal-oriented Arduino CLI process.
+
+Use this implementation as a starting reference for the
+Windows ConPTY transport investigation and implementation.
+
+Do not blindly copy the sample into Code::Blocks.
+
+Inspect its actual ownership and cleanup behavior before
+adapting it.
+
+VERIFICATION LIMITATIONS
+
+The experiment does not independently establish:
+- complete child process reaping;
+- complete handle cleanup;
+- port reopening after termination;
+- arbitrary input forwarding;
+- repeated session lifecycle;
+- safe Code::Blocks shutdown;
+- production integration.
+
+These remain v2.0.1 acceptance requirements.
+
+## Implementation resources / source references
+
+- Windows ConPTY reference source:
+  - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon`
+- Verified executable:
+  - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon\x64\Release\EchoCon.exe`
+
+---
+
+## Repository evidence (production implementation on macOS)
+
+This section documents the concrete entry points and ownership model that already exist on macOS and must be preserved while adding a Windows ConPTY transport.
+
+### Program Console transport + session coordinator
+**Files:**
+- `src/sdk/programconsole.cpp`
+  - Defines a macOS-only internal `class PtySession` (transport) under `#if defined(__WXMAC__)`.
+  - Provides the `namespace ProgramConsole` implementation of the public SDK API declared in `src/include/programconsole.h`.
+  - Key entry points that will require Windows analogues:
+    - `ProgramConsole::PreferProgramConsole()` (currently `__WXMAC__` only; returns `false` elsewhere).
+    - `ProgramConsole::BeginRunSession()`
+    - `ProgramConsole::ActivateRunSession()`
+    - `ProgramConsole::AbortRunSession()`
+    - `ProgramConsole::EndRunSession()`
+    - `ProgramConsole::BeginDebugSession(wxString& outSlavePath)`
+    - `ProgramConsole::LaunchOnPty(const wxString& command, const wxString& workingDir)`
+    - `ProgramConsole::CreateRunProcessTracker(...)`
+    - `ProgramConsole::SendPanelInput(...)`, `ProgramConsole::ResizeSession(...)`
+
+**Transport behavior to mirror for Windows ConPTY:**
+- The macOS `PtySession` owns:
+  - the master side FD,
+  - one held slave FD (PTY lifetime),
+  - a reader thread that reads continuously without blocking the GUI thread,
+  - `SendInput()` implemented as writes to the transport master.
+- `PtySession::Close()` is deterministic:
+  - it stops the reader loop,
+  - closes held FDs,
+  - joins the reader thread.
+
+### Program Console UI (pane + input forwarding)
+**Files:**
+- `src/src/programconsolepanel.cpp`
+  - `ProgramConsolePanel` appends output bytes into `cbStyledTextCtrl` via `AppendBytes(...)`.
+  - Input forwarding is currently **macOS gated**:
+    - `ProgramConsolePanel::SendKeyToPty(...)` is wrapped in `#if defined(__WXMAC__)`.
+    - Key interception in `OnKeyDown` / `OnChar` is also `__WXMAC__` gated.
+  - Panel-to-transport hook binding is currently **macOS gated**:
+    - `ProgramConsole::BindPanelHooks(...)` is called only inside `#if defined(__WXMAC__)` in the panel constructor.
+
+**Implication for v2.0.1:**
+- Windows ConPTY transport work must be complemented by Windows-capable input forwarding + panel hook binding so that output and input reach the same session coordinator and transport ownership model.
+
+### Program Console internal hooks
+**File:**
+- `src/include/programconsole_internal.h`
+  - All internal hook types/functions (`BindPanelHooks`, `SendPanelInput`, `ResizeSession`, `GetVIntrByte`, `GetVEofByte`) are currently **compiled only for `__WXMAC__`**.
+
+**Implication for v2.0.1:**
+- Windows ConPTY must not depend on macOS-only internal APIs.
+- A Windows-compatible hook strategy is required (exact shape TBD by focused investigation).
+
+### Console output mode configuration gating
+**File:**
+- `src/src/environmentsettingsdlg.cpp`
+
+Evidence from code:
+- The “Program Console / Terminal.app” preference UI is disabled for non-macOS/non-darwin platforms:
+  - the `/console_output_mode` combobox and focus controls are disabled when `!platform::macosx && !platform::darwin`.
+
+Writes:
+- `/console_output_mode` and focus settings are only written if the UI controls are enabled.
+
+**Implication for v2.0.1:**
+- Even if Windows ConPTY transport exists, the IDE must enable a path to select it via config or a default, otherwise `ProgramConsole::PreferProgramConsole()` will never be exercised on Windows.
+
+### CompilerGCC routing into Program Console mode (how sessions get launched)
+**File:**
+- `src/plugins/compilergcc/compilergcc.cpp`
+
+Evidence:
+- Run routing uses:
+  - `const bool useProgramConsole = ProgramConsole::PreferProgramConsole();`
+  - and uses `cmd->useProgramConsole` to choose the Program Console path.
+
+Example decision point for Run single-file path:
+- `CompilerGCC::RunSingleFile(...)` selects between external terminal vs integrated Program Console depending on `useProgramConsole`.
+
+**Implication for v2.0.1:**
+- Windows must make `ProgramConsole::PreferProgramConsole()` meaningful on Windows (not always false) so that the existing routing code reaches `ProgramConsole::BeginRunSession()` and `ProgramConsole::LaunchOnPty()` paths.
+
+---
+
+## Windows ConPTY backend engineering contract (mapping)
+
+This section defines what must be equivalent to the macOS PTY transport from a Code::Blocks perspective, without redefining the public lifecycle contract.
+
+### What must stay the same (verified contract)
+1. Session lifecycle entry points remain the same:
+   - `BeginRunSession()` / `ActivateRunSession()` / `AbortRunSession()` / `EndRunSession()`.
+2. Transport output is generation-stamped and generation-filtered:
+   - `ProgramConsolePanel::AppendBytes(...)` drops output not matching `m_activeGeneration`.
+3. Transport shutdown is deterministic:
+   - `PtySession::Close()` pattern on macOS must translate to deterministic handle closure on Windows.
+
+### What must be implemented (Windows ConPTY transport)
+1. ConPTY session creation + plumbing:
+   - Create pseudoconsole.
+   - Attach a child process so its stdio goes to the ConPTY.
+   - Provide read access for incremental output to the transport.
+   - Provide write access for input to the transport.
+2. `SendInput(bytes)` equivalent:
+   - macOS writes to PTY master; Windows must write to ConPTY input stream/pipe.
+3. `Resize(rows, cols)` equivalent:
+   - Trigger ConPTY resize when `ProgramConsolePanel::ApplyResize()` calls `ResizeSession(...)`.
+4. Deterministic Close:
+   - Stop reader loop,
+   - close/cleanup ConPTY handles and streams,
+   - ensure no queued stale output is appended to destroyed UI.
+5. Run exit detection:
+   - macOS uses `waitpid()` polling via `PtyRunProcessTracker` (derived from `PipedProcess`).
+   - Windows must provide a tracker compatible with Code::Blocks event handling expectations (exact mechanism must be derived from existing `PipedProcess` semantics and Windows process primitives).
+
+### Unresolved prerequisites (must be answered before coding)
+Because ConPTY is different from POSIX PTYs and because the current repo implementation is macOS-only, v2.0.1 needs focused pre-implementation answers:
+1. **Child attach and stdio wiring:**
+   - Use EchoCon source to document how it creates ConPTY, creates the child process, and confirms incremental output.
+   - Identify what ownership “EchoCon” uses for handles and how it terminates the child (soft vs hard).
+2. **Input control mapping:**
+   - On macOS, `ProgramConsolePanel` uses `GetVIntrByte()` / `GetVEofByte()` derived from `termios`.
+   - On Windows, those functions do not exist today.
+   - Determine what exact byte sequences or control mechanisms must be sent through ConPTY input so that Ctrl-C and Ctrl-D behavior matches the existing macOS semantics expectation.
+3. **Debug session tty attachment semantics:**
+   - macOS `BeginDebugSession(wxString& outSlavePath)` returns a slave pathname for `tty <path>`.
+   - ConPTY does not provide an equivalent slave pathname in the same way.
+   - Determine how the Windows GDB integration expects tty/stdio routing for Program Console mode.
+   - If no tty pathname exists, decide whether debug attach should:
+     - be adapted to a different “tty attach” mechanism, or
+     - be deferred as an acceptance requirement for a later step (while Run is achieved first).
+
+---
+
+## Milestones (superseded; evidence retained below)
+
+### M1 — ConPTY transport end-to-end for a simple console child
+
+**Objective**
+- Prove ConPTY session create/attach + incremental output read + input write + deterministic teardown using the same transport boundaries that Program Console requires.
+
+**Exact repository entry points (for integration work)**
+- Add/implement Windows transport inside `src/sdk/programconsole.cpp` alongside the existing `__WXMAC__ class PtySession`.
+- Ensure Windows code paths for:
+  - `ProgramConsole::BeginRunSession()`
+  - `ProgramConsole::LaunchOnPty(...)`
+  - `ProgramConsole::CreateRunProcessTracker(...)`
+  - `ProgramConsole::SendPanelInput(...)`
+  - `ProgramConsole::ResizeSession(...)`
+  are reachable from `CompilerGCC` routing by making `ProgramConsole::PreferProgramConsole()` return true on Windows when configured.
+
+**Ownership and lifecycle transitions**
+- Transport ownership:
+  - Windows ConPTY transport must own all ConPTY handles and reader/writer worker threads.
+- Session ownership:
+  - `ProgramConsole` coordinator remains the generation/staleness owner (same as macOS).
+- UI ownership:
+  - `ProgramConsolePanel` owns widget lifetime; transport must never invoke callbacks after teardown (generation safety must be enforced).
+
+**Platform-specific mechanisms**
+- ConPTY handle creation/management using Windows ConPTY APIs (exact function selection must be confirmed from EchoCon source).
+- Child attachment:
+  - must attach a child process to ConPTY stdio (as proven by EchoCon, which hosted `arduino-cli monitor` successfully).
+
+**Files expected to change**
+- `src/sdk/programconsole.cpp`
+- `src/include/programconsole.h` (only if needed to remove/adjust “stubs only” documentation; avoid API changes)
+- `src/src/programconsolepanel.cpp` (only if required so output and/or input wiring reaches transport on Windows)
+- `src/include/programconsole_internal.h` (Windows-compatible hook compilation or an alternative hook bridging approach)
+- `src/src/environmentsettingsdlg.cpp` and/or config defaults code so Program Console mode can be selected on Windows (currently disabled in UI).
+
+**Forbidden changes**
+- No changes to Arduino integration (`src/plugins/arduino/`) in this release.
+- No changes to debugger semantics beyond what is needed to route inferior stdio through Program Console transport.
+- No redesign of the public ProgramConsole lifecycle API.
+
+**Observable build acceptance**
+- Windows build compiles with:
+  - no unresolved ConPTY symbols if ConPTY APIs are dynamically loaded,
+  - or correct linker dependencies if they are linked statically.
+
+**Observable runtime acceptance (developer test protocol, not assumed)**
+- Run a minimal console child in Program Console mode on Windows:
+  - output appears incrementally in the Program Console pane,
+  - input reaches the child (at least printable text / newline),
+  - session stop/close returns control to IDE without hanging.
+
+**Failure and shutdown acceptance**
+- Repeated start/stop does not leak handles (detect via debugger/handle count inspection).
+- Close during active output does not append stale output to a destroyed pane (generation safety).
+
+**Unresolved questions / prerequisites**
+- Confirm from EchoCon source the correct ConPTY creation + child attach ownership model.
+- Determine the minimal input byte mapping needed for “printable text + Enter” to succeed before implementing Ctrl-C/Ctrl-D parity.
+
+---
+
+### M2 — Resize and input forwarding correctness under GUI responsiveness constraints
+
+**Objective**
+- Validate that `ResizeSession(rows, cols)` and `SendPanelInput(...)` work without blocking the GUI thread.
+
+**Exact repository entry points**
+- `ProgramConsolePanel::ApplyResize()` calls `ProgramConsole::ResizeSession(rows, cols)` (currently only compiled for `__WXMAC__` in the panel code; Windows must be enabled).
+- `ProgramConsolePanel::OnKeyDown` / `OnChar` / `SendKeyToPty`:
+  - currently macOS gated; Windows must get an equivalent input forwarding path.
+- Transport reader thread behavior:
+  - macOS reader is threaded and non-blocking; Windows must similarly avoid GUI blocking.
+
+**Platform-specific mechanisms**
+- ConPTY output reading must be done in a background mechanism suitable for Windows handle I/O (exact method to be derived from EchoCon evidence + Windows APIs).
+
+**Files expected to change**
+- `src/src/programconsolepanel.cpp`
+- `src/sdk/programconsole.cpp`
+- `src/include/programconsole_internal.h`
+
+**Forbidden changes**
+- No changes to Arduino plugins.
+- No changes to ProgramConsole panel layout or unrelated UI docking behavior.
+
+**Observable build acceptance**
+- Windows builds compile with no new macOS regressions (macOS paths must remain under their existing `__WXMAC__` guards).
+
+**Observable runtime acceptance**
+- Resizing the IDE window changes the Program Console pane size and the child receives the updated console size (visual/text wrapping behavior is acceptable proof).
+- Typing reaches the child without stalling the UI.
+
+**Failure/shutdown acceptance**
+- If resizing occurs during teardown, the application does not crash or hang.
+
+**Unresolved questions / prerequisites**
+- Determine whether ConPTY resize requirements are best-effort or hard-required for correct output on the console child.
+- Decide the threading model for input/output plumbing and document it before coding.
+
+---
+
+### M3 — Deterministic teardown and event stale-guarding (no stale pane writes)
+
+**Objective**
+- Ensure deterministic session teardown matches the macOS “explicit Close is authoritative” contract.
+
+**Exact repository entry points**
+- `ProgramConsole::EndRunSession()` calls the transport Close path.
+- Generation safety:
+  - `ProgramConsolePanel::AppendBytes(...)` ignores output for non-active generations.
+  - `ProgramConsole::ActivateRunSession()` sets the active generation via the existing hook mechanism.
+
+**Platform-specific mechanisms**
+- ConPTY handle closure + stream shutdown must happen in a defined order so the reader exits promptly and the child process does not hang teardown.
+
+**Files expected to change**
+- `src/sdk/programconsole.cpp` (transport Close and reader termination)
+- Any Windows hook bridging needed to keep generation active updates correct.
+
+**Forbidden changes**
+- Do not relax generation safety checks.
+- Do not introduce new global state outside ProgramConsole coordinator/transport.
+
+**Observable build acceptance**
+- No warnings-as-errors regression (if enabled).
+
+**Observable runtime acceptance**
+- Start a Program Console Run session, then stop/close repeatedly:
+  - output stops promptly,
+  - no stale output appears after close,
+  - IDE remains responsive.
+
+**Failure/shutdown acceptance**
+- Application shutdown with an active Program Console session must not deadlock.
+
+**Unresolved questions / prerequisites**
+- Validate handle closure order using EchoCon as reference, but do not assume it is compatible with Code::Blocks shutdown sequence until verified.
+
+---
+
+### M4 — Run/Debug flows accepted on Windows (debug attach semantics treated as prerequisite-dependent)
+
+**Objective**
+- Achieve end-user acceptance for console-style Run and Debug on Windows in Program Console mode.
+
+**Exact repository entry points**
+- `ProgramConsole::PreferProgramConsole()` (must be enabled on Windows when selecting Program Console output mode).
+- `ProgramConsole::BeginRunSession()` / `LaunchOnPty(...)` (Run path).
+- `ProgramConsole::BeginDebugSession(wxString& outSlavePath)` and subsequent debugger integration.
+- `DebuggerGDB` uses Program Console preference gate (currently `platform::macosx && ProgramConsole::PreferProgramConsole()`):
+  - this must be reviewed for Windows enabling.
+
+**Platform-specific mechanisms**
+- Run:
+  - child attach via ConPTY.
+- Debug:
+  - determine how to give GDB the correct “tty/stdio routing” on Windows without relying on a PTY slave pathname concept.
+
+**Files expected to change**
+- `src/sdk/programconsole.cpp` (debug session semantics for Windows)
+- `src/plugins/debuggergdb/debuggergdb.cpp` (review gating and ensure any Program Console debug integration is reached on Windows)
+- `src/src/environmentsettingsdlg.cpp` (enable console output mode selection on Windows, if the UI gating remains macOS-only)
+- `src/plugins/compilergcc/compilergcc.cpp` (ensure routing uses Program Console when configured; avoid regressions in external-console Windows paths)
+
+**Forbidden changes**
+- No changes to Arduino plugin behavior.
+- No redesign of debugger packet flows; only adjust where the inferior stdio is attached for Program Console mode.
+
+**Observable build acceptance**
+- Windows build succeeds with:
+  - Program Console mode reachable (no dead code solely under __WXMAC__).
+
+**Observable runtime acceptance**
+- Run:
+  - console child runs and output appears incrementally in Program Console pane.
+- Debug:
+  - GDB attaches and the inferior interacts correctly with the Program Console transport.
+
+**Failure/shutdown acceptance**
+- Debug stop/finish tears down Program Console session without stale output or hang.
+
+**Unresolved questions / prerequisites (must be answered before coding debug attach)**
+- How Windows GDB expects tty/stdio routing for inferior when a “slave pathname” does not exist.
+- Whether debug can be accepted as “Run-only” for v2.0.1, or whether Debug must be fully accepted in this milestone.
+
+---
+
+## Milestones (v2.0.1 bounded implementation + verification sequence)
+
+Note: The milestones above are superseded. The sequence below is the authoritative bounded plan. All v2.0.1 implementation milestones remain pending until runtime evidence is produced by the implementation team.
+
+### M1 — WINDOWS CONPTY API AND TOOLCHAIN VERIFICATION (investigation only)
+
+1. Objective
+   - Establish that the current Windows build toolchain provides ConPTY declarations and link/runtime support sufficient to implement a ConPTY transport.
+2. Exact scope
+   - Inspect toolchain + headers for ConPTY API declarations.
+   - Identify minimum Windows version requirements.
+   - Identify required link/runtime dependencies (static vs dynamic linking).
+3. Relevant existing repository entry points
+   - `src/sdk/programconsole.cpp`:
+     - `ProgramConsole::PreferProgramConsole()` (currently `__WXMAC__`-only).
+     - Windows stubs for Program Console (all non-macOS returns false / null).
+   - EchoCon reference provides the required API set to confirm (not to copy).
+4. Expected files or areas (for investigation only)
+   - No source changes in this milestone.
+5. Forbidden modifications
+   - Do not launch a ConPTY child.
+   - Do not modify `ProgramConsole`, `CompilerGCC`, or debugger integration code.
+6. Dependencies
+   - None.
+7. Build verification (observable)
+   - Document which ConPTY APIs resolve at compile-time (headers) and link/runtime (dll resolution strategy).
+8. Runtime acceptance
+   - None required in this milestone.
+9. Failure/shutdown acceptance
+   - None required.
+10. Explicit completion condition
+   - A written checklist exists confirming:
+     - which ConPTY functions are available to the build,
+     - how they should be linked (static vs dynamic),
+     - and the minimum Windows target version.
+
+Unresolved questions to resolve in this milestone
+- Is ConPTY declared in the current MinGW-w64 headers without extra SDK header includes?
+- Are ConPTY APIs usable via dynamic loading only, to avoid link failures?
+- What is the minimum Windows version to target for the IDE?
+
+---
+
+### M2 — STANDALONE CONPTY TRANSPORT PROOF (implementation + verification in a bounded proof area)
+
+1. Objective
+   - Create a minimal ConPTY session that can launch a finite console child, perform incremental output capture, and accept input through ConPTY.
+2. Exact scope
+   - Use the local EchoCon ConPTY reference as the compatibility baseline.
+   - Use a finite console child (not Arduino Serial Monitor).
+3. Relevant existing repository entry points
+   - None are required to be modified for M2, but the transport contract must map to the existing `ProgramConsole` transport needs:
+     - byte-oriented input/output,
+     - resize support,
+     - deterministic Close.
+4. Expected files or areas (planned changes)
+   - Standalone proof area (outside the ProgramConsole coordinator), implemented in whatever proof harness the implementation team chooses.
+5. Forbidden modifications
+   - Do not integrate with `ProgramConsolePanel`.
+   - Do not modify `CompilerGCC` routing.
+   - Do not modify `DebuggerGDB`.
+   - Do not implement Arduino functionality.
+6. Dependencies
+   - M1 completed (toolchain/API compatibility established).
+7. Build verification (observable)
+   - The standalone proof builds on Windows using the chosen dependency/link strategy.
+8. Runtime acceptance (observable)
+   - Finite child executes successfully.
+   - Output is received incrementally.
+   - Input is delivered to the child.
+   - Child exit is observed.
+9. Failure/shutdown acceptance
+   - Close releases all proof handles with no orphan child.
+10. Explicit completion condition
+   - Proof program completes a full:
+     - create → launch → I/O → close
+     - with clean teardown and incremental I/O evidence.
+
+Unresolved questions to resolve before coding
+- ConPTY reader threading model required to avoid GUI-thread blocking (EchoCon informs, but proof must confirm).
+- Required byte encoding behavior for ConPTY output (UTF-8 vs legacy) to match `ProgramConsolePanel` expectations.
+
+---
+
+### M3 — REPEATED SESSION LIFECYCLE (implementation + verification)
+
+1. Objective
+   - Prove that the transport teardown is deterministic under repeated create/launch/close cycles.
+2. Exact scope
+   - Run repeated sessions using the proven standalone ConPTY transport.
+3. Relevant existing repository entry points
+   - Generation safety and stale output rejection are part of `ProgramConsolePanel::AppendBytes(...)`, but M3 is transport-only in a proof harness.
+4. Expected files or areas
+   - Extend the standalone proof harness to run repeated lifecycle cycles.
+5. Forbidden modifications
+   - No GUI integration.
+   - No Run/Debug routing modifications.
+   - No new framework layers.
+6. Dependencies
+   - M2 completed.
+7. Build verification
+   - Standalone proof rebuilds after harness changes.
+8. Runtime acceptance
+   - Repeated runs succeed.
+   - Reader shutdown is clean.
+   - No stale output appears after session replacement.
+9. Failure/shutdown acceptance
+   - Launch failure cleans up created ConPTY resources.
+   - Application-like shutdown doesn’t hang.
+10. Explicit completion condition
+   - No evidence of orphan processes, handle accumulation, or blocked teardown over N repeats (N defined by the implementation team).
+
+---
+
+### M4 — MINIMAL REUSABLE TERMINAL SESSION BOUNDARY (implementation + verification)
+
+1. Objective
+   - Factor the proven transport into the smallest reusable “terminal session” boundary with clear ownership separation:
+     - transport owns ConPTY resources,
+     - caller owns session lifecycle semantics.
+2. Exact scope
+   - Separate:
+     - ConPTY transport ownership from
+     - ProgramConsole session coordination.
+3. Relevant existing repository entry points (integration targets)
+   - `src/sdk/programconsole.cpp`:
+     - `ProgramConsole::BeginRunSession() / EndRunSession()` as the future session coordinator entry points.
+     - `ProgramConsole::ResizeSession(...)` and `SendPanelInput(...)` as future transport entry points.
+   - `src/sdk/programconsole.cpp` transport reader thread model on macOS: preserve non-GUI-blocking approach.
+4. Expected files or areas
+   - Transport boundary code (new or refactored) created in a proof area first.
+5. Forbidden modifications
+   - Do not implement Arduino monitoring.
+   - Do not add a generic process scheduler/registry.
+   - Do not redesign existing macOS Run/Debug public APIs.
+6. Dependencies
+   - M3 completed.
+7. Build verification
+   - Terminal session boundary builds independently.
+8. Runtime acceptance
+   - Independent consumer can create/use/close terminal session without:
+     - CompilerGCC,
+     - DebuggerGDB,
+     - ProgramConsolePanel,
+     - global Run/Debug coordinator state.
+9. Failure/shutdown acceptance
+   - Deterministic teardown works even during partial failures.
+10. Explicit completion condition
+   - Independent consumer demonstrates a full lifecycle without needing the global ProgramConsole coordinator.
+
+---
+
+### M5 — WINDOWS PROGRAM CONSOLE PANEL INTEGRATION (implementation + verification)
+
+1. Objective
+   - Connect the proven Windows terminal-session transport into `ProgramConsolePanel`.
+2. Exact scope
+   - Enable incremental output display.
+   - Implement keyboard input forwarding.
+   - Implement resize.
+   - Preserve generation safety.
+3. Relevant existing repository entry points
+   - `src/src/programconsolepanel.cpp`:
+     - `ProgramConsolePanel::AppendBytes(...)` (already generation-filtered).
+     - `ProgramConsolePanel::SendKeyToPty(...)` currently `__WXMAC__` gated (must be extended for Windows).
+     - hook binding `ProgramConsole::BindPanelHooks(...)` currently `__WXMAC__` gated.
+   - `src/sdk/programconsole.cpp`:
+     - `ProgramConsole::SendPanelInput(...)`, `ResizeSession(...)`.
+     - `BeginRunSession/ActivateRunSession/EndRunSession` session coordination.
+   - `src/include/programconsole_internal.h`:
+     - currently macOS-only hook signatures; must be made usable on Windows without changing macOS behavior.
+4. Expected files or areas
+   - `src/sdk/programconsole.cpp`
+   - `src/src/programconsolepanel.cpp`
+   - `src/include/programconsole_internal.h`
+5. Forbidden modifications
+   - Do not change CompilerGCC routing.
+   - Do not change DebuggerGDB behavior in this milestone.
+   - Do not enable Windows Program Console preference globally.
+6. Dependencies
+   - M4 completed.
+7. Build verification
+   - Windows build compiles; macOS `__WXMAC__` behavior unchanged.
+8. Runtime acceptance
+   - Pane displays terminal output.
+   - Input reaches the test child.
+   - Resize works.
+   - Stale output rejected.
+9. Failure/shutdown acceptance
+   - Close/hide/reopen does not break the terminal session wiring.
+   - Shutdown is safe.
+10. Explicit completion condition
+   - Program Console pane shows incremental output and accepts input in Windows without GUI hangs.
+
+---
+
+### M6 — WINDOWS CONVENTIONAL RUN INTEGRATION (implementation + verification)
+
+1. Objective
+   - Route Windows conventional Run into Program Console mode only when explicitly selected, while preserving external console and GUI-target semantics.
+2. Exact scope
+   - Inspect existing Windows `CompilerGCC` Run lifecycle.
+   - Add the narrowest routing branch that drives Program Console mode.
+3. Relevant existing repository entry points
+   - `src/plugins/compilergcc/compilergcc.cpp`
+     - `const bool useProgramConsole = ProgramConsole::PreferProgramConsole();`
+     - `runViaProgramConsole = cmd->isRun && cmd->useProgramConsole`.
+   - `src/sdk/programconsole.cpp`
+     - `ProgramConsole::PreferProgramConsole()` currently returns false on non-`__WXMAC__`.
+   - `src/src/environmentsettingsdlg.cpp`
+     - preference UI is currently disabled for non-macOS platforms.
+4. Expected files or areas
+   - `src/sdk/programconsole.cpp` (prefer logic / gating)
+   - `src/src/environmentsettingsdlg.cpp` (enable selection only as required)
+   - `src/plugins/compilergcc/compilergcc.cpp` (routing branch)
+5. Forbidden modifications
+   - Do not modify DebuggerGDB.
+   - Do not alter Arduino plugin behavior.
+   - Do not replace conventional Run unconditionally.
+6. Dependencies
+   - M5 completed.
+7. Build verification
+   - No regressions in Windows external-console mode.
+8. Runtime acceptance
+   - External console fallback remains functional.
+   - GUI-target Run remains unchanged.
+9. Failure/shutdown acceptance
+   - Stop/exit works; cleanup matches existing Windows expectations.
+10. Explicit completion condition
+   - Program Console mode works when selected explicitly; other Run modes remain stable.
+
+---
+
+### M7 — WINDOWS RUN ACCEPTANCE (runtime regression + verification)
+
+1. Objective
+   - Runtime acceptance of Windows integrated Program Console Run.
+2. Exact scope
+   - Test stdout/stderr delivery, stdin delivery, exit code, Stop, repeated Run, launch failure, and closure/shutdown.
+3. Relevant repository entry points
+   - Same as M6 + ProgramConsole transport integration.
+4. Expected files or areas
+   - No code changes required beyond those from M6.
+5. Forbidden modifications
+   - None (validation only).
+6. Dependencies
+   - M6 completed.
+7. Build verification
+   - Use the existing build artifact produced for M6.
+8. Runtime acceptance
+   - stdout/stderr correctness
+   - stdin forwarding
+   - exit code correctness
+   - Stop handling
+   - repeated Run sessions
+   - launch failure behavior accuracy
+   - project closure + app shutdown correctness
+   - conventional external-console fallback regression check
+9. Failure/shutdown acceptance
+   - No stale `CurrentlyCompilingTarget` / no stuck reader shutdown.
+10. Explicit completion condition
+   - All required Windows Run acceptance cases pass.
+
+---
+
+### M8 — WINDOWS DEBUG FEASIBILITY INVESTIGATION (investigation only)
+
+1. Objective
+   - Determine how Windows DebuggerGDB provides inferior stdio in Program Console mode and whether ConPTY can satisfy it without macOS tty-path assumptions.
+2. Exact scope
+   - Investigate actual Windows DebuggerGDB lifecycle.
+   - Determine ConPTY attachment possibilities for inferior stdio.
+3. Relevant repository entry points
+   - `src/plugins/debuggergdb/debuggergdb.cpp`
+   - `src/sdk/programconsole.cpp` debug-related functions:
+     - `ProgramConsole::BeginDebugSession(wxString& outSlavePath)`
+     - `ProgramConsole::ActivateDebugSession()` / `EndDebugSession()`
+4. Expected files or areas
+   - None changed in this milestone.
+5. Forbidden modifications
+   - Do not implement debugger changes in this milestone.
+6. Dependencies
+   - M7 completed.
+7. Build verification
+   - None required.
+8. Runtime acceptance
+   - None required.
+9. Failure/shutdown acceptance
+   - None required.
+10. Explicit completion condition
+   - Evidence-backed strategy exists for Windows inferior terminal attachment, or debug acceptance is explicitly deferred.
+
+Unresolved blockers to identify
+- Windows GDB inferior stdio routing mechanism vs macOS `tty <slave-path>` approach.
+- Whether debug attach can be deferred while Run is accepted.
+
+---
+
+### M9 — WINDOWS DEBUG IMPLEMENTATION (conditional)
+
+1. Objective
+   - Implement only the chosen minimal Windows inferior-stdio integration strategy.
+2. Exact scope
+   - Preserve debugger command/control semantics.
+   - Preserve debugger interrupt behavior.
+   - Preserve external-console Debug fallback semantics.
+3. Relevant repository entry points
+   - `src/plugins/debuggergdb/debuggergdb.cpp`
+   - `src/sdk/programconsole.cpp` debug-session semantics.
+4. Expected files or areas
+   - Windows-only changes to debug attach logic where needed.
+5. Forbidden modifications
+   - Redesign GDB command processing.
+   - Change macOS Debug behavior.
+   - Introduce Arduino debugging.
+6. Dependencies
+   - M8 completed with a viable strategy.
+7. Build verification
+   - Windows build compiles.
+8. Runtime acceptance
+   - Debug inferior uses Program Console terminal transport.
+   - debugger control remains functional.
+9. Failure/shutdown acceptance
+   - Stop/finish cleanup works.
+10. Explicit completion condition
+   - Debug inferior stdio works without breaking debugger control.
+
+---
+
+### M10 — WINDOWS DEBUG ACCEPTANCE (runtime)
+
+1. Objective
+   - Runtime regression acceptance of Windows Program Console Debug.
+2. Exact scope
+   - debugger launch, inferior stdout/stderr, inferior stdin, break/continue, debugger interrupt, inferior exit, debugger stop, repeated sessions, clean project closure, shutdown, and conventional Windows Debug fallback.
+3. Dependencies
+   - M9 completed.
+4. Explicit completion condition
+   - Debug acceptance passes; no regressions in fallback modes.
+
+---
+
+### M11 — INDEPENDENT PLUGIN CONSUMER ACCEPTANCE (terminal-session boundary)
+
+1. Objective
+   - Verify that the terminal-session boundary supports independent compiled-plugin consumers without sharing/overwriting ProgramConsole coordinator state.
+2. Exact scope
+   - Validate session boundary without CompilerGCC, DebuggerGDB, or ProgramConsolePanel.
+   - Optionally use Arduino CLI monitor as a compatibility test without changing Arduino plugin behavior.
+3. Relevant repository entry points
+   - Terminal-session boundary created in M4.
+4. Dependencies
+   - M10 completed.
+5. Explicit completion condition
+   - Independent consumer can create/use/close sessions and does not interfere with active ProgramConsole Run/Debug sessions.
+
+---
+
+### M12 — PREFERENCES, DOCUMENTATION, PACKAGING, AND FINAL REGRESSION
+
+1. Objective
+   - Finalize preference activation sequencing and documentation; perform final regression.
+2. Exact scope
+   - Finalize integrated Windows vs external console behavior selection.
+   - Document fallback behavior.
+   - Package/deploy with required documentation.
+   - Final Windows/macOS regression.
+3. Dependencies
+   - M11 completed.
+4. Forbidden modifications
+   - Do not make integrated Windows mode default until M7 + M10 (Run + Debug) acceptance passes.
+5. Explicit completion condition
+   - Preference behavior is correct; regressions avoided; macOS behavior preserved.
+
+---
+
+## Acceptance matrix (concise; statuses)
+
+Legend:
+- historical standalone proof: not used to mark milestones implemented
+- implemented: code exists
+- build-verified: compiled
+- runtime-verified: tested successfully
+- pending: not yet implemented/verified
+
+| Area / Capability | Historical proof | Implemented | Build-verified | Runtime-verified | Status in this plan |
+|---|---:|---:|---:|---:|---|
+| Transport create/close | yes (EchoCon) | pending | pending | pending | pending |
+| Finite child launch | yes (EchoCon hosting Arduino CLI) | pending | pending | pending | pending |
+| Incremental output | yes (EchoCon) | pending | pending | pending | pending |
+| Input | yes (EchoCon) | pending | pending | pending | pending |
+| Resize | pending | pending | pending | pending | pending |
+| Child exit observation | pending | pending | pending | pending | pending |
+| Stop handling | pending | pending | pending | pending | pending |
+| Repeated sessions | pending | pending | pending | pending | pending |
+| Launch failure cleanup | pending | pending | pending | pending | pending |
+| Stale output rejection | pending | pending | pending | pending | pending |
+| Independent consumer | pending | pending | pending | pending | pending |
+| ProgramConsole pane integration | pending | pending | pending | pending | pending |
+| Windows Run integration | pending | pending | pending | pending | pending |
+| Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
+| External console fallback regression | pending | pending | pending | pending | pending |
+| GUI-target regression | pending | pending | pending | pending | pending |
+| macOS regression | pending | must preserve | must preserve | must preserve | pending (re-verify after code) |
+| Clean app shutdown | pending | pending | pending | pending | pending |
+
+---
+
+## Reference implementation (EchoCon)
+
+Reference paths (the full experiment narrative is already captured in the “Windows ConPTY reference implementation” section earlier in this document):
+- `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon`
+- `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon\x64\Release\EchoCon.exe`
+
+This plan must not mark M1 or M2 complete based solely on this historical proof.
+
+---
+
+## Release boundaries (no circular dependencies)
+
+Preserve:
+- v2.0: macOS Program Console baseline.
+- v2.0.1:
+  - Windows ConPTY infrastructure,
+  - Windows Program Console Run integration,
+  - Windows Debug only after M8 feasibility investigation,
+  - reusable independent terminal-session boundary for independent plugin consumers.
+- v4.4:
+  - Arduino wizard + Build + Run + Build-and-Run,
+  - **no Serial Monitor release requirement**.
+- v4.4.1:
+  - Arduino Serial Monitor,
+  - initial Windows behavior using existing console preference,
+  - macOS follows existing Program Console preference,
+  - later Windows integrated mode may use v2.0.1 infrastructure.
+
+---
+
+## Final consistency pass (checklist)
+
+Before coding:
+- Ensure the milestone scopes match M1–M12 exactly (no Run/Debug coupling before M7 + M8).
+- Ensure the EchoCon evidence is only used as compatibility reference, not as production proof.
+- Ensure independent consumer constraints are treated as first-class acceptance requirements (M4 + M11).
+- Ensure preference activation sequencing:
+  - integrated Windows mode is not the default before Run acceptance and Debug feasibility/acceptance.
+- Ensure macOS codepaths remain unchanged (macOS regression re-verification required after Windows changes).
+
 
