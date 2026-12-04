@@ -109,3 +109,4 @@ src/scintilla_link.respFile
 
 src/tools/ConPtyProof/conpty_child.exe
 src/tools/ConPtyProof/conpty_parent.exe
+src/tools/TerminalSessionLinkProbe/terminal_session_link_probe.exe

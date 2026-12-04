@@ -680,7 +680,20 @@ Unresolved questions to resolve before coding
      - `ProgramConsole::ResizeSession(...)` and `SendPanelInput(...)` as future transport entry points.
    - `src/sdk/programconsole.cpp` transport reader thread model on macOS: preserve non-GUI-blocking approach.
 4. Expected files or areas
-   - Transport boundary code (new or refactored) created in a proof area first.
+   - M4A: record agreed architectural decisions (no code changes):
+     - Child process ownership: the reusable Windows ConPTY session creates/owns the child process, its handles, observes exit, and releases process-related handles.
+     - Close policy: `Close()` is synchronous and idempotent; if the child is still running, request forced termination and confirm with bounded wait semantics where applicable; then perform the proven teardown ordering (cancel/close reader input handle, join reader thread, close ConPTY, then close remaining pipe/process handles); do not introduce speculative cancellation frameworks; no “detached” reader threads that might access destroyed state.
+     - Output delivery contract: raw ConPTY bytes only; transport does not automatically strip terminal-control sequences; caller provides an output callback (may run on reader thread); guarantee no callbacks after `Close()` successfully completes; caller owns UI dispatch/interpretation/generation filtering.
+     - Input contract: byte-oriented `SendInput()` using `WriteFile`; check `WriteFile` success and verify `bytesWritten == length`; transport performs no CR/LF translation (CR semantics are caller/harness responsibility); define safe behavior if `SendInput` overlaps with `Close`.
+     - Working directory: session API accepts optional working directory from caller and forwards it to `CreateProcessW`.
+     - Resize: expose `Resize(rows, cols)` via `ResizePseudoConsole` with runtime acceptance pending (not proven by M2/M3).
+     - Minimal intended interface recorded (conceptual only): `ConPtySessionWin` with create+launch, `SendInput`, thin `Resize`, `WaitForExit`, and synchronous `Close`; do not decide SDK export/ABI during M4A.
+     - SDK accessibility decision (architectural requirement, not implemented in M4A):
+       - Terminal sessions are reusable SDK resources (not private ProgramConsole coordinator details).
+       - Independently compiled plugins must obtain their own session instances via an exported SDK factory (opaque backend; no direct construction of ConPTY/machine-specific backend classes by plugins).
+       - Multiple independent sessions must be supported (no global singleton; no shared transport state).
+       - Windows ConPTY backend is implemented first behind the same SDK contract; macOS POSIX PTY backend is deferred to a later milestone without refactoring existing macOS ProgramConsole behavior during M4B.
+   - M4B: implement the SDK-facing factory + minimal terminal-session interface using a private Windows ConPTY backend; do not integrate into `ProgramConsolePanel` during the boundary implementation task.
 5. Forbidden modifications
    - Do not implement Arduino monitoring.
    - Do not add a generic process scheduler/registry.
@@ -695,7 +708,7 @@ Unresolved questions to resolve before coding
 9. Failure/shutdown acceptance
    - Reserved for M4B: M4A records teardown ownership/ordering decisions only (based on M2/M3 evidence).
 10. Explicit completion condition
-   - M4A architectural decisions recorded (M4A COMPLETE); M4B remains blocked pending SDK accessibility strategy agreement.
+   - M4A architectural decisions recorded (M4A COMPLETE); M4B remains pending (implementation reserved) using the agreed cross-platform SDK factory/interface architecture.
 
 ---
 
@@ -727,7 +740,7 @@ Unresolved questions to resolve before coding
    - Do not change DebuggerGDB behavior in this milestone.
    - Do not enable Windows Program Console preference globally.
 6. Dependencies
-   - M4 completed.
+   - M4B completed.
 7. Build verification
    - Windows build compiles; macOS `__WXMAC__` behavior unchanged.
 8. Runtime acceptance
@@ -895,9 +908,10 @@ Unresolved blockers to identify
    - Verify that the terminal-session boundary supports independent compiled-plugin consumers without sharing/overwriting ProgramConsole coordinator state.
 2. Exact scope
    - Validate session boundary without CompilerGCC, DebuggerGDB, or ProgramConsolePanel.
+     - Validate that the independent consumer obtains terminal-session instances through the exported SDK factory/ownership API (opaque backend); the consumer must not construct or bypass any private platform-specific backend classes.
    - Optionally use Arduino CLI monitor as a compatibility test without changing Arduino plugin behavior.
 3. Relevant repository entry points
-   - Terminal-session boundary created in M4.
+   - Terminal-session boundary created in M4B.
 4. Dependencies
    - M10 completed.
 5. Explicit completion condition
