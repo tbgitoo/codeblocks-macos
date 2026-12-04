@@ -5,6 +5,14 @@
 
 #if defined(__WXMSW__)
 
+// Ensure ConPTY APIs are declared.
+#ifndef _WIN32_WINNT
+    #define _WIN32_WINNT 0x0A00
+#endif
+#ifndef NTDDI_VERSION
+    #define NTDDI_VERSION 0x0A000006
+#endif
+
 #include "sdk_precomp.h"
 
 #include "terminal_session.h"
@@ -20,13 +28,7 @@
 #include <thread>
 #include <vector>
 
-// Ensure ConPTY APIs are declared.
-#ifndef _WIN32_WINNT
-    #define _WIN32_WINNT 0x0A00
-#endif
-#ifndef NTDDI_VERSION
-    #define NTDDI_VERSION 0x0A000006
-#endif
+
 
 namespace
 {
@@ -81,7 +83,6 @@ public:
         m_pipePtyIn = INVALID_HANDLE_VALUE;
         m_pipePtyOut = INVALID_HANDLE_VALUE;
 
-        m_readerDone = false;
         m_stopReader.store(false);
 
         // Stage-local handles for partial init cleanup.
@@ -478,12 +479,12 @@ private:
     uint32_t m_exitCode{0};
 };
 
+} // namespace
+
 TerminalSession* CreateConPtyTerminalSessionWin()
 {
     return new ConPtyTerminalSessionWin();
 }
-
-} // namespace
 
 #endif // __WXMSW__
 

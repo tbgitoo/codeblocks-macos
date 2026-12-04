@@ -2,7 +2,7 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 complete within its bounded standalone scope: M3A complete (lifecycle audit), M3B/M3C/M3D/M3E runtime-verified. Production integration risks remain pending (ProgramConsole integration, GUI responsiveness, generation-based stale output handling, resize correctness, and full app shutdown robustness).
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 complete within its bounded standalone scope: M3A complete (lifecycle audit), M3B/M3C/M3D/M3E runtime-verified. M4A complete (architectural investigation). M4B1 and M4B2 complete (build/link verified). M4C PASS (manually runtime-verified via the SDK consumer probe with five sequential sessions; timing issue resolved in the test harness). M4 is complete within its bounded SDK-consumer acceptance scope. Production integration risks remain pending (ProgramConsole integration, GUI responsiveness, generation-based stale output handling, resize correctness, and full app shutdown robustness).
 
 ## Architectural decision
 
@@ -712,6 +712,114 @@ Unresolved questions to resolve before coding
 
 ---
 
+### M4C — SDK consumer runtime verification (manual PASS)
+
+M4C was manually executed by the user from an interactive Windows CMD console.
+
+## Preserved M4C probe source (reference; not production code)
+- `src/tools/TerminalSessionLinkProbe/terminal_session_runtime_probe.cpp`
+- SHA-256: `DAE49CF97306817B2777AEFBDB09DB767893B2B2C898A85D20F12FCD812067B8`
+- The preserved source remains unchanged after this documentation update.
+
+## Exact runtime configuration
+- Uses the exported `TerminalSessionFactory` (public SDK interface).
+- Uses the real Windows ConPTY backend behind the SDK interface.
+- Launches the unchanged finite M2 child behavior (`src/tools/ConPtyProof/conpty_child.cpp`), one session at a time.
+- Runs five sessions sequentially in one long-lived consumer process.
+- Each session:
+  - creates a fresh SDK terminal session
+  - launches the finite child
+  - receives raw output bytes via the SDK output callback
+  - recognizes MESSAGE 1/2/3 and PROMPT>
+  - sends `M2_INPUT_TEST\r`
+  - recognizes `ECHO: M2_INPUT_TEST`
+  - observes child exit code `7`
+  - calls `Close()`
+  - destroys the session via the SDK factory
+
+## Exact five-session results (user-observed)
+Initial handle count: `133`
+
+Session 1:
+- result: PASS
+- child exit: 7
+- all recognition flags: true
+- inFlight after Close: 0
+- callbacksAfterClose: 0
+- handles after destruction: 138
+- elapsed: 2080 ms
+
+Session 2:
+- result: PASS
+- child exit: 7
+- all recognition flags: true
+- inFlight after Close: 0
+- callbacksAfterClose: 0
+- handles after destruction: 138
+- elapsed: 2064 ms
+
+Session 3:
+- result: PASS
+- child exit: 7
+- all recognition flags: true
+- inFlight after Close: 0
+- callbacksAfterClose: 0
+- handles after destruction: 138
+- elapsed: 2074 ms
+
+Session 4:
+- result: PASS
+- child exit: 7
+- all recognition flags: true
+- inFlight after Close: 0
+- callbacksAfterClose: 0
+- handles after destruction: 138
+- elapsed: 2078 ms
+
+Session 5:
+- result: PASS
+- child exit: 7
+- all recognition flags: true
+- inFlight after Close: 0
+- callbacksAfterClose: 0
+- handles after destruction: 138
+- elapsed: 2060 ms
+
+Final handle count: `136`
+
+Final output:
+`M4C PASS: 5/5 sessions (runtime pending user acceptance)`
+
+Note: the executable’s final message still contains “runtime pending user acceptance”, but the user manually ran the test and observed the successful results above.
+
+## Resolved test-harness timing issue (documented limitation)
+The earlier intermittent M4C failure was traced to premature completion of the output-recognition loop when child exit was observed.
+Child termination and the final echo arriving via the asynchronous output callback are separate events.
+The corrected probe continues recognition until:
+- child exit has been observed AND
+- all output acceptance flags (including ECHO) are true.
+
+## Close() verification limitation (documented)
+The SDK interface’s `Close()` returns `void`.
+The probe prints `closeOk=1`, but this is not independent verification of a returned success value.
+The verified observations were:
+- `Close()` returned
+- `inFlight` was 0 afterward
+- `callbacksAfterClose` was 0
+- subsequent sessions succeeded
+- handle counts did not show systematic per-session growth across the five runs
+
+## M4 acceptance scope
+M4 is complete **within bounded SDK-consumer acceptance scope**:
+- exported SDK factory linkage is usable by an independent executable consumer
+- real Windows ConPTY backend availability behind the SDK interface
+- incremental raw output callbacks and byte-oriented input via the SDK interface
+- child exit observation and tested session teardown behavior
+- five sequential sessions in one process with no observed systematic handle accumulation
+
+Do not claim full production integration correctness.
+
+---
 ### M5 — WINDOWS PROGRAM CONSOLE PANEL INTEGRATION (implementation + verification)
 
 1. Objective
@@ -959,6 +1067,7 @@ Legend:
 | Launch failure cleanup | pending | pending | pending | runtime-verified | runtime-verified (failed child launch recovery for missing-executable case; other failure-paths pending) |
 | Stale output rejection | pending | pending | pending | pending | pending |
 | Independent consumer | pending | pending | pending | pending | pending |
+| SDK consumer runtime probe (M4C) | pending | pending | pending | runtime-verified | runtime-verified (manual: 5/5 sequential sessions; timing issue resolved in test harness) |
 | ProgramConsole pane integration | pending | pending | pending | pending | pending |
 | Windows Run integration | pending | pending | pending | pending | pending |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
