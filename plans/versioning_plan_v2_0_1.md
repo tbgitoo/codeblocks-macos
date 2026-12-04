@@ -2,7 +2,7 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 in progress: M3A complete (read-only audit) and M3B runtime-verified (five sequential normal sessions). M3C/M3D and remaining failure-path/stress reliability remain pending.
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 in progress: M3A complete (read-only audit), M3B runtime-verified (five sequential normal sessions), and M3C runtime-verified (failed child launch cleanup recovery). M3D and remaining failure-path/stress reliability remain pending.
 
 ## Architectural decision
 
@@ -402,6 +402,7 @@ Because ConPTY is different from POSIX PTYs and because the current repo impleme
 
 **Failure/shutdown acceptance**
 - Application shutdown with an active Program Console session must not deadlock.
+ - M3C: PASS (runtime-verified) — disposable failure-injection used `<M3C_PROOF_DIR>/conpty_parent_m3c.cpp` with a deliberately missing `<M3C_PROOF_DIR>/missing_child.exe`. Expected launch failure occurred and the parent reported `CreateProcessW failed: 2` (ERROR_FILE_NOT_FOUND), then exited promptly with exit code `1` in ~`0.047s`. Timeout was not triggered and no leftover test parent/child processes were observed. Limitation: this failure occurs before the child process starts, so it does not validate reader shutdown during active execution.
 
 **Unresolved questions / prerequisites**
 - Validate handle closure order using EchoCon as reference, but do not assume it is compatible with Code::Blocks shutdown sequence until verified.
@@ -928,7 +929,7 @@ Legend:
 | Child exit observation | pending | pending | build-verified | runtime-verified | runtime-verified |
 | Stop handling | pending | pending | pending | pending | pending |
 | Repeated sessions | pending | pending | pending | runtime-verified | runtime-verified (M3B: five sequential normal sessions; failure-paths and long-lived-process repetition pending) |
-| Launch failure cleanup | pending | pending | pending | pending | pending |
+| Launch failure cleanup | pending | pending | pending | runtime-verified | runtime-verified (failed child launch recovery for missing-executable case; other failure-paths pending) |
 | Stale output rejection | pending | pending | pending | pending | pending |
 | Independent consumer | pending | pending | pending | pending | pending |
 | ProgramConsole pane integration | pending | pending | pending | pending | pending |
