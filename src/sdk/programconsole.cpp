@@ -17,6 +17,10 @@
 #include <wx/process.h>
 #include <wx/timer.h>
 
+#if defined(__WXMSW__)
+#include "terminal_session.h"
+#endif
+
 #if defined(__WXMAC__)
 #include <sys/ioctl.h>
 #include <sys/select.h>
@@ -302,6 +306,51 @@ private:
 #endif // __WXMAC__
 } // namespace
 
+#if defined(__WXMSW__)
+// Windows: declare the same panel hook function pointers as macOS so the
+// coordinator can compile even though Windows currently does not bind them.
+void (*g_clearScrollback)() = nullptr;
+void (*g_appendOutput)(std::uint64_t, const wxString&) = nullptr;
+void (*g_showPanel)() = nullptr;
+void (*g_setActiveGen)(std::uint64_t) = nullptr;
+void (*g_armInputFocus)() = nullptr;
+void (*g_cancelInputFocus)() = nullptr;
+void (*g_focusNow)() = nullptr;
+
+struct WinTerminalSessionCtx
+{
+    std::uint64_t generation = 0;
+};
+
+static TerminalSession* g_winSession = nullptr;
+static WinTerminalSessionCtx* g_winSessionCtx = nullptr;
+static std::uint64_t g_winNextGeneration = 1;
+static std::uint64_t g_winCurrentGeneration = 0;
+static bool g_winActive = false;
+
+static void WinTerminalOutputCallback(void* callbackContext,
+                                       const void* data,
+                                       size_t len)
+{
+    if (!callbackContext || !data || !len)
+        return;
+    if (!g_appendOutput)
+        return;
+
+    const auto* ctx = static_cast<const WinTerminalSessionCtx*>(callbackContext);
+    if (ctx->generation == 0)
+        return;
+
+    const char* bytes = static_cast<const char*>(data);
+    wxString text = wxString::FromUTF8(bytes, static_cast<size_t>(len));
+    if (text.empty()) {
+        // Preserve byte values when UTF-8 decoding fails.
+        text = wxString(bytes, wxConvISO8859_1, static_cast<size_t>(len));
+    }
+    g_appendOutput(ctx->generation, text);
+}
+#endif // __WXMSW__
+
 namespace ProgramConsole
 {
 
@@ -383,6 +432,27 @@ bool BeginRunSession()
     g_coord.isDebug = false;
     g_coord.debugInferiorRunning = false;
     return true;
+#elif defined(__WXMSW__)
+    // Windows coordinator setup for Run-style sessions.
+    // Note: Windows integrated mode is intentionally not enabled here;
+    // routing should only call this entry point when explicitly configured.
+    if (g_winSession) {
+        // Prevent replacement while old callbacks may still be active.
+        return false;
+    }
+
+    const std::uint64_t gen = g_winNextGeneration++;
+
+    g_winSession = TerminalSessionFactory::CreateTerminalSession();
+    if (!g_winSession)
+        return false;
+
+    g_winSessionCtx = new WinTerminalSessionCtx();
+    g_winSessionCtx->generation = gen;
+
+    g_winCurrentGeneration = gen;
+    g_winActive = false;
+    return true;
 #else
     return false;
 #endif
@@ -407,6 +477,12 @@ void ActivateRunSession()
     const wxString policy = g_coord.isDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
+#elif defined(__WXMSW__)
+    g_winActive = true;
+    if (g_clearScrollback)
+        g_clearScrollback();
+    if (g_setActiveGen)
+        g_setActiveGen(g_winCurrentGeneration);
 #endif
 }
 
@@ -419,6 +495,19 @@ void AbortRunSession()
     g_coord.active = false;
     g_coord.isDebug = false;
     g_coord.debugInferiorRunning = false;
+#elif defined(__WXMSW__)
+    g_winActive = false;
+    if (g_winSession) {
+        // Close is synchronous for the Windows backend and joins the reader.
+        g_winSession->Close();
+        TerminalSessionFactory::DestroyTerminalSession(g_winSession);
+        g_winSession = nullptr;
+    }
+    if (g_winSessionCtx) {
+        delete g_winSessionCtx;
+        g_winSessionCtx = nullptr;
+    }
+    g_winCurrentGeneration = 0;
 #endif
 }
 
@@ -431,6 +520,20 @@ void EndRunSession()
     g_coord.active = false;
     g_coord.isDebug = false;
     g_coord.debugInferiorRunning = false;
+#elif defined(__WXMSW__)
+    // Same teardown semantics as AbortRunSession for this milestone:
+    // close first (synchronous), then destroy callback context.
+    g_winActive = false;
+    if (g_winSession) {
+        g_winSession->Close();
+        TerminalSessionFactory::DestroyTerminalSession(g_winSession);
+        g_winSession = nullptr;
+    }
+    if (g_winSessionCtx) {
+        delete g_winSessionCtx;
+        g_winSessionCtx = nullptr;
+    }
+    g_winCurrentGeneration = 0;
 #endif
 }
 
@@ -493,6 +596,8 @@ bool IsRunSessionActive()
 {
 #if defined(__WXMAC__)
     return g_coord.active && g_session;
+#elif defined(__WXMSW__)
+    return g_winActive && g_winSession;
 #else
     return false;
 #endif
@@ -589,9 +694,24 @@ long LaunchOnPty(const wxString& command, const wxString& workingDir)
     }
     return static_cast<long>(pid);
 #else
+#if defined(__WXMSW__)
+    if (!g_winSession || !g_winSessionCtx)
+        return 0;
+    const bool ok = g_winSession->CreateAndLaunch(
+        command,
+        workingDir,
+        WinTerminalOutputCallback,
+        g_winSessionCtx);
+    if (!ok)
+        return 0;
+    // PID/process tracking is intentionally not implemented in this milestone.
+    // Return non-zero so the caller treats the launch as successful.
+    return 1;
+#else
     wxUnusedVar(command);
     wxUnusedVar(workingDir);
     return 0;
+#endif
 #endif
 }
 
@@ -631,12 +751,32 @@ void BindPanelHooks(void (*clear)(),
 
 bool SendPanelInput(const void* data, size_t len)
 {
+#if defined(__WXMAC__)
     return g_session && g_session->SendInput(data, len);
+#elif defined(__WXMSW__)
+    if (!g_winActive || !g_winSession)
+        return false;
+    return g_winSession->SendInput(data, len);
+#else
+    wxUnusedVar(data);
+    wxUnusedVar(len);
+    return false;
+#endif
 }
 
 bool ResizeSession(unsigned rows, unsigned cols)
 {
+#if defined(__WXMAC__)
     return g_session && g_session->Resize(rows, cols);
+#elif defined(__WXMSW__)
+    if (!g_winActive || !g_winSession)
+        return false;
+    return g_winSession->Resize(rows, cols);
+#else
+    wxUnusedVar(rows);
+    wxUnusedVar(cols);
+    return false;
+#endif
 }
 
 unsigned char GetVIntrByte()
