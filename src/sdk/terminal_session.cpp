@@ -45,7 +45,13 @@ public:
 
 TerminalSession* TerminalSessionFactory::CreateTerminalSession()
 {
+#if defined(__WXMSW__)
+    // Real Windows backend lives in a private SDK implementation unit.
+    extern TerminalSession* CreateConPtyTerminalSessionWin();
+    return CreateConPtyTerminalSessionWin();
+#else
     return new UnsupportedTerminalSession();
+#endif
 }
 
 void TerminalSessionFactory::DestroyTerminalSession(TerminalSession* session)

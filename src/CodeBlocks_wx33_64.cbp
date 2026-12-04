@@ -2561,6 +2561,9 @@
 		<Unit filename="sdk/terminal_session.cpp">
 			<Option target="sdk" />
 		</Unit>
+		<Unit filename="sdk/conpty_session_win.cpp">
+			<Option target="sdk" />
+		</Unit>
 		<Unit filename="sdk/cygwin.cpp">
 			<Option target="sdk" />
 		</Unit>
