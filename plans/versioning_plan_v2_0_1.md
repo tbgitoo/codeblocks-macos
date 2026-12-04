@@ -966,6 +966,48 @@ Unresolved blockers to identify
 
 ---
 
+### Windows GDB/ConPTY Strategy B - Manual Runtime Proof
+
+Purpose: confirm basic feasibility that **native Windows GDB can attach to an inferior already hosted inside a Code::Blocks ConPTY** (Strategy B), while the ConPTY parent continues to handle inferior terminal I/O.
+
+Standalone proof sources (repository-relative; SHA-256 recorded):
+- `src/tools/ConPtyProof/gdb_attach/gdb_attach_parent.cpp` (SHA-256: `94A603D6D4CECC960E52D3D6E6546B9B7A7B288B7F54C54A64ADA98B60877ADE`)
+- `src/tools/ConPtyProof/gdb_attach/gdb_attach_inferior.cpp` (SHA-256: `E9EBB969493464B2D4EEF90B495A1252179C71C3DB7AE63B3832780BA6CBA87E`)
+
+Manual runtime evidence (user-run; non-Code::Blocks debugger integration):
+- Experiment runs two standalone processes:
+  - ConPTY parent: `gdb_attach_parent.exe`
+  - Cooperative inferior: `gdb_attach_inferior.exe` (prints `READY`, supports PING/BREAK/EXIT)
+- Reported inferior PID:
+  - `GDB_ATTACH_INFERIOR_PID=22972`
+- GDB attachment (second interactive terminal):
+  - launched with: `gdb -q gdb_attach_inferior.exe`
+  - command: `attach 22972`
+  - breakpoint installed: `break TestBreakpoint`
+- Breakpoint + control:
+  - `BREAK` triggers: GDB stops at `TestBreakpoint()` (source shown as `gdb_attach_inferior.cpp`)
+  - `continue` resumes inferior execution
+  - after resume, ConPTY parent observed `BREAK_DONE`
+- ConPTY I/O after attach:
+  - `PING` → `PONG`
+  - `EXIT` → inferior prints `EXITING`
+  - parent observed: `INFERIOR_EXIT_CODE=0`
+
+Fixture anomalies (unresolved):
+- duplicated command echoes and `UNKNOWN` responses were observed after some inputs.
+- the experiment still met all gating observations above (attach → breakpoint hit → continue → normal termination), but the exact cause of duplicate/UNKNOWN behavior was not investigated.
+
+Feasibility conclusion (for future Windows Program Console Debug design):
+- **WINDOWS GDB / CONPTY Strategy B:** `PASS` (runtime-verified in standalone proof).
+- This does **not** establish full Code::Blocks `DebuggerGDB` integration or startup-breakpoint/suspended-launch semantics.
+
+Explicitly unresolved (M8 remains “investigation only”):
+A. Startup breakpoints: GDB attached to an already-running inferior; “stop at program entry” was not verified.
+B. Suspended launch: `CREATE_SUSPENDED` compatibility with ConPTY-hosted infers + attach was not tested.
+C. SDK interface: current `TerminalSession` API does not expose the inferior PID, so production integration will likely need a narrow PID/launch handshake capability.
+D. Debugger lifecycle: this experiment did not validate full `DebuggerGDB` MI sequencing, detach behavior, repeated debugging sessions, or shutdown/leak freedom.
+E. Strategy A (GDB-controlled launch into existing ConPTY) remains unresolved.
+
 ### M9 — WINDOWS DEBUG IMPLEMENTATION (conditional)
 
 1. Objective
@@ -1071,6 +1113,7 @@ Legend:
 | ProgramConsole pane integration | pending | pending | pending | pending | pending |
 | Windows Run integration | pending | pending | pending | pending | pending |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
+| Windows GDB attach to ConPTY-hosted inferior (Strategy B standalone proof) | pending | pending | pending | runtime-verified | runtime-verified (manual attach/breakpoint/continue/normal termination; not full DebuggerGDB integration) |
 | External console fallback regression | pending | pending | pending | pending | pending |
 | GUI-target regression | pending | pending | pending | pending | pending |
 | macOS regression | pending | must preserve | must preserve | must preserve | pending (re-verify after code) |
