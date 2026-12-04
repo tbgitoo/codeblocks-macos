@@ -2,7 +2,7 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 and later remain pending.
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 in progress: M3A complete (read-only audit) and M3B runtime-verified (five sequential normal sessions). M3C/M3D and remaining failure-path/stress reliability remain pending.
 
 ## Architectural decision
 
@@ -632,11 +632,18 @@ Unresolved questions to resolve before coding
    - Repeated runs succeed.
    - Reader shutdown is clean.
    - No stale output appears after session replacement.
+   - M3B evidence (runtime-verified): five sequential normal ConPTY sessions completed successfully when running the preserved standalone proof from an interactive Windows CMD console via a `for /L` loop. For each run the proof reported:
+     - `INPUT WRITE: ok=1 written=14 expected=14 error=0`
+     - `Child exit code: 7 (expected 7)`
+     - `M2 PASS`
+   - After run 5, `tasklist /FI "IMAGENAME eq conpty_child.exe"` reported no matching `conpty_child.exe` running.
+   - Limitation: M3B covers repeated fresh-process sessions only (it does not by itself prove single long-lived parent teardown determinism nor any failure-path cleanup).
 9. Failure/shutdown acceptance
    - Launch failure cleans up created ConPTY resources.
    - Application-like shutdown doesn’t hang.
 10. Explicit completion condition
    - No evidence of orphan processes, handle accumulation, or blocked teardown over N repeats (N defined by the implementation team).
+   - Remaining pending reliability work for M3: `M3C` (failed child launch/partial-initialization cleanup) and `M3D` (teardown while the child is still running).
 
 ---
 
@@ -920,7 +927,7 @@ Legend:
 | Resize | pending | pending | pending | pending | pending |
 | Child exit observation | pending | pending | build-verified | runtime-verified | runtime-verified |
 | Stop handling | pending | pending | pending | pending | pending |
-| Repeated sessions | pending | pending | pending | pending | pending |
+| Repeated sessions | pending | pending | pending | runtime-verified | runtime-verified (M3B: five sequential normal sessions; failure-paths and long-lived-process repetition pending) |
 | Launch failure cleanup | pending | pending | pending | pending | pending |
 | Stale output rejection | pending | pending | pending | pending | pending |
 | Independent consumer | pending | pending | pending | pending | pending |

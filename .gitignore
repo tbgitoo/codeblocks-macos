@@ -107,4 +107,5 @@ local_paths.txt
 src/tools/DebugConsoleHold/cb_debug_console_hold
 src/scintilla_link.respFile
 
-
+src/tools/ConPtyProof/conpty_child.exe
+src/tools/ConPtyProof/conpty_parent.exe
