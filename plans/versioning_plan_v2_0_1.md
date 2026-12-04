@@ -664,7 +664,7 @@ Unresolved questions to resolve before coding
 
 ---
 
-### M4 — MINIMAL REUSABLE TERMINAL SESSION BOUNDARY (implementation + verification)
+### M4 — MINIMAL REUSABLE TERMINAL SESSION BOUNDARY (M4A investigation + M4B implementation + verification)
 
 1. Objective
    - Factor the proven transport into the smallest reusable “terminal session” boundary with clear ownership separation:
@@ -688,17 +688,14 @@ Unresolved questions to resolve before coding
 6. Dependencies
    - M3 completed.
 7. Build verification
-   - Terminal session boundary builds independently.
+   - None required for M4A (investigation only); build verification reserved for M4B.
 8. Runtime acceptance
-   - Independent consumer can create/use/close terminal session without:
-     - CompilerGCC,
-     - DebuggerGDB,
-     - ProgramConsolePanel,
-     - global Run/Debug coordinator state.
+   - Reserved for M4B manual independent consumer validation.
+     (M4A is investigation only and records architecture/ownership/interface decisions.)
 9. Failure/shutdown acceptance
-   - Deterministic teardown works even during partial failures.
+   - Reserved for M4B: M4A records teardown ownership/ordering decisions only (based on M2/M3 evidence).
 10. Explicit completion condition
-   - Independent consumer demonstrates a full lifecycle without needing the global ProgramConsole coordinator.
+   - M4A architectural decisions recorded (M4A COMPLETE); M4B remains blocked pending SDK accessibility strategy agreement.
 
 ---
 
