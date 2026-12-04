@@ -2,7 +2,7 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 in progress: M3A complete (read-only audit), M3B runtime-verified (five sequential normal sessions), and M3C runtime-verified (failed child launch cleanup recovery). M3D and remaining failure-path/stress reliability remain pending.
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 complete within its bounded standalone scope: M3A complete (lifecycle audit), M3B/M3C/M3D/M3E runtime-verified. Production integration risks remain pending (ProgramConsole integration, GUI responsiveness, generation-based stale output handling, resize correctness, and full app shutdown robustness).
 
 ## Architectural decision
 
@@ -403,6 +403,13 @@ Because ConPTY is different from POSIX PTYs and because the current repo impleme
 **Failure/shutdown acceptance**
 - Application shutdown with an active Program Console session must not deadlock.
  - M3C: PASS (runtime-verified) — disposable failure-injection used `<M3C_PROOF_DIR>/conpty_parent_m3c.cpp` with a deliberately missing `<M3C_PROOF_DIR>/missing_child.exe`. Expected launch failure occurred and the parent reported `CreateProcessW failed: 2` (ERROR_FILE_NOT_FOUND), then exited promptly with exit code `1` in ~`0.047s`. Timeout was not triggered and no leftover test parent/child processes were observed. Limitation: this failure occurs before the child process starts, so it does not validate reader shutdown during active execution.
+ - M3D: PASS (manual runtime-verified) — using disposable sources `<M3D_PROOF_DIR>/conpty_parent_m3d.cpp` + `<M3D_PROOF_DIR>/conpty_child_m3d.cpp`:
+   - READY was recognized by the parent.
+   - Child was confirmed active before termination.
+   - `TerminateProcess(..., 2)` succeeded and `WaitForSingleObject` confirmed termination.
+   - Cleanup was entered (`CLEANUP_BEGIN`) and `readerThread.join()` completed (`READER_JOIN_BEGIN`/`READER_JOIN_DONE`).
+   - The same active-session termination sequence passed in both interactive CMD and interactive PowerShell runs (only READY timing differed slightly).
+ - Earlier agent-supervised M3D run: **FAIL / unresolved cause** — the supervised test exceeded the external timeout; source-level investigation suggested a missing transition where READY was not successfully demonstrated reaching the parent-side termination/cleanup sequence under that execution-environment capture context. Manual interactive execution subsequently demonstrated the tested sequence works; the discrepancy remains unresolved at the execution-environment level.
 
 **Unresolved questions / prerequisites**
 - Validate handle closure order using EchoCon as reference, but do not assume it is compatible with Code::Blocks shutdown sequence until verified.
@@ -639,12 +646,21 @@ Unresolved questions to resolve before coding
      - `M2 PASS`
    - After run 5, `tasklist /FI "IMAGENAME eq conpty_child.exe"` reported no matching `conpty_child.exe` running.
    - Limitation: M3B covers repeated fresh-process sessions only (it does not by itself prove single long-lived parent teardown determinism nor any failure-path cleanup).
+  - M3E evidence (runtime-verified, long-lived parent): five complete ConPTY sessions executed sequentially inside one long-lived parent process succeeded with stable resource behavior. User-recorded results:
+    - initial parent handle count: `59`
+    - session 1: PASS, child exit `7`, reader joined `yes`, handles after cleanup `65`, elapsed `2206 ms`
+    - session 2: PASS, child exit `7`, reader joined `yes`, handles after cleanup `65`, elapsed `2180 ms`
+    - session 3: PASS, child exit `7`, reader joined `yes`, handles after cleanup `65`, elapsed `2175 ms`
+    - session 4: PASS, child exit `7`, reader joined `yes`, handles after cleanup `65`, elapsed `2199 ms`
+    - session 5: PASS, child exit `7`, reader joined `yes`, handles after cleanup `65`, elapsed `2184 ms`
+    - final parent handle count: `65`
+   - Observed: no per-session handle accumulation after the first session; limitation: the initial handle-count increase is unexplained and not proven harmless.
 9. Failure/shutdown acceptance
    - Launch failure cleans up created ConPTY resources.
    - Application-like shutdown doesn’t hang.
 10. Explicit completion condition
    - No evidence of orphan processes, handle accumulation, or blocked teardown over N repeats (N defined by the implementation team).
-   - Remaining pending reliability work for M3: `M3C` (failed child launch/partial-initialization cleanup) and `M3D` (teardown while the child is still running).
+ - Remaining pending work for M3 beyond the bounded standalone scope: production ProgramConsole integration and broader shutdown/race coverage are not proven by the bounded disposable experiments alone.
 
 ---
 
@@ -927,8 +943,8 @@ Legend:
 | Input | yes (EchoCon) | pending | build-verified | runtime-verified | runtime-verified |
 | Resize | pending | pending | pending | pending | pending |
 | Child exit observation | pending | pending | build-verified | runtime-verified | runtime-verified |
-| Stop handling | pending | pending | pending | pending | pending |
-| Repeated sessions | pending | pending | pending | runtime-verified | runtime-verified (M3B: five sequential normal sessions; failure-paths and long-lived-process repetition pending) |
+| Stop handling | pending | pending | pending | runtime-verified | runtime-verified (M3D: forced termination of an active ConPTY child + reader join completion; agent-supervised timeout discrepancy remains unresolved) |
+| Repeated sessions | pending | pending | pending | runtime-verified | runtime-verified (M3B: five sequential fresh-process sessions; M3E: five complete sessions in one long-lived parent with stable handle count after session 1) |
 | Launch failure cleanup | pending | pending | pending | runtime-verified | runtime-verified (failed child launch recovery for missing-executable case; other failure-paths pending) |
 | Stale output rejection | pending | pending | pending | pending | pending |
 | Independent consumer | pending | pending | pending | pending | pending |
@@ -971,6 +987,35 @@ Engineering guidance:
 - Do not reopen basic ConPTY feasibility merely because a later integration test fails.
 - Next milestone is M3: repeated-session lifecycle and deterministic cleanup.
 
+---
+## Preserved ConPTY proof sources (standalone experiments; not production-ready)
+
+Purpose and scope:
+- These sources are archived references for the bounded ConPTY proof harness experiments that established feasibility and lifecycle behavior.
+- They are not production integration code and do not by themselves prove ProgramConsolePanel correctness.
+
+Preserved proof sources (repository-relative):
+- M2 baseline:
+  - `src/tools/ConPtyProof/conpty_parent.cpp` (SHA-256: `DAE638EE37AE7A251198FD7636C89A85E73D75D82209FECE34C41BEE9A98747F`)
+  - `src/tools/ConPtyProof/conpty_child.cpp` (SHA-256: `F45B1643C217973A563DF1321060E423BC7B36654AA36E51AA8657C82919CC78`)
+  - Tested behavior: create → launch finite console child → incremental output → CR-delimited input → child exit observed.
+  - Runtime acceptance status: COMPLETE (standalone proof).
+- M3C failed-child-launch recovery:
+  - `src/tools/ConPtyProof/m3c/conpty_parent_m3c.cpp` (SHA-256: `FE5CD1912C9041E1C49BA70DFA4C0855B28C532132D3A72856F1C6A3D48C1557`)
+  - Tested behavior: induced CreateProcessW failure using missing executable path; cleanup completes; parent exits promptly.
+  - Runtime acceptance status: PASS (bounded failure-path injection).
+- M3D active-session termination + reader shutdown:
+  - `src/tools/ConPtyProof/m3d/conpty_parent_m3d.cpp` (SHA-256: `AA177B4F8A8147AD4954DAE24D869D6CBDC75CD1D46CE2E6A52F2453C3539E67`)
+  - `src/tools/ConPtyProof/m3d/conpty_child_m3d.cpp` (SHA-256: `A2E8A41F1FA9D67A4998A19C54653AC2E562B89D0E2DDC8A5A2CE218181346DA`)
+  - Tested behavior: active ConPTY child forced termination while ConPTY reader is active; reader join completes.
+  - Runtime acceptance status: PASS in interactive CMD + PowerShell; earlier agent-supervised timed-out run remains unresolved.
+- M3E long-lived-process repeated sessions:
+  - `src/tools/ConPtyProof/m3e/conpty_parent_m3e.cpp` (SHA-256: `AFF86A1176AB79260CBE7E8A977E8B4FCE8B3CDA7CE96A53AD31306106B1ABA8`)
+  - Tested behavior: five complete sessions sequentially in one long-lived parent; handle counts show no accumulation after session 1.
+  - Runtime acceptance status: PASS (bounded standalone scope).
+
+Remaining limitations (applies to all archived proofs):
+- These experiments do not establish full ProgramConsole integration correctness, all shutdown races, or leak-freedom in production lifecycle paths.
 ---
 
 ## Release boundaries (no circular dependencies)
