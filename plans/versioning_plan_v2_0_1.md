@@ -2,7 +2,7 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 and later remain pending.
+M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 and later remain pending.
 
 ## Architectural decision
 
@@ -457,7 +457,7 @@ Because ConPTY is different from POSIX PTYs and because the current repo impleme
 
 ## Milestones (v2.0.1 bounded implementation + verification sequence)
 
-Note: The milestones above are superseded. The sequence below is the authoritative bounded plan. M1 is compile/link verified; M2+ remain pending until runtime evidence is produced by the implementation team.
+Note: The milestones above are superseded. The sequence below is the authoritative bounded plan. M1 is compile/link verified; M2 is runtime-verified via the standalone proof; M3+ remain pending until later runtime evidence is produced.
 
 ### M1 — WINDOWS CONPTY API AND TOOLCHAIN VERIFICATION (compile/link verification)
 
@@ -578,6 +578,18 @@ Direct-linking completeness
    - Do not implement Arduino functionality.
 6. Dependencies
    - M1 completed (toolchain/API compatibility established).
+
+M2 status (runtime acceptance)
+  - COMPLETE: standalone ConPTY proof passed runtime acceptance when executed manually by the user on Windows.
+  - Working test evidence (user-reported):
+    - `INPUT WRITE: ok=1 written=14 expected=14 error=0`
+    - `Child exit code: 7 (expected 7)`
+    - `M2 PASS`
+  - Verified behavioral lessons recorded for later production integration:
+    - Windows ConPTY input-line semantics: successful test uses `M2_INPUT_TEST\r` (CR) rather than `M2_INPUT_TEST\n` (LF).
+    - Terminal-control output is not guaranteed to be contiguous plain text; the working harness strips terminal-control sequences for test recognition (without claiming full terminal emulation).
+    - Test-harness logic: input delivery is triggered by prompt detection (one-shot guard) rather than strict MESSAGE recognition.
+    - Pipe-write ownership: the input write handle must remain valid until after the one-shot write succeeds.
 7. Build verification (observable)
    - The standalone proof builds on Windows using the chosen dependency/link strategy.
 8. Runtime acceptance (observable)
@@ -901,12 +913,12 @@ Legend:
 
 | Area / Capability | Historical proof | Implemented | Build-verified | Runtime-verified | Status in this plan |
 |---|---:|---:|---:|---:|---|
-| Transport create/close | yes (EchoCon) | pending | build-verified | pending | build-verified |
-| Finite child launch | yes (EchoCon hosting Arduino CLI) | pending | pending | pending | pending |
-| Incremental output | yes (EchoCon) | pending | pending | pending | pending |
-| Input | yes (EchoCon) | pending | pending | pending | pending |
+| Transport create/close | yes (EchoCon) | pending | build-verified | runtime-verified | runtime-verified |
+| Finite child launch | yes (EchoCon hosting Arduino CLI) | pending | build-verified | runtime-verified | runtime-verified |
+| Incremental output | yes (EchoCon) | pending | build-verified | runtime-verified | runtime-verified |
+| Input | yes (EchoCon) | pending | build-verified | runtime-verified | runtime-verified |
 | Resize | pending | pending | pending | pending | pending |
-| Child exit observation | pending | pending | pending | pending | pending |
+| Child exit observation | pending | pending | build-verified | runtime-verified | runtime-verified |
 | Stop handling | pending | pending | pending | pending | pending |
 | Repeated sessions | pending | pending | pending | pending | pending |
 | Launch failure cleanup | pending | pending | pending | pending | pending |
@@ -928,7 +940,28 @@ Reference paths (the full experiment narrative is already captured in the “Win
 - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon`
 - `D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon\x64\Release\EchoCon.exe`
 
-This plan must not mark M2 complete based solely on this historical proof (M1 is already compile/link verified via the standalone probe).
+This plan must not mark M2 complete based solely on this historical proof (EchoCon). M2 is marked complete based on the standalone runtime acceptance of the preserved working proof harness.
+
+---
+
+## M2 permanent proof location (standalone runtime pass)
+
+Original working proof (temporary evidence preserved for traceability):
+- `D:\Users\thoma\AppData\Local\Temp\cb_conpty_m2_probe`
+
+Permanent preserved proof source in the repository (byte-for-byte SHA-256 matched):
+- `src/tools/ConPtyProof/`
+  - `src/tools/ConPtyProof/conpty_parent.cpp`
+  - `src/tools/ConPtyProof/conpty_child.cpp`
+
+SHA-256 hashes (original temp sources vs preserved repo sources):
+- `conpty_parent.cpp`: `DAE638EE37AE7A251198FD7636C89A85E73D75D82209FECE34C41BEE9A98747F`
+- `conpty_child.cpp`: `F45B1643C217973A563DF1321060E423BC7B36654AA36E51AA8657C82919CC78`
+
+Engineering guidance:
+- Windows ConPTY is now experimentally established as working with the real Code::Blocks wx33_64 MinGW-w64 toolchain.
+- Do not reopen basic ConPTY feasibility merely because a later integration test fails.
+- Next milestone is M3: repeated-session lifecycle and deterministic cleanup.
 
 ---
 
