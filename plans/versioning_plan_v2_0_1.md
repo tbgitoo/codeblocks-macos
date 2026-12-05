@@ -11,7 +11,7 @@ M4C PASS (manually runtime-verified via the SDK consumer probe with five sequent
 M4 is complete within its bounded SDK-consumer acceptance scope.
 
 M5A: BUILD VERIFIED.
-M5B: PENDING IMPLEMENTATION (architecture decided; implementation reserved).
+M5B: IMPLEMENTED AND BUILD VERIFIED; MANUAL GUI SMOKE TEST PASS (panel creation + basic docking/interaction + normal IDE shutdown).
 M5C: NOT STARTED.
 M6 and later: PENDING.
 
@@ -831,7 +831,7 @@ M4 is complete **within bounded SDK-consumer acceptance scope**:
 Do not claim full production integration correctness.
 
 ---
-### M5B — WINDOWS PROGRAM CONSOLE PANEL OWNERSHIP ARCHITECTURE (architecture decision; implementation pending)
+### M5B — WINDOWS PROGRAM CONSOLE PANEL OWNERSHIP ARCHITECTURE (architecture decision; implementation completed)
 
 DECISION (cross-platform ownership model):
 - `ProgramConsolePanel` is application-owned on both macOS and Windows.
@@ -881,7 +881,8 @@ Windows linkage constraint:
    - Close/hide/reopen does not break the terminal session wiring.
    - Shutdown is safe.
 10. Explicit completion condition
-   - Build verification only; runtime acceptance remains reserved for M5C.
+   - Build verification completed AND manual GUI smoke test passed for Program Console panel availability and basic docking/interaction (including normal IDE shutdown without active terminal session).
+   - Terminal I/O correctness under Windows Program Console mode, keyboard-to-child delivery, generation-based stale-output behavior, and Windows Run/Debug routing remain pending for M5C.
 
 ---
 
@@ -1131,14 +1132,14 @@ Legend:
 | Stale output rejection | pending | pending | pending | pending | pending |
 | Independent consumer | pending | pending | pending | pending | pending |
 | SDK consumer runtime probe (M4C) | pending | pending | pending | runtime-verified | runtime-verified (manual: 5/5 sequential sessions; timing issue resolved in test harness) |
-| ProgramConsole pane integration | pending | pending | pending | pending | pending |
+| ProgramConsole pane integration | pending | implemented | build-verified | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction) | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction; terminal I/O pending) |
 | Windows Run integration | pending | pending | pending | pending | pending |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
 | Windows GDB attach to ConPTY-hosted inferior (Strategy B standalone proof) | pending | pending | pending | runtime-verified | runtime-verified (manual attach/breakpoint/continue/normal termination; not full DebuggerGDB integration) |
 | External console fallback regression | pending | pending | pending | pending | pending |
 | GUI-target regression | pending | pending | pending | pending | pending |
 | macOS regression | pending | must preserve | must preserve | must preserve | pending (re-verify after code) |
-| Clean app shutdown | pending | pending | pending | pending | pending |
+| Clean app shutdown | pending | implemented | build-verified | runtime-verified (normal IDE shutdown without active terminal session) | runtime-verified (normal IDE shutdown without active terminal session) |
 
 ---
 
