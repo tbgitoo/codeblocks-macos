@@ -12,7 +12,8 @@ M4 is complete within its bounded SDK-consumer acceptance scope.
 
 M5A: BUILD VERIFIED.
 M5B: IMPLEMENTED AND BUILD VERIFIED; MANUAL GUI SMOKE TEST PASS (panel creation + basic docking/interaction + normal IDE shutdown).
-M5C: NOT STARTED.
+M5C: IN PROGRESS (partial manual runtime evidence; normal child-exit cleanup + consecutive Runs failing under production Windows Program Console Run path).
+M5C1: INVESTIGATION ONLY (Windows Run completion tracker lifecycle safety) - NOT COMPLETE.
 M6: IMPLEMENTED AND BUILD VERIFIED; MANUAL RUN DESTINATION ROUTING PASS (routing-only).
 M7 and later: PENDING.
 
@@ -920,15 +921,40 @@ Windows linkage constraint:
    - Incremental output delivery to the actual Program Console pane
    - Keyboard input forwarding to the child (including Enter submission)
    - Terminal resizing (no freeze/crash)
-   - Normal child exit and session cleanup
-   - Repeated sessions
+   - Normal child exit and session cleanup (FAILED: after normal child termination, a subsequent Run fails to allocate a Program Console PTY/session; IDE also warns that an application is still running until the user presses the red Stop button)
+   - Repeated sessions (FAILED: consecutive normal Runs do not reliably allow a fresh Program Console session allocation)
    - Generation-based stale-output rejection
    - Launch failure handling (controlled failure; no stuck session)
    - Safe application shutdown with an active session
 
 4. Completion rule (deferred acceptance)
-   - M5C runtime acceptance is DEFERRED until after M6 has enabled the real ProgramConsole Run dispatch path.
-   - M5C must not be marked complete merely because M6 builds/link succeeds.
+   - M5C runtime acceptance is now partially validated end-to-end (session creation + output/input + console program execution through the production Windows Program Console Run path).
+   - M5C must not be marked complete: normal child-exit cleanup and consecutive normal Runs remain failing (as observed by the user).
+   - Remaining M5C completion is blocked pending M5C1’s investigation of Windows Run completion tracker lifecycle safety and safe teardown ordering for normal exit and explicit Stop (without introducing a separate session cleanup lifecycle).
+
+5. Runtime findings update (Windows production; not root-cause proven)
+   - Observed behavior:
+     - First production Run: child launches successfully; output appears in `ProgramConsolePanel`; keyboard input works.
+     - After normal termination: second Run fails with `Program Console: failed to allocate PTY (previous output kept)`.
+     - IDE still warns that an application is still compiling/running when exiting after normal child termination; pressing the red Stop clears the warning.
+   - Reverted failed tracker experiment (explicitly not part of the current baseline):
+     - A Windows `WinTerminalRunProcessTracker` attempt used `TerminalSession::WaitForExit(0, exitCode)` inside `HasInput()`, invoked completion via `PipedProcess::OnTerminate()`, and excluded ProgramConsole runs from `CompilerGCC`’s `BeginTrackedRun()` discovery.
+     - The change compiled, but manual runtime testing showed no improvement (second Run failed identically).
+     - Both modified files were reverted using `git restore`.
+
+### M5C1 — WINDOWS RUN COMPLETION TRACKER LIFECYCLE SAFETY (investigation only)
+
+1. Objective
+   - Establish the exact safe cancellation mechanism for a timer-driven Windows ProgramConsole Run completion tracker before `ProgramConsole::EndRunSession()` destroys the underlying `TerminalSession`.
+2. Investigation scope (read-only; no implementation approval)
+   - Verify the actual wxWidgets `wxProcess::Kill()`/termination and deletion timing semantics relevant to this repository and wxWidgets version.
+   - Trace tracker destruction timing relative to `PipedProcess` teardown paths and any `HasInput()` drain behavior.
+   - Determine whether CompilerGCC can deactivate/detach its tracker safely before `EndRunSession()` destroys `TerminalSession`.
+   - Determine how the explicit Stop path can prevent subsequent timer callbacks from dereferencing `TerminalSession` after it is destroyed.
+   - Determine whether tracked-run state/early-return logic constraints affect normal completion finalization for ProgramConsole runs.
+3. Forbidden scope
+   - Do not implement anything in this milestone.
+   - Do not modify public SDK API, add new lifecycle managers, add new timers/threads, or add new process/session ownership models.
 
 ### M6 — WINDOWS CONVENTIONAL RUN INTEGRATION (implementation + verification)
 
@@ -1195,7 +1221,7 @@ Legend:
 | Independent consumer | pending | pending | pending | pending | pending |
 | SDK consumer runtime probe (M4C) | pending | pending | pending | runtime-verified | runtime-verified (manual: 5/5 sequential sessions; timing issue resolved in test harness) |
 | ProgramConsole pane integration | pending | implemented | build-verified | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction) | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction; terminal I/O pending) |
-| Windows Run integration | pending | implemented | build-verified | runtime-verified (routing-only; terminal I/O pending M5C) | runtime-verified (routing-only; terminal I/O pending M5C) |
+| Windows Run integration | pending | implemented | build-verified | runtime-verified (routing-only + session creation/output/input/console execution; normal completion + consecutive Runs cleanup pending M5C/M5C1) | runtime-verified (routing-only + session creation/output/input/console execution; normal completion + consecutive Runs cleanup pending M5C/M5C1) |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
 | Windows GDB attach to ConPTY-hosted inferior (Strategy B standalone proof) | pending | pending | pending | runtime-verified | runtime-verified (manual attach/breakpoint/continue/normal termination; not full DebuggerGDB integration) |
 | External console fallback regression | pending | pending | pending | pending | pending |
