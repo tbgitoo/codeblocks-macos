@@ -896,9 +896,38 @@ Windows linkage constraint:
    - Shutdown is safe.
 10. Explicit completion condition
    - Build verification completed AND manual GUI smoke test passed for Program Console panel availability and basic docking/interaction (including normal IDE shutdown without active terminal session).
-   - Terminal I/O correctness under Windows Program Console mode, keyboard-to-child delivery, generation-based stale-output behavior, and Windows Run/Debug routing remain pending for M5C.
+   - Terminal I/O correctness under Windows Program Console mode, keyboard-to-child delivery, generation-based stale-output behavior, and Windows Run/Debug routing remain pending for M5C (deferred until M6 enables the real CompilerGCC ProgramConsole Run path).
 
 ---
+
+### M5C — WINDOWS PROGRAM CONSOLE INTEGRATION THROUGH PRODUCTION RUN PATH (runtime acceptance)
+
+1. Objective
+   - Verify that a real Windows Program Console session works end-to-end through the production GUI Run path:
+     - ProgramConsole coordinator (SDK-owned)
+     - application-owned ProgramConsolePanel
+     - panel hooks
+     - SDK TerminalSession
+     - Windows ConPTY backend
+
+2. Explicit test entry point rule
+   - M5C MUST use the real production **CompilerGCC Run** dispatch (enabled by M6 preference routing).
+   - M5C MUST NOT require any hidden Windows-only test entry point, GUI startup hook, temporary GUI launcher, or any alternative ProgramConsole session creation path.
+
+3. Required runtime behavior (all validated by user manual GUI observations)
+   - Session creation and activation
+   - Incremental output delivery to the actual Program Console pane
+   - Keyboard input forwarding to the child (including Enter submission)
+   - Terminal resizing (no freeze/crash)
+   - Normal child exit and session cleanup
+   - Repeated sessions
+   - Generation-based stale-output rejection
+   - Launch failure handling (controlled failure; no stuck session)
+   - Safe application shutdown with an active session
+
+4. Completion rule (deferred acceptance)
+   - M5C runtime acceptance is DEFERRED until after M6 has enabled the real ProgramConsole Run dispatch path.
+   - M5C must not be marked complete merely because M6 builds/link succeeds.
 
 ### M6 — WINDOWS CONVENTIONAL RUN INTEGRATION (implementation + verification)
 
@@ -966,7 +995,8 @@ Windows linkage constraint:
 5. Forbidden modifications
    - None (validation only).
 6. Dependencies
-   - M6 completed.
+   - M6 completed (preference-controlled routing selection via real Run command).
+   - M5C runtime-accepted (production Run path end-to-end terminal integration via the real Program Console panel/coordinator/ConPTY backend).
 7. Build verification
    - Use the existing build artifact produced for M6.
 8. Runtime acceptance
