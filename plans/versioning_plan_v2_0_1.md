@@ -2,7 +2,18 @@
 
 ## Status
 
-M1 complete (compile/link verified on Windows wx33_64 toolchain). M2 complete (standalone runtime pass, verified manually). M3 complete within its bounded standalone scope: M3A complete (lifecycle audit), M3B/M3C/M3D/M3E runtime-verified. M4A complete (architectural investigation). M4B1 and M4B2 complete (build/link verified). M4C PASS (manually runtime-verified via the SDK consumer probe with five sequential sessions; timing issue resolved in the test harness). M4 is complete within its bounded SDK-consumer acceptance scope. Production integration risks remain pending (ProgramConsole integration, GUI responsiveness, generation-based stale output handling, resize correctness, and full app shutdown robustness).
+M1 complete (compile/link verified on Windows wx33_64 toolchain).
+M2 complete (standalone runtime pass, verified manually).
+M3 complete within its bounded standalone scope: M3A complete (lifecycle audit), M3B/M3C/M3D/M3E runtime-verified.
+M4A complete (architectural investigation).
+M4B1 and M4B2 complete (build/link verified).
+M4C PASS (manually runtime-verified via the SDK consumer probe with five sequential sessions; timing issue resolved in the test harness).
+M4 is complete within its bounded SDK-consumer acceptance scope.
+
+M5A: BUILD VERIFIED.
+M5B: PENDING IMPLEMENTATION (architecture decided; implementation reserved).
+M5C: NOT STARTED.
+M6 and later: PENDING.
 
 ## Architectural decision
 
@@ -820,7 +831,20 @@ M4 is complete **within bounded SDK-consumer acceptance scope**:
 Do not claim full production integration correctness.
 
 ---
-### M5 — WINDOWS PROGRAM CONSOLE PANEL INTEGRATION (implementation + verification)
+### M5B — WINDOWS PROGRAM CONSOLE PANEL OWNERSHIP ARCHITECTURE (architecture decision; implementation pending)
+
+DECISION (cross-platform ownership model):
+- `ProgramConsolePanel` is application-owned on both macOS and Windows.
+- `ProgramConsole::RegisterPanel(wxWindow*)` is implemented by the application on both platforms.
+- The Program Console coordinator remains SDK-owned.
+- The terminal transport remains SDK-owned.
+- Panel-to-coordinator communication uses the existing ProgramConsole hook mechanism.
+
+Windows linkage constraint:
+- Ensure the Windows exported/imported symbol ownership of `RegisterPanel` matches the application-owned implementation (avoid competing SDK stub definitions).
+- DECISION: remove `DLLIMPORT` only from the `RegisterPanel` declaration (do not change `DLLIMPORT` for other ProgramConsole APIs).
+- The obsolete Windows SDK no-op `RegisterPanel` implementation in `src/sdk/programconsole.cpp` must be excluded from Windows compilation for M5B (no callback bridge).
+- Do not compile `src/src/programconsolepanel.cpp` into the Windows SDK DLL target; keep it application-owned in `codeblocks.exe`.
 
 1. Objective
    - Connect the proven Windows terminal-session transport into `ProgramConsolePanel`.
@@ -852,15 +876,12 @@ Do not claim full production integration correctness.
 7. Build verification
    - Windows build compiles; macOS `__WXMAC__` behavior unchanged.
 8. Runtime acceptance
-   - Pane displays terminal output.
-   - Input reaches the test child.
-   - Resize works.
-   - Stale output rejected.
+   - Reserved for M5C (do not claim runtime verification in this milestone).
 9. Failure/shutdown acceptance
    - Close/hide/reopen does not break the terminal session wiring.
    - Shutdown is safe.
 10. Explicit completion condition
-   - Program Console pane shows incremental output and accepts input in Windows without GUI hangs.
+   - Build verification only; runtime acceptance remains reserved for M5C.
 
 ---
 
@@ -888,7 +909,7 @@ Do not claim full production integration correctness.
    - Do not alter Arduino plugin behavior.
    - Do not replace conventional Run unconditionally.
 6. Dependencies
-   - M5 completed.
+   - M5B implementation completed (build + link verified).
 7. Build verification
    - No regressions in Windows external-console mode.
 8. Runtime acceptance
