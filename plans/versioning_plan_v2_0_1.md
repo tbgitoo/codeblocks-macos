@@ -13,7 +13,7 @@ M4 is complete within its bounded SDK-consumer acceptance scope.
 M5A: BUILD VERIFIED.
 M5B: IMPLEMENTED AND BUILD VERIFIED; MANUAL GUI SMOKE TEST PASS (panel creation + basic docking/interaction + normal IDE shutdown).
 M5C: IN PROGRESS (partial manual runtime evidence; normal child-exit cleanup + consecutive Runs failing under production Windows Program Console Run path).
-M5C1: INVESTIGATION ONLY (Windows Run completion tracker lifecycle safety) - NOT COMPLETE.
+M5C1: COMPLETE - architectural investigation and agreed Run completion / explicit-Stop architecture.
 M6: IMPLEMENTED AND BUILD VERIFIED; MANUAL RUN DESTINATION ROUTING PASS (routing-only).
 M7 and later: PENDING.
 
@@ -942,19 +942,177 @@ Windows linkage constraint:
      - The change compiled, but manual runtime testing showed no improvement (second Run failed identically).
      - Both modified files were reverted using `git restore`.
 
-### M5C1 — WINDOWS RUN COMPLETION TRACKER LIFECYCLE SAFETY (investigation only)
+### M5C1 — WINDOWS RUN COMPLETION TRACKER LIFECYCLE SAFETY (architectural investigation; COMPLETE)
+
+This milestone is COMPLETE. It establishes the agreed separation between:
+- normal Run completion ordering, and
+- explicit Stop ordering,
+while preserving ownership boundaries (TerminalSession remains ProgramConsole-owned; tracker observes child exit only).
+
+1. WXWIDGETS PROCESS TERMINATION (verified in-code: wxWidgets 3.3.4)
+   - `wxProcess::Kill()` delegates to `wxKill()`.
+   - On Windows, `wxKill()` attempts process termination and may wait up to ~500 ms.
+   - **Critical distinction:** `wxProcess::Kill()` does **not** synchronously destroy the `wxProcess`/tracker C++ object.
+     - Tracker destruction depends on separate termination notification/lifecycle handling (via `OnTerminate`/termination notification path), not on the return of `wxProcess::Kill()`.
+   - Therefore, returning from `wxProcess::Kill()` is **not** a safe barrier that guarantees tracker destruction.
+
+2. CURRENT WINDOWS STOP ORDERING (source: CompilerGCC)
+   - `CompilerGCC::KillProcess()` explicit Stop ordering for a run process that has a `PipedProcess` pointer:
+     1. `CloseOutput()`
+     2. `((PipedProcess*)p.pProcess)->ForfeitStreams()`
+     3. `wxProcess::Kill(p.PID, ...)`
+     4. `ProgramConsole::EndRunSession()`
+   - `CloseOutput()` does not stop subclass-owned timers.
+   - `ForfeitStreams()` sets `PipedProcess::m_Stopped=true`.
+   - `ForfeitStreams()` does not stop subclass-owned timers.
+   - `ProgramConsole::EndRunSession()` synchronously destroys the Windows `TerminalSession`.
+   - The Stop sequence does **not** guarantee that a timer-driven tracker has been destroyed before `EndRunSession()` begins destroying the `TerminalSession`.
+
+3. DUMMY PID SAFETY (settled decision)
+   - Windows `ProgramConsole::LaunchOnPty()` currently returns placeholder PID `1`.
+   - Windows `ProgramConsole::CreateRunProcessTracker()` currently returns `nullptr`, so today the Stop loop skips the `wxProcess::Kill()` call for ProgramConsole runs.
+   - Once a non-null `PipedProcess` tracker exists, the existing Stop loop can become reachable and may attempt:
+     - `wxProcess::Kill(1, wxSIGKILL, wxKILL_CHILDREN)`
+   - wxWidgets does not automatically treat PID 1 as a placeholder/special “safe no-op”.
+   - **SETTLED DECISION:** Windows ProgramConsole Stop MUST NOT call `wxProcess::Kill()` using the dummy PID.
+     - The process-tracking and cancellation mechanisms must remain separate from child/session ownership.
+
+4. NORMAL COMPLETION ARCHITECTURE (agreed design)
+   - Windows ProgramConsole Run completion will use a **timer-driven PipedProcess-compatible tracker** (mirroring the macOS conceptual model), observing ConPTY child exit through:
+     - a dedicated `wxTimer`
+     - polling `TerminalSession::WaitForExit(0, exitCode)`
+   - The tracker will:
+     - detect normal exit,
+     - stop its polling timer,
+     - post completion through the existing `PipedProcess::OnTerminate()` mechanism,
+     - self-delete using the existing `PipedProcess` termination semantics.
+   - CompilerGCC will then:
+     - receive `cbEVT_PIPEDPROCESS_TERMINATED`,
+     - perform normal Run bookkeeping,
+     - invoke `ProgramConsole::EndRunSession()`,
+     - and release the TerminalSession.
+   - Required ordering:
+     - Child exits
+       -> tracker detects exit
+       -> tracker stops polling
+       -> completion posted + self-delete
+       -> CompilerGCC handles completion
+       -> EndRunSession destroys TerminalSession
+   - IMPORTANT: `PipedProcess::OnTerminate()` calls `HasInput()` during cleanup.
+     - The Windows tracker must prevent `HasInput()` from dereferencing `TerminalSession` after completion is marked (and must avoid duplicate completion).
+
+5. EXPLICIT STOP ARCHITECTURE (agreed design; separate from normal completion)
+   - When CompilerGCC explicitly stops a Windows ProgramConsole Run:
+     1. Identify the Run as ProgramConsole-owned.
+     2. Explicitly deactivate the tracker.
+     3. Stop its timer and prevent further callbacks from accessing `TerminalSession`.
+     4. Dispose of the tracker safely using the existing `PipedProcess` ownership contract (no “wait for wxWidgets later” reliance).
+     5. Do NOT call `wxProcess::Kill()` using the dummy PID.
+     6. Call `ProgramConsole::EndRunSession()` to terminate/destroy the ConPTY-owned child/session.
+     7. Clear CompilerGCC Run bookkeeping.
+   - The tracker cancellation path must not post a duplicate normal-completion event.
+
+6. CANCELLATION CONTRACT (agreed seam)
+   - Existing cancellation seam: `PipedProcess::ForfeitStreams()` sets `PipedProcess::m_Stopped=true`.
+   - For the Windows timer-driven tracker:
+     - checking `m_Stopped` is necessary but not sufficient by itself,
+     - the subclass-owned timer must be explicitly stopped,
+     - the tracker must not survive indefinitely after Stop,
+     - no callback may dereference `TerminalSession` after `EndRunSession()` begins destroying it.
+
+7. TRACKED-RUN INTERACTION (agreed constraint)
+   - Windows CompilerGCC currently uses `BeginTrackedRun()` / `RefreshTrackedRun()` / `DiscoverTrackedTarget()` / `ClearTrackedRun()`.
+   - This mechanism relies on process identity discovery suitable for conventional Windows runners, and is not suitable for the current dummy-PID ProgramConsole path.
+   - **SETTLED DECISION:** Windows ProgramConsole runs will rely on the dedicated completion tracker rather than the conventional tracked-run discovery mechanism.
+   - The implementation must ensure `m_TrackedRun.active` cannot block ProgramConsole normal completion.
+
+8. OWNERSHIP BOUNDARIES (preserved)
+   - TerminalSession owns the ConPTY child and handles.
+   - ProgramConsole coordinator owns the TerminalSession.
+   - CompilerGCC owns Run command bookkeeping.
+   - The tracker observes child exit but does not own or terminate the child.
+   - ProgramConsolePanel remains application-owned.
+
+### M5C2 — WINDOWS RUN COMPLETION AND EXPLICIT STOP INTEGRATION (implementation bounded; NOT STARTED)
 
 1. Objective
-   - Establish the exact safe cancellation mechanism for a timer-driven Windows ProgramConsole Run completion tracker before `ProgramConsole::EndRunSession()` destroys the underlying `TerminalSession`.
-2. Investigation scope (read-only; no implementation approval)
-   - Verify the actual wxWidgets `wxProcess::Kill()`/termination and deletion timing semantics relevant to this repository and wxWidgets version.
-   - Trace tracker destruction timing relative to `PipedProcess` teardown paths and any `HasInput()` drain behavior.
-   - Determine whether CompilerGCC can deactivate/detach its tracker safely before `EndRunSession()` destroys `TerminalSession`.
-   - Determine how the explicit Stop path can prevent subsequent timer callbacks from dereferencing `TerminalSession` after it is destroyed.
-   - Determine whether tracked-run state/early-return logic constraints affect normal completion finalization for ProgramConsole runs.
-3. Forbidden scope
-   - Do not implement anything in this milestone.
-   - Do not modify public SDK API, add new lifecycle managers, add new timers/threads, or add new process/session ownership models.
+   - Implement the agreed Windows ProgramConsole completion and explicit Stop integration so that:
+     - normal child exit reliably triggers completion,
+     - explicit Stop safely cancels timer-driven tracking before TerminalSession destruction,
+     - consecutive Runs work without “failed to allocate PTY” and without leaving the IDE stuck in an “active run” state.
+
+2. Implementation scope (bounded; derived from M5C1 decisions)
+   - Timer-driven Windows Run completion tracker:
+     - dedicated `wxTimer`
+     - poll `TerminalSession::WaitForExit(0, exitCode)`
+     - stop polling on exit detection
+     - deliver completion through the existing `PipedProcess::OnTerminate()` mechanism
+     - ensure `HasInput()` does not dereference `TerminalSession` after cancellation/completion
+     - self-delete according to existing `PipedProcess` semantics
+   - Explicit Stop integration:
+     - programmatically deactivate/dispose the tracker safely before `ProgramConsole::EndRunSession()`
+     - stop timer and prevent callbacks from touching `TerminalSession`
+     - avoid `wxProcess::Kill(dummyPid=1)` entirely for ProgramConsole runs
+     - clear CompilerGCC Run bookkeeping
+   - Preserve:
+     - existing external-console behavior,
+     - existing macOS behavior,
+     - TerminalSession ownership boundaries,
+     - existing lifecycle APIs (no new public SDK API).
+
+3. Forbidden scope (implementation rules)
+   - Do not implement M5C2 outside the bounded ProgramConsole completion and Stop integration.
+   - No new public SDK API unless a concrete need is demonstrated.
+   - No new lifecycle framework.
+   - No detached worker threads.
+   - No arbitrary sleeps/timing workarounds.
+   - No changes to ConPTY ownership.
+   - No changes to macOS behavior.
+
+4. Build verification
+   - Build and link Windows targets using the existing `wx33_64` configuration.
+
+5. Runtime acceptance (manual; M5C2)
+   - A. Normal completion
+     - Run a console program and let it finish.
+     - Expected:
+       - CompilerGCC recognizes completion.
+       - ProgramConsole session is released.
+       - IDE no longer considers the Run active.
+   - B. Consecutive Runs
+     - Run the same program three times sequentially.
+     - Expected:
+       - Every Run succeeds.
+       - No PTY allocation failure.
+       - No stale session blocks the next Run.
+   - C. Explicit Stop
+     - Run a program that remains active, then press red Stop.
+     - Expected:
+       - Child/session terminates.
+       - Tracker is deactivated and disposed of safely.
+       - No duplicate completion notification.
+       - A subsequent Run succeeds.
+   - D. IDE shutdown
+     - After normal completion or explicit Stop, close Code::Blocks.
+     - Expected:
+       - No incorrect active-Run warning.
+       - No hang or crash.
+   - E. External-console regression
+     - Select External console.
+     - Expected:
+       - Historical Windows execution and Stop behavior remain unchanged.
+   - F. macOS preservation
+     - Existing macOS Run tracker behavior must remain unchanged.
+     - Expected:
+       - No regressions in macOS Run completion and Stop behavior.
+
+6. FAILED IMPLEMENTATION HISTORY (must NOT be recreated)
+   - M5C2 must not recreate the earlier reverted attempt that:
+     - polled exit from `HasInput()` (no dedicated timer),
+     - delivered completion via `PipedProcess::OnTerminate()`,
+     - excluded ProgramConsole runs from `BeginTrackedRun()` discovery,
+     - compiled but did not change the observed runtime failure,
+     - was reverted using `git restore`.
 
 ### M6 — WINDOWS CONVENTIONAL RUN INTEGRATION (implementation + verification)
 
