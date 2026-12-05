@@ -510,8 +510,11 @@ bool BeginRunSession()
     // Note: Windows integrated mode is intentionally not enabled here;
     // routing should only call this entry point when explicitly configured.
     if (g_winSession) {
-        // Prevent replacement while old callbacks may still be active.
-        return false;
+        // Recover an orphaned session left after Stop without full teardown.
+        if (!g_winActive)
+            AbortRunSession();
+        else
+            return false; // active session still owns the transport
     }
 
     const std::uint64_t gen = g_winNextGeneration++;

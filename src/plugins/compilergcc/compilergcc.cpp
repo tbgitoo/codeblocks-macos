@@ -500,8 +500,14 @@ void CompilerGCC::OnRelease(bool appShutDown)
     // disable script functions
     ScriptBindings::gBuildLogId = -1;
 
-    SaveOptions();
-    Manager::Get()->GetConfigManager("compiler")->Write("/default_compiler", CompilerFactory::GetDefaultCompilerID());
+    // Batch builds unload CompilerGCC on shutdown; saving here would delete /sets
+    // and /user_sets then rewrite them from only the compilers registered in this
+    // instance, which erases settings for compilers another install may still use.
+    if (!Manager::IsBatchBuild())
+    {
+        SaveOptions();
+        Manager::Get()->GetConfigManager("compiler")->Write("/default_compiler", CompilerFactory::GetDefaultCompilerID());
+    }
     LogManager* logManager = Manager::Get()->GetLogManager();
     if (logManager)
     {
@@ -1384,8 +1390,13 @@ bool CompilerGCC::IsProcessRunning(int idx) const
 #ifdef __WXMSW__
         // The console runner stays up for "Press any key" after the user's
         // program has exited. That no longer counts as a running target.
+        // Program Console runs skip BeginTrackedRun(); treat an active
+        // session plus this slot's run tracker as running for Stop UI.
         if (p.isRun && !m_TrackedRun.active)
-            return false;
+        {
+            if (!ProgramConsole::IsRunSessionActive())
+                return false;
+        }
 #endif
         return true;
     };
@@ -2261,6 +2272,7 @@ int CompilerGCC::RunSingleFile(const wxString& filename)
     runCmd->useProgramConsole = useProgramConsole;
     runCmd->runTarget = exe_filename;
     m_CommandQueue.Add(runCmd);
+    Manager::Get()->GetProjectManager()->SetIsRunning(this);
     return 0;
 }
 
@@ -4354,13 +4366,14 @@ int CompilerGCC::KillProcess()
     bool isRunning = projectManager->GetIsRunning() == this;
 
 #ifdef __WXMSW__
-    const bool stopProgramConsoleRun = isRunning && ProgramConsole::IsRunSessionActive();
+    // SetIsRunning(this) is not set on every Run queue path (e.g. standalone file run).
+    const bool programConsoleSessionActive = ProgramConsole::IsRunSessionActive();
     bool programConsoleEnded = false;
     bool runStopFailed = false;
     if (abortingRun)
         runStopFailed = !TerminateTrackedRunAndWait();
 #else
-    const bool stopProgramConsoleRun = false;
+    const bool programConsoleSessionActive = false;
     bool programConsoleEnded = false;
     const bool runStopFailed = false;
 #endif
@@ -4372,12 +4385,18 @@ int CompilerGCC::KillProcess()
         // whose target has already exited can still be stopped here.
         if (p.isRun && m_TrackedRun.active)
             continue;
+
+        // Dummy PID 1 marks Program Console runs; session may already be inactive here.
+        const bool stopThisProgramConsoleRun = p.isRun && p.pProcess
+            && (programConsoleSessionActive || p.PID == 1);
+#else
+        const bool stopThisProgramConsoleRun = false;
 #endif
         if (!p.pProcess)
             continue;
 
         #if defined(WIN32) && defined(ENABLE_SIGTERM)
-        if (!stopProgramConsoleRun)
+        if (!stopThisProgramConsoleRun)
             ::GenerateConsoleCtrlEvent(0, p.PID);
         #endif
 
@@ -4387,31 +4406,30 @@ int CompilerGCC::KillProcess()
 
         wxLogNull nullLog;
 
-    if (isRunning)
+        if (stopThisProgramConsoleRun)
+        {
+            // ProgramConsole-owned runs: never call wxProcess::Kill() with the dummy PID.
+            // End the ConPTY session first (terminates the child), then dispose the tracker.
+            PipedProcess* tracker = static_cast<PipedProcess*>(p.pProcess);
+            p.pProcess = nullptr;
+            p.PID = 0;
+            p.isRun = false;
+            p.runTarget.clear();
+
+            if (!programConsoleEnded)
+            {
+                ProgramConsole::EndRunSession();
+                programConsoleEnded = true;
+            }
+            delete tracker;
+            ret = wxKILL_OK;
+        }
+        else if (isRunning)
         {
             // We are running a target, so just kill it to prevent any SIGTERM handlers to prevent
             // the termination.
-            if (stopProgramConsoleRun)
-            {
-                // ProgramConsole-owned runs: never call wxProcess::Kill() with the dummy PID.
-                // Instead, cancel and dispose the tracker before ending the TerminalSession.
-                PipedProcess* tracker = static_cast<PipedProcess*>(p.pProcess);
-                p.pProcess = nullptr;
-                delete tracker;
-                p.PID = 0;
-
-                if (!programConsoleEnded)
-                {
-                    ProgramConsole::EndRunSession();
-                    programConsoleEnded = true;
-                }
-                ret = wxKILL_OK;
-            }
-            else
-            {
-                ret = wxProcess::Kill(p.PID, wxSIGKILL, wxKILL_CHILDREN);
-                ProgramConsole::EndRunSession();
-            }
+            ret = wxProcess::Kill(p.PID, wxSIGKILL, wxKILL_CHILDREN);
+            ProgramConsole::EndRunSession();
         }
         else
         {
@@ -4463,13 +4481,17 @@ int CompilerGCC::KillProcess()
         }
     }
 
-    if (isRunning && !runStopFailed)
+    if ((isRunning || programConsoleEnded) && !runStopFailed)
     {
 #ifdef __WXMSW__
         if (!m_TrackedRun.active)
 #endif
             projectManager->SetIsRunning(nullptr);
     }
+#ifdef __WXMSW__
+    if (programConsoleEnded)
+        m_timerIdleWakeUp.Stop();
+#endif
     return ret;
 }
 
@@ -5558,6 +5580,11 @@ void CompilerGCC::OnJobEnd(size_t procIndex, int exitCode)
     int idle_wake_up_timer = Manager::Get()->GetConfigManager("compiler")->ReadInt("/idle_wake_up_timer", 100);
 
     CompilerProcess &process = m_CompilerProcessList.at(procIndex);
+    // OnTerminate clears *pvThis before posting; a live pointer means a newer run
+    // took this slot while an older piped-process-terminated event was still queued.
+    if (process.pProcess != nullptr)
+        return;
+
     const bool wasRun = process.isRun;
     const long endedPid = process.PID;
     const wxString producedExecutable = process.producedExecutable;
