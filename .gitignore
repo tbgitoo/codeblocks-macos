@@ -115,3 +115,4 @@ src/tools/TerminalSessionLinkProbe/conpty_child.exe
 src/tools/ConPtyProof/gdb_attach/gdb_attach_inferior.exe
 src/tools/ConPtyProof/gdb_attach/gdb_attach_parent.exe
 src/build_m5a_wx33_64.log
+src/build_m5b_wx33_64.log
