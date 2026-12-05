@@ -4283,6 +4283,9 @@
 		<Unit filename="src/infopane.h">
 			<Option target="src" />
 		</Unit>
+		<Unit filename="src/programconsolepanel.cpp">
+			<Option target="src" />
+		</Unit>
 		<Unit filename="src/main.cpp">
 			<Option target="src" />
 		</Unit>

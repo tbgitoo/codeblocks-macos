@@ -2,24 +2,27 @@
 #ifndef PROGRAMCONSOLE_INTERNAL_H
 #define PROGRAMCONSOLE_INTERNAL_H
 
+#include "settings.h" // DLLIMPORT
 #include <wx/string.h>
 #include <cstdint>
 #include <cstddef>
 
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
 namespace ProgramConsole
 {
-void BindPanelHooks(void (*clear)(),
+DLLIMPORT void BindPanelHooks(void (*clear)(),
                     void (*append)(std::uint64_t, const wxString&),
                     void (*show)(),
                     void (*setGen)(std::uint64_t),
                     void (*armInputFocus)() = nullptr,
                     void (*cancelInputFocus)() = nullptr,
                     void (*focusNow)() = nullptr);
-bool SendPanelInput(const void* data, size_t len);
-bool ResizeSession(unsigned rows, unsigned cols);
+DLLIMPORT bool SendPanelInput(const void* data, size_t len);
+DLLIMPORT bool ResizeSession(unsigned rows, unsigned cols);
+#if defined(__WXMAC__)
 unsigned char GetVIntrByte();
 unsigned char GetVEofByte();
+#endif
 }
 #endif
 

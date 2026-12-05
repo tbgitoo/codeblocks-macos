@@ -390,7 +390,7 @@ wxString GetFocusPolicyDebug()
 #endif
 }
 
-#if !defined(__WXMAC__)
+#if !defined(__WXMAC__) && !defined(__WXMSW__)
 void RegisterPanel(wxWindow* infoPaneParent)
 {
     /* The panel itself is macOS-only. Windows imports this from the SDK. */
@@ -731,7 +731,7 @@ wxProcess* CreateRunProcessTracker(wxProcess** pvThis, wxEvtHandler* parent,
 #endif
 }
 
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
 void BindPanelHooks(void (*clear)(),
                     void (*append)(std::uint64_t, const wxString&),
                     void (*show)(),
@@ -779,6 +779,7 @@ bool ResizeSession(unsigned rows, unsigned cols)
 #endif
 }
 
+#if defined(__WXMAC__)
 unsigned char GetVIntrByte()
 {
     if (!g_session || g_session->SlaveFd() < 0)
@@ -798,6 +799,8 @@ unsigned char GetVEofByte()
         return 0x04;
     return static_cast<unsigned char>(t.c_cc[VEOF]);
 }
+#endif // __WXMAC__
+
 #endif
 
 } // namespace ProgramConsole

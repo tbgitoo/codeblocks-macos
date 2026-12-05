@@ -25,7 +25,7 @@ namespace ProgramConsole
     DLLIMPORT wxString GetFocusPolicyDebug();
 
     /** Create/register the InfoPane page (macOS only; no-op elsewhere). */
-    DLLIMPORT void RegisterPanel(wxWindow* infoPaneParent);
+    void RegisterPanel(wxWindow* infoPaneParent);
 
     /** Show the Program Console tab if present (does not apply focus policy). */
     DLLIMPORT void ShowPanel();

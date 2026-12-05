@@ -17,6 +17,7 @@
 #include "sdk_events.h"
 
 #include <wx/settings.h>
+#include <wx/app.h>
 #include <algorithm>
 
 namespace
@@ -111,7 +112,7 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
     m_stc->Bind(wxEVT_CHAR, &ProgramConsolePanel::OnChar, this);
 
     g_panel = this;
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     ProgramConsole::BindPanelHooks(&HookClear, &HookAppend, &HookShow, &HookSetGen,
                                    &HookArmInputFocus, &HookCancelInputFocus, &HookFocusNow);
 #endif
@@ -122,7 +123,7 @@ ProgramConsolePanel::~ProgramConsolePanel()
     CancelInputFocusTimer();
     if (g_panel == this)
         g_panel = nullptr;
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     ProgramConsole::BindPanelHooks(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
 #endif
 }
@@ -249,7 +250,7 @@ void ProgramConsolePanel::OnSize(wxSizeEvent& event)
 
 void ProgramConsolePanel::ApplyResize()
 {
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     if (!m_stc)
         return;
     const wxSize client = m_stc->GetClientSize();
@@ -267,10 +268,11 @@ void ProgramConsolePanel::ApplyResize()
 
 bool ProgramConsolePanel::SendKeyToPty(const wxKeyEvent& event)
 {
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     const int key = event.GetKeyCode();
     const int mods = event.GetModifiers();
 
+#if defined(__WXMAC__)
     if (mods == wxMOD_CONTROL || mods == wxMOD_RAW_CONTROL) {
         if (key == 'C' || key == 'c') {
             const unsigned char vintr = ProgramConsole::GetVIntrByte();
@@ -281,6 +283,7 @@ bool ProgramConsolePanel::SendKeyToPty(const wxKeyEvent& event)
             return ProgramConsole::SendPanelInput(&veof, 1);
         }
     }
+#endif
 
     /* Terminals send CR for Enter; ICRNL maps it to NL for the reader. */
     if (key == WXK_RETURN || key == WXK_NUMPAD_ENTER) {
@@ -310,13 +313,16 @@ bool ProgramConsolePanel::SendKeyToPty(const wxKeyEvent& event)
 
 void ProgramConsolePanel::OnKeyDown(wxKeyEvent& event)
 {
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     const int key = event.GetKeyCode();
     /* Intercept keys Scintilla would otherwise handle before CHAR. */
     if (key == WXK_RETURN || key == WXK_NUMPAD_ENTER || key == WXK_BACK
         || key == WXK_DELETE || key == WXK_TAB
+#if defined(__WXMAC__)
         || event.GetModifiers() == wxMOD_CONTROL
-        || event.GetModifiers() == wxMOD_RAW_CONTROL) {
+        || event.GetModifiers() == wxMOD_RAW_CONTROL
+#endif
+        ) {
         if (SendKeyToPty(event))
             return; /* do not Skip — prevent STC editing */
     }
@@ -326,7 +332,7 @@ void ProgramConsolePanel::OnKeyDown(wxKeyEvent& event)
 
 void ProgramConsolePanel::OnChar(wxKeyEvent& event)
 {
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
     /* Printable characters: CHAR is the portable place for Unicode text. */
     const int key = event.GetKeyCode();
     if (key == WXK_RETURN || key == WXK_NUMPAD_ENTER || key == WXK_BACK
@@ -338,13 +344,18 @@ void ProgramConsolePanel::OnChar(wxKeyEvent& event)
     event.Skip();
 }
 
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
 namespace ProgramConsole
 {
 void RegisterPanel(wxWindow* infoPaneParent)
 {
+#if defined(__WXMAC__)
     if (!platform::macosx || !infoPaneParent)
         return;
+#else
+    if (!infoPaneParent)
+        return;
+#endif
     InfoPane* pane = dynamic_cast<InfoPane*>(infoPaneParent);
     if (!pane || g_panel)
         return;
