@@ -361,6 +361,11 @@ bool PreferProgramConsole()
         return false;
     const wxString mode = Manager::Get()->GetConfigManager("app")->Read(cfgKey, cfgProgramConsole);
     return mode != cfgTerminalApp;
+#elif defined(__WXMSW__)
+    // Windows compatibility: preserve historical external-console behavior unless the
+    // user explicitly selects Program Console.
+    const wxString mode = Manager::Get()->GetConfigManager("app")->Read(cfgKey, cfgTerminalApp);
+    return mode != cfgTerminalApp;
 #else
     return false;
 #endif

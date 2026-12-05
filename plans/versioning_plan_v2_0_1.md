@@ -13,7 +13,8 @@ M4 is complete within its bounded SDK-consumer acceptance scope.
 M5A: BUILD VERIFIED.
 M5B: IMPLEMENTED AND BUILD VERIFIED; MANUAL GUI SMOKE TEST PASS (panel creation + basic docking/interaction + normal IDE shutdown).
 M5C: NOT STARTED.
-M6 and later: PENDING.
+M6: IMPLEMENTED AND BUILD VERIFIED; MANUAL RUN DESTINATION ROUTING PASS (routing-only).
+M7 and later: PENDING.
 
 ## Architectural decision
 
@@ -975,6 +976,7 @@ Windows linkage constraint:
      - C. Explicit `program_console`: use embedded Program Console dispatch.
      - D. Switching back: returns to historical external console.
      - E. macOS behavior: unchanged defaults and semantics.
+   - Manual evidence (user): unset → external console OK; `program_console` → program pane OK; switching back restores external console; quitting Code::Blocks causes no issues; running a `fltk` GUI target works.
 9. Failure/shutdown acceptance
    - Stop/exit works; cleanup matches existing Windows expectations.
 10. Explicit completion condition
@@ -1193,7 +1195,7 @@ Legend:
 | Independent consumer | pending | pending | pending | pending | pending |
 | SDK consumer runtime probe (M4C) | pending | pending | pending | runtime-verified | runtime-verified (manual: 5/5 sequential sessions; timing issue resolved in test harness) |
 | ProgramConsole pane integration | pending | implemented | build-verified | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction) | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction; terminal I/O pending) |
-| Windows Run integration | pending | pending | pending | pending | pending |
+| Windows Run integration | pending | implemented | build-verified | runtime-verified (routing-only; terminal I/O pending M5C) | runtime-verified (routing-only; terminal I/O pending M5C) |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
 | Windows GDB attach to ConPTY-hosted inferior (Strategy B standalone proof) | pending | pending | pending | runtime-verified | runtime-verified (manual attach/breakpoint/continue/normal termination; not full DebuggerGDB integration) |
 | External console fallback regression | pending | pending | pending | pending | pending |

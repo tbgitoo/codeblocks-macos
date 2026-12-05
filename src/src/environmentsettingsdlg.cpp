@@ -150,8 +150,16 @@ EnvironmentSettingsDlg::EnvironmentSettingsDlg(wxWindow* parent, wxAuiDockArt* a
         combo->Enable(false);
         if (comboMode)
         {
-            comboMode->Enable(false);
-            XRCCTRL(*this, "lblConsoleOutputMode", wxStaticText)->Enable(false);
+            // Stage 1: allow output-mode selection on Windows only.
+            comboMode->Enable(true);
+            XRCCTRL(*this, "lblConsoleOutputMode", wxStaticText)->Enable(true);
+
+            // Default on Windows: terminal_app (i.e., historical external console path).
+            const wxString mode = cfg->Read("/console_output_mode", "terminal_app");
+            comboMode->SetSelection(mode == "terminal_app" ? 1 : 0);
+
+            // UI label differs by platform, but stored values remain program_console/terminal_app.
+            comboMode->SetString(1, "External console");
         }
         if (comboFocusRun)
         {
