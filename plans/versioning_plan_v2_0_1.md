@@ -202,14 +202,28 @@ This section documents the concrete entry points and ownership model that alread
 - `src/src/environmentsettingsdlg.cpp`
 
 Evidence from code:
-- The “Program Console / Terminal.app” preference UI is disabled for non-macOS/non-darwin platforms:
-  - the `/console_output_mode` combobox and focus controls are disabled when `!platform::macosx && !platform::darwin`.
+- The “Program Console / Terminal.app” preference UI is currently disabled on Windows:
+  - the `/console_output_mode` combobox and focus controls are disabled when `platform::windows` is true.
 
 Writes:
 - `/console_output_mode` and focus settings are only written if the UI controls are enabled.
 
-**Implication for v2.0.1:**
-- Even if Windows ConPTY transport exists, the IDE must enable a path to select it via config or a default, otherwise `ProgramConsole::PreferProgramConsole()` will never be exercised on Windows.
+Architectural decision (settled after routing investigations):
+- Windows will reuse the existing macOS Program Console preference mechanism:
+  - config remains core-owned in `ConfigManager("app")`
+  - routing decisions (Run/Debug selection) belong to the ProgramConsole coordinator and its callers, not the ConPTY backend
+  - ConPTY/terminal backends must not read these preferences directly
+- Plugin compatibility constraint:
+  - keep preferences core-owned (no plugin-owned preference state)
+  - reuse existing public ProgramConsole interfaces where sufficient
+  - do not introduce new public APIs for preference access during this Run preference milestone
+- UI rollout is staged:
+  - Stage 1: enable Windows output-mode selection only (enable `/console_output_mode`, keep focus controls disabled)
+  - Stage 2: enable Windows Run focus preference only after focus behavior is implemented and verified
+  - Stage 3: enable Windows Debug focus preference only after production Windows DebuggerGDB Program Console routing is functional
+- Windows compatibility default:
+  - on Windows, when `/console_output_mode` is unset, the effective default MUST be `terminal_app` (i.e., external console path), preserving historical behavior
+  - an explicitly saved preference overrides the default
 
 ### CompilerGCC routing into Program Console mode (how sessions get launched)
 **File:**
@@ -893,6 +907,14 @@ Windows linkage constraint:
 2. Exact scope
    - Inspect existing Windows `CompilerGCC` Run lifecycle.
    - Add the narrowest routing branch that drives Program Console mode.
+   - Windows compatibility default: when `/console_output_mode` is unset, effective output mode MUST default to `terminal_app` (external console path), preserving historical Windows behavior.
+   - Preserve the existing Windows external console execution path:
+     - do not redesign, replace, or refactor the external-console launcher/command construction
+     - routing selects between existing external console dispatch and embedded Program Console dispatch
+   - Stage 1 UI rollout:
+     - enable Windows output-mode selection only (`/console_output_mode`)
+     - keep Run/Debug focus controls disabled in this milestone
+     - present the external option as “External console” on Windows (while the stored internal value remains `terminal_app` for compatibility)
 3. Relevant existing repository entry points
    - `src/plugins/compilergcc/compilergcc.cpp`
      - `const bool useProgramConsole = ProgramConsole::PreferProgramConsole();`
@@ -900,7 +922,7 @@ Windows linkage constraint:
    - `src/sdk/programconsole.cpp`
      - `ProgramConsole::PreferProgramConsole()` currently returns false on non-`__WXMAC__`.
    - `src/src/environmentsettingsdlg.cpp`
-     - preference UI is currently disabled for non-macOS platforms.
+     - preference UI is currently disabled on Windows; this milestone enables output-mode selection only (Stage 1) while keeping focus controls disabled.
 4. Expected files or areas
    - `src/sdk/programconsole.cpp` (prefer logic / gating)
    - `src/src/environmentsettingsdlg.cpp` (enable selection only as required)
@@ -909,6 +931,8 @@ Windows linkage constraint:
    - Do not modify DebuggerGDB.
    - Do not alter Arduino plugin behavior.
    - Do not replace conventional Run unconditionally.
+   - Do not implement Windows Run focus-policy behavior in this milestone.
+   - Do not implement Windows Debug preference selection/routing (defer to M8+ and later).
 6. Dependencies
    - M5B implementation completed (build + link verified).
 7. Build verification
@@ -916,10 +940,16 @@ Windows linkage constraint:
 8. Runtime acceptance
    - External console fallback remains functional.
    - GUI-target Run remains unchanged.
+   - Preference routing matrix (routing selection only; no terminal I/O correctness claims in this milestone):
+     - A. Unset `/console_output_mode`: use historical external console.
+     - B. Explicit `terminal_app`: use historical external console.
+     - C. Explicit `program_console`: use embedded Program Console dispatch.
+     - D. Switching back: returns to historical external console.
+     - E. macOS behavior: unchanged defaults and semantics.
 9. Failure/shutdown acceptance
    - Stop/exit works; cleanup matches existing Windows expectations.
 10. Explicit completion condition
-   - Program Console mode works when selected explicitly; other Run modes remain stable.
+   - Preference-driven routing works as specified (external console is the effective default on Windows; embedded Program Console is used only when `/console_output_mode=program_console`).
 
 ---
 
