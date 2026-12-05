@@ -328,6 +328,74 @@ static std::uint64_t g_winNextGeneration = 1;
 static std::uint64_t g_winCurrentGeneration = 0;
 static bool g_winActive = false;
 
+class WinRunProcessTracker final : public PipedProcess
+{
+public:
+    WinRunProcessTracker(PipedProcess** pvThis, wxEvtHandler* parent, int id, int index, long /*pid*/)
+        : PipedProcess(pvThis, parent, id, /*pipe=*/false, wxEmptyString, index),
+          m_terminalSession(g_winSession),
+          m_generation(g_winSessionCtx ? g_winSessionCtx->generation : 0)
+    {
+        // Poll child exit without relying on wxProcess pipes.
+        m_timer.SetOwner(this);
+        Bind(wxEVT_TIMER, &WinRunProcessTracker::OnWaitTimer, this);
+        m_timer.Start(100);
+    }
+
+    ~WinRunProcessTracker() override
+    {
+        m_timer.Stop();
+    }
+
+    bool HasInput() override
+    {
+        // This tracker observes exit via TerminalSession polling, not via any wxProcess pipes.
+        // Returning false keeps PipedProcess::OnTerminate() from draining streams and avoids
+        // any dereference of TerminalSession during cleanup.
+        return false;
+    }
+
+private:
+    void OnWaitTimer(wxTimerEvent&)
+    {
+        // Cancellation: explicit Stop deactivates the tracker via m_Stopped.
+        if (m_Stopped)
+        {
+            m_timer.Stop();
+            return;
+        }
+
+        if (m_completed)
+            return;
+
+        // Stale session safety: EndRunSession clears g_winCurrentGeneration and g_winSession.
+        if (!m_terminalSession || g_winCurrentGeneration == 0 || g_winCurrentGeneration != m_generation)
+        {
+            m_timer.Stop();
+            return;
+        }
+
+        uint32_t exitCode = 0;
+        if (m_terminalSession->WaitForExit(0, exitCode))
+        {
+            m_completed = true;
+            m_timer.Stop();
+
+            // Reuse existing PipedProcess completion semantics:
+            // - posts cbEVT_PIPEDPROCESS_TERMINATED
+            // - calls HasInput() (safe: returns false)
+            // - clears pvThis pointer
+            // - self-deletes
+            OnTerminate(0, static_cast<int>(exitCode));
+        }
+    }
+
+    TerminalSession* m_terminalSession = nullptr; // non-owning
+    std::uint64_t m_generation = 0;
+    wxTimer m_timer;
+    bool m_completed = false;
+};
+
 static void WinTerminalOutputCallback(void* callbackContext,
                                        const void* data,
                                        size_t len)
@@ -725,6 +793,9 @@ wxProcess* CreateRunProcessTracker(wxProcess** pvThis, wxEvtHandler* parent,
 {
 #if defined(__WXMAC__)
     return new PtyRunProcessTracker(reinterpret_cast<PipedProcess**>(pvThis),
+                                    parent, id, index, pid);
+#elif defined(__WXMSW__)
+    return new WinRunProcessTracker(reinterpret_cast<PipedProcess**>(pvThis),
                                     parent, id, index, pid);
 #else
     wxUnusedVar(pvThis);

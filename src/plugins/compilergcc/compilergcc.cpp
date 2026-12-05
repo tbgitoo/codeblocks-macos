@@ -1739,7 +1739,7 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
     }
 
 #ifdef __WXMSW__
-    if (process.isRun && process.PID)
+    if (!runViaProgramConsole && process.isRun && process.PID)
         BeginTrackedRun(process.PID, process.runTarget);
 #endif
 
@@ -4354,10 +4354,14 @@ int CompilerGCC::KillProcess()
     bool isRunning = projectManager->GetIsRunning() == this;
 
 #ifdef __WXMSW__
+    const bool stopProgramConsoleRun = isRunning && ProgramConsole::IsRunSessionActive();
+    bool programConsoleEnded = false;
     bool runStopFailed = false;
     if (abortingRun)
         runStopFailed = !TerminateTrackedRunAndWait();
 #else
+    const bool stopProgramConsoleRun = false;
+    bool programConsoleEnded = false;
     const bool runStopFailed = false;
 #endif
 
@@ -4373,6 +4377,7 @@ int CompilerGCC::KillProcess()
             continue;
 
         #if defined(WIN32) && defined(ENABLE_SIGTERM)
+        if (!stopProgramConsoleRun)
             ::GenerateConsoleCtrlEvent(0, p.PID);
         #endif
 
@@ -4386,8 +4391,27 @@ int CompilerGCC::KillProcess()
         {
             // We are running a target, so just kill it to prevent any SIGTERM handlers to prevent
             // the termination.
-            ret = wxProcess::Kill(p.PID, wxSIGKILL, wxKILL_CHILDREN);
-            ProgramConsole::EndRunSession();
+            if (stopProgramConsoleRun)
+            {
+                // ProgramConsole-owned runs: never call wxProcess::Kill() with the dummy PID.
+                // Instead, cancel and dispose the tracker before ending the TerminalSession.
+                PipedProcess* tracker = static_cast<PipedProcess*>(p.pProcess);
+                p.pProcess = nullptr;
+                delete tracker;
+                p.PID = 0;
+
+                if (!programConsoleEnded)
+                {
+                    ProgramConsole::EndRunSession();
+                    programConsoleEnded = true;
+                }
+                ret = wxKILL_OK;
+            }
+            else
+            {
+                ret = wxProcess::Kill(p.PID, wxSIGKILL, wxKILL_CHILDREN);
+                ProgramConsole::EndRunSession();
+            }
         }
         else
         {
