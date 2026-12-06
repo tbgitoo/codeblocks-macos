@@ -1,0 +1,14 @@
+x64/
+EchoCon/x64/
+*.user
+*.suo
+*.exe
+*.obj
+*.pch
+*.pdb
+*.iobj
+*.ipdb
+*.tlog/
+*.log
+*.recipe
+*.lastbuildstate

@@ -394,7 +394,10 @@ Windows-specific integration (presentation/transport hosting only):
   - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED.
 
 Preserve the historical Windows EchoCon/ConPTY Arduino CLI compatibility proof.
-Do not confuse that proof with production Serial Monitor acceptance.
+Preserve the separate **local-echo suppression** feasibility proof under
+`src/tools/ConPtyProof/noecho/` (see **Windows ConPTY local-echo suppression feasibility** below).
+Do not confuse either proof with production Serial Monitor acceptance.
+Do not integrate the no-echo launcher into `ArduinoMonitorProcess`, Program Console, or SDK `TerminalSession`.
 Do not introduce ConPTY as a mandatory dependency.
 
 ## Windows cross-platform acceptance gate
@@ -721,11 +724,23 @@ Do not modify ProgramConsole architecture.
 Preserve the historical Windows evidence:
 - Arduino CLI 0.31.0 successfully ran inside ConPTY using the adapted EchoCon proof.
 
+Preserve the preserved proof tree:
+- `src/tools/ConPtyProof/noecho/` — modified Microsoft EchoCon (Arduino monitor host, raw capture).
+- `src/tools/ArduinoMonitorNoEchoProbe/` — disposable `ENABLE_ECHO_INPUT` launcher.
+
 That experiment established:
 - ConPTY compatibility.
 - Physical Arduino connection.
 - Continuous serial output.
 - Ctrl+C termination.
+
+**Local-echo suppression (separate user experiment):**
+
+**WINDOWS CONPTY LOCAL-ECHO SUPPRESSION: FEASIBILITY PASS — USER**
+
+Details: `src/tools/ConPtyProof/noecho/RUNTIME_EVIDENCE.md`. This demonstrates child-side
+`ENABLE_ECHO_INPUT` clearance before `arduino-cli monitor` inside ConPTY; it is **not** production
+integration, **not** RX-only recording acceptance, and **not** a substitute for independent pipe testing.
 
 It did NOT establish independent pipe-based monitoring.
 
@@ -757,6 +772,7 @@ Strategy B:
 
 Status:
 - Existing Windows ConPTY compatibility established, but combined terminal output is not suitable as an unclassified recording stream.
+- User feasibility pass recorded for **ConPTY local-echo suppression** via disposable launcher (`RUNTIME_EVIDENCE.md`); integration blockers (job object / grandchild teardown, VT noise, `--raw` absence) remain.
 
 Strategy C:
 - Native serial transport.
@@ -822,6 +838,8 @@ The Windows experiment remains pending until the machine is available.
 Add or update a feasibility milestone equivalent to:
 - MACOS ARDUINO CLI PIPE MONITOR FEASIBILITY:
   - COMPLETE - MANUALLY RUNTIME-VERIFIED (macOS only).
+- WINDOWS CONPTY LOCAL-ECHO SUPPRESSION:
+  - FEASIBILITY PASS — USER (disposable proof only; not production).
 - CROSS-PLATFORM TRANSPORT SELECTION:
   - IN PROGRESS - WINDOWS PIPE TEST PENDING.
 - SERIAL MONITOR IMPLEMENTATION:
@@ -855,6 +873,7 @@ Do not claim that the final architecture is settled.
 - Sections updated:
   - `### macOS initial implementation approach` (refined macOS transport candidate language)
   - Added `## macOS Arduino CLI pipe monitoring feasibility (completed, plan-only evidence)` (sections 1–18)
+  - Added `## Windows ConPTY local-echo suppression feasibility (completed, plan-only evidence)`
   - Updated cross-platform strategy assessment to reflect completed macOS pipe feasibility
   - Preserved ProgramConsole independence requirement and Windows pending status
 
@@ -875,6 +894,8 @@ Do not claim that the final architecture is settled.
 
 - Windows status remains pending until independent pipe-based monitoring is tested.
 
+- Windows ConPTY local-echo suppression feasibility recorded (disposable proof; not production).
+
 - Remaining limitations:
   - Arbitrary binary-byte fidelity.
   - Long-duration recording stability.
@@ -887,4 +908,88 @@ Do not claim that the final architecture is settled.
   - Rapid repeated Upload/Disconnect races.
   - Every possible USB failure mode.
   - Resource leak freedom under extended stress.
+
+## Windows ConPTY local-echo suppression feasibility (completed, plan-only evidence)
+
+This section records a **disposable** Windows experiment: hosting `arduino-cli monitor` inside ConPTY
+while a child launcher clears `ENABLE_ECHO_INPUT` before starting the CLI. It is feasibility evidence
+only. It does **not** integrate the launcher into Code::Blocks, does **not** accept ConPTY as the
+preferred Serial Monitor transport, and does **not** satisfy the recording-purity contract by itself.
+
+### 1. PRESERVED PROOF LOCATIONS
+
+| Artifact | Repository path |
+|----------|-----------------|
+| Modified EchoCon ConPTY host | `src/tools/ConPtyProof/noecho/EchoCon/` |
+| Build entry | `src/tools/ConPtyProof/noecho/EchoCon.sln` |
+| No-echo launcher | `src/tools/ArduinoMonitorNoEchoProbe/main.cpp` |
+| Upstream attribution | `src/tools/ConPtyProof/noecho/PROVENANCE.md`, `src/tools/ConPtyProof/LICENSE` (MIT) |
+| User runtime write-up | `src/tools/ConPtyProof/noecho/RUNTIME_EVIDENCE.md` |
+| Manual steps | `src/tools/ArduinoMonitorNoEchoProbe/MANUAL_TEST.md` |
+
+External working reference (not part of this repository):
+
+`D:\Users\thoma\Documents\git\terminal\samples\ConPTY\EchoCon`
+
+Preserved copy has **no** nested Git metadata. Microsoft authored upstream EchoCon; Code::Blocks-local
+Arduino probe integration, keyboard→ConPTY input forwarding, and raw output capture are documented in
+`src/tools/ConPtyProof/noecho/README.md`.
+
+### 2. STATUS LABEL
+
+**WINDOWS CONPTY LOCAL-ECHO SUPPRESSION: FEASIBILITY PASS — USER**
+
+### 3. MECHANISM UNDER TEST
+
+1. Parent CMD runs modified EchoCon (ConPTY host).
+2. ConPTY child: `arduino_monitor_noecho_probe.exe` → `arduino-cli monitor -p … -c baudrate=… -q`.
+3. Launcher clears only `ENABLE_ECHO_INPUT` on the attached console, logs modes to
+   `%TEMP%\arduino_monitor_noecho_probe_diag.log`, then spawns CLI.
+
+### 4. USER RUNTIME EVIDENCE (SUMMARY)
+
+Launcher log:
+
+| Field | Value |
+|-------|--------|
+| Original console mode | `0x000001f7` |
+| Modified console mode | `0x000001f3` |
+| Readback console mode | `0x000001f3` |
+| `SetConsoleMode` | success |
+| Cleared bit | `0x00000004` (`ENABLE_ECHO_INPUT`) |
+
+Arduino CLI ran inside ConPTY; Arduino Mega produced repeated `Hello World - LED ON` / `OFF` lines.
+
+Raw ConPTY capture (`%TEMP%\echocon_conpty_output.bin`):
+
+- Genuine serial output and terminal control sequences present.
+- User’s transmitted test marker **not** visible in the raw capture.
+- Parent CMD still showed typed characters (parent-console echo separate from ConPTY output stream).
+
+Full narrative and interpretation limits: `RUNTIME_EVIDENCE.md`.
+
+### 5. PRODUCTION INTEGRATION — EXPLICITLY OUT OF SCOPE
+
+Do **not** wire `arduino_monitor_noecho_probe` into `ArduinoMonitorProcess`, `ArduinoSerialMonitorSession`,
+Program Console, or `TerminalSession` based on this experiment alone.
+
+Known integration risks if pursued later:
+
+- `TerminalSession::Close()` terminates only the direct child; probe → `arduino-cli` grandchild needs job
+  object or chain-wait policy.
+- ConPTY presents a **single combined** output stream; quiet mode and display cleaners do not replace
+  RX-only recording semantics.
+- Arduino CLI 0.31.0 has no `monitor --raw`; child-side echo suppression was the tested mitigation.
+
+### 6. RELATIONSHIP TO WINDOWS PIPE GATE
+
+Independent stdin/stdout/stderr pipe acceptance on Windows hardware remains **pending** (see
+**Windows cross-platform acceptance gate**). This ConPTY experiment addresses **local echo on the ConPTY
+output capture** for one user session, not cross-platform transport selection.
+
+### 7. PLAN BOOKKEEPING
+
+- Feasibility milestone: **WINDOWS CONPTY LOCAL-ECHO SUPPRESSION: FEASIBILITY PASS — USER**
+- Does not change v4.4.1 completion status.
+- Does not mark Windows Serial Monitor acceptance complete.
 
