@@ -177,37 +177,58 @@ ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
         return out;
     }
 
+    auto tryCandidate = [&](const wxString& path) -> bool
+    {
+        if (path.IsEmpty() || !wxFileExists(path))
+            return false;
+        out.ok = true;
+        out.exePath = path;
+        return true;
+    };
+
     wxString candidate;
 
     candidate = masterPath + _T("/bin/") + programC;
     macros->ReplaceMacros(candidate);
-    if (wxFileExists(candidate))
-    {
-        out.ok = true;
-        out.exePath = candidate;
+    if (tryCandidate(candidate))
         return out;
-    }
 
     candidate = masterPath + _T("/") + programC;
     macros->ReplaceMacros(candidate);
-    if (wxFileExists(candidate))
-    {
-        out.ok = true;
-        out.exePath = candidate;
+    if (tryCandidate(candidate))
         return out;
+
+#if defined(__WXMSW__)
+    if (!programC.Lower().EndsWith(wxT(".exe")))
+    {
+        candidate = masterPath + _T("/bin/") + programC + wxT(".exe");
+        macros->ReplaceMacros(candidate);
+        if (tryCandidate(candidate))
+            return out;
+
+        candidate = masterPath + _T("/") + programC + wxT(".exe");
+        macros->ReplaceMacros(candidate);
+        if (tryCandidate(candidate))
+            return out;
     }
+#endif
 
     const wxArrayString& extraPaths = compiler->GetExtraPaths();
     for (size_t i = 0; i < extraPaths.GetCount(); ++i)
     {
         candidate = extraPaths[i] + _T("/") + programC;
         macros->ReplaceMacros(candidate);
-        if (wxFileExists(candidate))
-        {
-            out.ok = true;
-            out.exePath = candidate;
+        if (tryCandidate(candidate))
             return out;
+#if defined(__WXMSW__)
+        if (!programC.Lower().EndsWith(wxT(".exe")))
+        {
+            candidate = extraPaths[i] + _T("/") + programC + wxT(".exe");
+            macros->ReplaceMacros(candidate);
+            if (tryCandidate(candidate))
+                return out;
         }
+#endif
     }
 
     out.error = _("Configured Arduino CLI executable was not found.");
@@ -310,7 +331,8 @@ namespace
         if (blobLower.Contains("\"vid\"") || blobLower.Contains("\"manufacturer\""))
             return 1;
 
-        if (addrLower.Contains("usbmodem")
+        if (addrLower.StartsWith("com")
+            || addrLower.Contains("usbmodem")
             || addrLower.Contains("usbserial")
             || addrLower.Contains("wchusbserial")
             || addrLower.Contains("slab_usart"))

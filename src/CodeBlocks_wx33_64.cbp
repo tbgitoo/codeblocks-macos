@@ -1158,6 +1158,33 @@
 		<Unit filename="plugins/arduino/ArduinoRunner.h">
 			<Option target="Arduino" />
 		</Unit>
+		<Unit filename="plugins/arduino/arduino_cli_shared.cpp">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/arduino_cli_shared.h">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoMonitorProcess.cpp">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoMonitorProcess.h">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoSerialMonitorPane.cpp">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoSerialMonitorPane.h">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoSerialMonitorSession.cpp">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoSerialMonitorSession.h">
+			<Option target="Arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/ArduinoUploadMonitorCoordinator.h">
+			<Option target="Arduino" />
+		</Unit>
 		<Unit filename="plugins/arduino/manifest.xml">
 			<Option target="Arduino" />
 		</Unit>

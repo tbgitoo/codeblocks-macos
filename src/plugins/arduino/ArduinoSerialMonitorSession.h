@@ -12,6 +12,7 @@
 #include <functional>
 #include <vector>
 
+#include <wx/file.h>
 #include <wx/string.h>
 
 class CodeBlocksEvent;

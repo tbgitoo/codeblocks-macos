@@ -8,6 +8,7 @@
 #include "ArduinoSerialMonitorPane.h"
 
 #include <wx/button.h>
+#include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/clntdata.h>
 #include <wx/sizer.h>
@@ -340,7 +341,7 @@ void ArduinoSerialMonitorPane::RefreshPortChoices()
     {
         wxString display = entry.address;
         if (!entry.boardName.IsEmpty())
-            display += wxString(" — ") + entry.boardName;
+            display += wxString(" - ") + entry.boardName;
         m_portChoice->Append(display, new wxStringClientData(entry.address));
     }
 

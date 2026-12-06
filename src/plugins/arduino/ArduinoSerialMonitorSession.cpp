@@ -152,10 +152,11 @@ bool ArduinoSerialMonitorSession::Connect(const wxString& port, int baudRate)
     *m_procHandle = m_process;
 
     // arduino-cli can exit immediately (port busy, open failure). Yield and drain stderr before Connected.
-    for (int i = 0; i < 30; ++i)
+    for (int i = 0; i < 40; ++i)
     {
         PollProcess();
         wxSafeYield();
+        wxMilliSleep(25);
         if (*m_procHandle == nullptr)
         {
             SetState(ArduinoMonitorConnectionState::Error);

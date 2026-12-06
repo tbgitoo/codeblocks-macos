@@ -27,7 +27,8 @@ IMPLEMENTED - MACOS UPLOAD COORDINATION RUNTIME PASS.
 
 M8:
 MACOS PRINCIPAL ACCEPTANCE COMPLETE.
-WINDOWS ACCEPTANCE PENDING.
+WINDOWS PIPE-BASED MONITOR IMPLEMENTATION COMPLETE (SHARED CODE + WIN I/O FIXES).
+WINDOWS RUNTIME ACCEPTANCE PENDING.
 
 Overall:
 v4.4.1 is functionally implemented and principally runtime-verified on Apple Silicon macOS.
@@ -373,14 +374,24 @@ Do not mark them as passed.
 
 ## Windows status (principal cross-platform acceptance gap)
 
-Windows remains the principal cross-platform acceptance gap.
+Windows remains the principal **runtime acceptance** gap; **source implementation** uses the same pipe-based architecture as macOS.
+
+Cross-platform components (shared):
+- `ArduinoSerialMonitorPane` / `ArduinoSerialMonitorSession` (M2–M7 UI + session logic).
+- `ArduinoMonitorProcess` (`wxProcess` + stdin/stdout/stderr pipes, not ConPTY).
+
+Windows-specific integration (presentation/transport hosting only):
+- `ArduinoMonitorProcess::PollStreams()` uses `wxProcess::IsInputAvailable()` / `IsErrorAvailable()` (same pattern as `PipedProcess` on Windows).
+- `wxEXEC_HIDE` for the monitor child (no extra console window).
+- `arduino-cli` resolution tries `*.exe` under the configured master path.
+- COM port sort rank in `board list` JSON parsing.
 
 - WINDOWS PIPE-BASED MONITOR:
-  - NOT RUNTIME-VERIFIED.
+  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED on Windows hardware.
 - WINDOWS SERIAL MONITOR GUI:
-  - NOT RUNTIME-VERIFIED.
+  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED.
 - WINDOWS UPLOAD COORDINATION:
-  - NOT RUNTIME-VERIFIED.
+  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED.
 
 Preserve the historical Windows EchoCon/ConPTY Arduino CLI compatibility proof.
 Do not confuse that proof with production Serial Monitor acceptance.
@@ -757,7 +768,8 @@ Do not implement native serial infrastructure now.
 Do not implement a macOS PTY backend now.
 
 FINAL ARCHITECTURAL DECISION:
-- PENDING WINDOWS PIPE COMPATIBILITY VERIFICATION.
+- Strategy A (independent stdin/stdout/stderr pipes) adopted in source for **both** macOS and Windows.
+- PENDING WINDOWS **RUNTIME** PIPE COMPATIBILITY VERIFICATION (hardware acceptance).
 
 ### 14. RECORDING REQUIREMENTS (preserved contract; updated feasibility notes)
 

@@ -796,7 +796,7 @@ cbRunnerRunResult ArduinoRunner::Run()
 
     const wxString cmd =
         wxT("\"") + cliExePath + wxT("\" upload --input-dir \"") + artifactDir +
-        wxT("\" -p ") + port;
+        wxT("\" -p \"") + port + wxT("\"");
 
     uint64_t uploadGeneration = 0;
     if (m_uploadCoordinator)

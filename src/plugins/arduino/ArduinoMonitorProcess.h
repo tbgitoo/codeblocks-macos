@@ -12,6 +12,13 @@
 #include <functional>
 #include <vector>
 
+#if defined(__WXMSW__)
+#include <deque>
+#include <mutex>
+
+class TerminalSession;
+#endif
+
 /// Long-lived arduino-cli monitor child with raw byte pipe I/O (not line-buffered).
 class ArduinoMonitorProcess : public wxProcess
 {
@@ -34,8 +41,26 @@ public:
 protected:
     void OnTerminate(int pid, int status) override;
     void OnTimer(wxTimerEvent& event);
+#if defined(__WXMSW__)
+    void OnExitPollTimer(wxTimerEvent& event);
+#endif
 
 private:
+#if defined(__WXMSW__)
+    struct PendingChunk
+    {
+        std::vector<uint8_t> data;
+        bool isStderr = false;
+    };
+
+    static void ConPtyOutputCallback(void* callbackContext, const void* data, size_t len);
+
+    TerminalSession* m_terminalSession = nullptr;
+    std::mutex m_chunkMu;
+    std::deque<PendingChunk> m_pendingChunks;
+    wxTimer m_exitPollTimer;
+    bool m_exitCompleted = false;
+#endif
     wxEvtHandler* m_parent = nullptr;
     int m_terminateEventId = wxID_NONE;
     ArduinoMonitorProcess** m_pvThis = nullptr;
