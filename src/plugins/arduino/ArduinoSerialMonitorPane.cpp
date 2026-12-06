@@ -204,7 +204,7 @@ void ArduinoSerialMonitorPane::BuildUi()
     top->Add(m_disconnectBtn, 0);
 
     m_statusText = new wxStaticText(this, wxID_ANY, _("Disconnected"));
-    m_recordingFolderText = new wxStaticText(this, wxID_ANY, _("Recordings: —"));
+    m_recordingFolderText = new wxStaticText(this, wxID_ANY, _("Recordings: -"));
     m_recordingFolderText->Wrap(600);
     m_receiveText = new wxTextCtrl(this, wxID_ANY, wxEmptyString,
                                    wxDefaultPosition, wxDefaultSize,
@@ -298,7 +298,7 @@ void ArduinoSerialMonitorPane::UpdateRecordingFolderDisplay(const wxString& fold
         if (m_session.IsRecordingArmed() || (m_recordCheck && m_recordCheck->GetValue()))
             m_recordingFolderText->SetLabel(_("Recordings: (choose folder when you connect)"));
         else
-            m_recordingFolderText->SetLabel(_("Recordings: —"));
+            m_recordingFolderText->SetLabel(_("Recordings: -"));
         m_recordingFolderText->UnsetToolTip();
         return;
     }

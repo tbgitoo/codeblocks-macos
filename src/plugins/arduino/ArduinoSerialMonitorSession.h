@@ -15,6 +15,10 @@
 #include <wx/file.h>
 #include <wx/string.h>
 
+#if defined(__WXMSW__)
+class TerminalOutputCleaner;
+#endif
+
 class CodeBlocksEvent;
 class cbProject;
 
@@ -145,6 +149,10 @@ private:
     wxFile* m_recordingFile = nullptr;
 
     wxString m_lastCliError;
+
+#if defined(__WXMSW__)
+    TerminalOutputCleaner* m_ptyOutputCleaner = nullptr;
+#endif
 
     DECLARE_EVENT_TABLE()
 };

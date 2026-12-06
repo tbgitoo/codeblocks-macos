@@ -21,6 +21,11 @@
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 
+#if defined(__WXMSW__)
+#include "terminal_output_cleaner.h"
+#include <string>
+#endif
+
 namespace
 {
     const int g_arduinoMonitorTerminateEventId = wxNewId();
@@ -35,6 +40,9 @@ ArduinoSerialMonitorSession::ArduinoSerialMonitorSession(wxWindow* uiAnchor)
       m_processEventId(g_arduinoMonitorTerminateEventId)
 {
     m_procHandle = new ArduinoMonitorProcess*(nullptr);
+#if defined(__WXMSW__)
+    m_ptyOutputCleaner = new TerminalOutputCleaner();
+#endif
 }
 
 ArduinoSerialMonitorSession::~ArduinoSerialMonitorSession()
@@ -42,6 +50,10 @@ ArduinoSerialMonitorSession::~ArduinoSerialMonitorSession()
     Shutdown();
     delete m_procHandle;
     m_procHandle = nullptr;
+#if defined(__WXMSW__)
+    delete m_ptyOutputCleaner;
+    m_ptyOutputCleaner = nullptr;
+#endif
 }
 
 void ArduinoSerialMonitorSession::SetUiCallbacks(UiCallbacks callbacks)
@@ -124,6 +136,10 @@ bool ArduinoSerialMonitorSession::Connect(const wxString& port, int baudRate)
     m_utf8Pending.clear();
     m_displayCharCount = 0;
     m_lastCliError.clear();
+#if defined(__WXMSW__)
+    if (m_ptyOutputCleaner)
+        m_ptyOutputCleaner->Reset();
+#endif
 
     const wxString cmd = wxString::Format(
         _T("\"%s\" monitor -p \"%s\" -c baudrate=%d -q"),
@@ -283,6 +299,18 @@ void ArduinoSerialMonitorSession::AppendRxBytes(const uint8_t* data, size_t len)
 {
     if (!data || len == 0)
         return;
+
+#if defined(__WXMSW__)
+    std::string cleanedSerial;
+    if (m_ptyOutputCleaner)
+    {
+        cleanedSerial = m_ptyOutputCleaner->ProcessBytes(reinterpret_cast<const char*>(data), len);
+        if (cleanedSerial.empty())
+            return;
+        data = reinterpret_cast<const uint8_t*>(cleanedSerial.data());
+        len = cleanedSerial.size();
+    }
+#endif
 
     if (m_recordingActive && m_recordingFile && m_recordingFile->IsOpened())
     {

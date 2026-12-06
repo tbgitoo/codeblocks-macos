@@ -30,6 +30,7 @@
 					<Add option="-DwxUSE_UNICODE" />
 					<Add option="$(#CB_CPP_STD)" />
 					<Add directory="../../include" />
+					<Add directory="../../src" />
 					<Add directory="../../include/tinyxml" />
 					<Add directory="../../sdk/wxscintilla/include" />
 					<Add directory="$(#wx33_64.include)" />
@@ -73,6 +74,8 @@
 		<Unit filename="ArduinoSerialMonitorPane.h" />
 		<Unit filename="ArduinoSerialMonitorSession.cpp" />
 		<Unit filename="ArduinoSerialMonitorSession.h" />
+		<Unit filename="../../src/terminal_output_cleaner.cpp" />
+		<Unit filename="../../src/terminal_output_cleaner.h" />
 		<Unit filename="manifest.xml" />
 		<Extensions />
 	</Project>

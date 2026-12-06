@@ -71,7 +71,7 @@ ogre-next-v3-0-mingw.patch
 Those are the patches we got from manual testing. We will them apply here with `WinPatchApply` using `ogre-next-deps-mingw` and `ogre-next-v3-0-mingw` as ID's, without the `.patch` extension. Don't touch the apple patches in `src/plugins/scriptedwizard/resources/patches`, otherwise we break the Mac installation.
 
 
-## 1. `src/plugins/scriptedwizard/resources/config.script` - make the wizard appear on Windows
+## 1. `src/plugins/scriptedwizard/resources/config.script` - make the wizard appear on Windows => done
 
 The OGRE-Next registration is currently inside:
 
@@ -93,7 +93,7 @@ The aim is to make this appear in Code::Blocks on Windows.
 ```text
 File -> New -> Project -> OGRE-Next project
 ```
-## 2. Time to check
+## 2. Time to check => Done
 
 This is supposed to build the whole IDE. If it fails, use `README.windows.md`. Good luck. 
 
@@ -116,7 +116,7 @@ cd ..
 `File -> New -> Project` lists `OGRE-Next project`. Clicking it opens the mac pages, because we haven't changed the actual wizard. Indeed, we haven't touched `src/plugins/scriptedwizard/resources/ogre-next/wizard.script`, we've only enabled it.
 
 
-## 3. Welcome page
+## 3. Welcome page => Done
 
 Now we are going for the actual Wizard. Open `src/plugins/scriptedwizard/resources/ogre-next/wizard.script`. At the top, the comment says `macOS only.` Change that to `macOS and Windows.`
 
@@ -157,7 +157,7 @@ if (PLATFORM == PLATFORM_MSW)
 Time to look. Apply the build recipe in Section 2 and take a look at `File -> New -> Project -> OGRE-Next project`. It shows the welcome text. Press Cancel.
 
 
-## 4. wingit.h and wingit.cpp: Enable the wizard to drive git for ogre-next 
+## 4. wingit.h and wingit.cpp: Enable the wizard to drive git for ogre-next  => DONE
 
 The wizard will do what we did manually before. The first step is to teach it to use git for downloading ogre-next-deps and ogre-next.
 
@@ -602,7 +602,7 @@ size_t m_step;
 The two vectors and `m_step` are members, so they go with the other members, not inside a function. 
 
 
-### Squirrel binding
+### Squirrel binding => DONE
 
 Open `wiz.cpp`. Find `Wiz_WinGitClone`. Paste this immediately after its closing brace:
 
@@ -779,6 +779,8 @@ After the wizard git step, check also whether `C:\Users\<you>\AppData\Local\code
 
 If you want, update the welcome message so it no longer says the wizard does nothing.
 
+
+========= DONE UP TO HERE =============================================
 
 ## 6. Teach the Wizard to apply the Patches
 

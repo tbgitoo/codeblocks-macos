@@ -232,6 +232,7 @@
 					<Add directory="include/scripting/include" />
 					<Add directory="include/tinyxml" />
 					<Add directory="sdk/wxscintilla/include" />
+					<Add directory="src" />
 				</Compiler>
 				<Linker>
 					<Add option="-Wl,--enable-auto-image-base" />
@@ -4315,9 +4316,11 @@
 		</Unit>
 		<Unit filename="src/terminal_output_cleaner.cpp">
 			<Option target="src" />
+			<Option target="Arduino" />
 		</Unit>
 		<Unit filename="src/terminal_output_cleaner.h">
 			<Option target="src" />
+			<Option target="Arduino" />
 		</Unit>
 		<Unit filename="src/main.cpp">
 			<Option target="src" />
