@@ -11,7 +11,7 @@
 #include "manager.h"
 #include "macrosmanager.h"
 
-#include <set>
+#include <algorithm>
 #include <wx/filefn.h>
 #include <wx/process.h>
 
@@ -255,9 +255,79 @@ bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxSt
     return true;
 }
 
-bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
-                                                 std::vector<wxString>& outPorts,
-                                                 wxString& errorOut)
+namespace
+{
+    static wxString ExtractFirstMatchingBoardName(const wxString& detectedPortObject)
+    {
+        const wxString mbKey = "\"matching_boards\"";
+        const int mbAt = detectedPortObject.Find(mbKey);
+        if (mbAt == -1)
+            return wxEmptyString;
+
+        wxString mbRest = detectedPortObject.Mid(mbAt + mbKey.Length());
+        const int mbColonAt = mbRest.Find(":");
+        if (mbColonAt == -1)
+            return wxEmptyString;
+
+        mbRest = mbRest.Mid(mbColonAt + 1);
+        const int mbBracketRel = mbRest.Find("[");
+        if (mbBracketRel == -1)
+            return wxEmptyString;
+
+        const size_t mbArrayStart = static_cast<size_t>(mbAt + mbKey.Length() + mbColonAt + 1 + mbBracketRel);
+        const wxString mbArrayText = JsonExtractArrayAt(detectedPortObject, mbArrayStart);
+        if (mbArrayText.IsEmpty() || mbArrayText.Length() < 3)
+            return wxEmptyString;
+
+        const int firstBrace = mbArrayText.Find("{");
+        if (firstBrace == -1)
+            return wxEmptyString;
+
+        const wxString mbObjText = JsonExtractObjectAt(mbArrayText, static_cast<size_t>(firstBrace));
+        if (mbObjText.IsEmpty())
+            return wxEmptyString;
+
+        return JsonExtractQuotedStringValue(mbObjText, "name");
+    }
+
+    static bool HasMatchingBoards(const wxString& detectedPortObject)
+    {
+        return !ExtractFirstMatchingBoardName(detectedPortObject).IsEmpty();
+    }
+
+    static int PortSortRank(const wxString& address,
+                            const wxString& label,
+                            const wxString& portObject,
+                            bool hasMatchingBoard)
+    {
+        const wxString addrLower = address.Lower();
+        const wxString labelLower = label.Lower();
+        const wxString blobLower = portObject.Lower();
+
+        if (hasMatchingBoard)
+            return 0;
+
+        if (blobLower.Contains("\"vid\"") || blobLower.Contains("\"manufacturer\""))
+            return 1;
+
+        if (addrLower.Contains("usbmodem")
+            || addrLower.Contains("usbserial")
+            || addrLower.Contains("wchusbserial")
+            || addrLower.Contains("slab_usart"))
+            return 2;
+
+        if (addrLower.Contains("bluetooth")
+            || labelLower.Contains("bluetooth")
+            || addrLower.Contains("debug-console"))
+            return 4;
+
+        return 3;
+    }
+} // namespace
+
+bool CollectSerialPortsFromBoardListJson(const wxString& json,
+                                         std::vector<ArduinoBoardListPortEntry>& outPorts,
+                                         wxString& errorOut)
 {
     outPorts.clear();
     errorOut.clear();
@@ -308,7 +378,6 @@ bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
         return false;
     }
 
-    std::set<wxString> unique;
     size_t cursor = 0;
     while (cursor < dpArrayText.Length())
     {
@@ -323,6 +392,7 @@ bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
             break;
 
         wxString portAddress;
+        wxString portLabel;
         const wxString portNeedle = "\"port\"";
         const int portAt = objText.Find(portNeedle);
         if (portAt != -1)
@@ -334,18 +404,48 @@ bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
                 const size_t portStart = static_cast<size_t>(portAt + portNeedle.Length() + portBraceRel);
                 const wxString portObjText = JsonExtractObjectAt(objText, portStart);
                 if (!portObjText.IsEmpty())
+                {
                     portAddress = JsonExtractQuotedStringValue(portObjText, "address");
+                    portLabel = JsonExtractQuotedStringValue(portObjText, "label");
+                }
             }
         }
 
         if (!portAddress.IsEmpty())
-            unique.insert(portAddress);
+        {
+            const wxString boardName = ExtractFirstMatchingBoardName(objText);
+            const bool hasBoard = !boardName.IsEmpty() || HasMatchingBoards(objText);
+
+            bool duplicate = false;
+            for (const ArduinoBoardListPortEntry& existing : outPorts)
+            {
+                if (existing.address == portAddress)
+                {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (!duplicate)
+            {
+                ArduinoBoardListPortEntry entry;
+                entry.address = portAddress;
+                entry.label = portLabel;
+                entry.boardName = boardName;
+                entry.sortRank = PortSortRank(portAddress, portLabel, objText, hasBoard);
+                outPorts.push_back(entry);
+            }
+        }
 
         cursor = objStart + objText.Length();
     }
 
-    for (const wxString& p : unique)
-        outPorts.push_back(p);
+    std::sort(outPorts.begin(), outPorts.end(),
+              [](const ArduinoBoardListPortEntry& a, const ArduinoBoardListPortEntry& b)
+              {
+                  if (a.sortRank != b.sortRank)
+                      return a.sortRank < b.sortRank;
+                  return a.address < b.address;
+              });
 
     return true;
 }

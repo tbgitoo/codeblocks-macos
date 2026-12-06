@@ -61,7 +61,7 @@ void ArduinoSerialMonitorSession::SetState(ArduinoMonitorConnectionState state)
 
 void ArduinoSerialMonitorSession::RefreshPortList()
 {
-    m_ports.clear();
+    m_portEntries.clear();
     const ArduinoCliResolveResult rr = ResolveConfiguredArduinoCliExecutable();
     if (!rr.ok)
     {
@@ -80,14 +80,14 @@ void ArduinoSerialMonitorSession::RefreshPortList()
     }
 
   wxString parseErr;
-    if (!CollectSerialPortAddressesFromBoardListJson(json, m_ports, parseErr))
+    if (!CollectSerialPortsFromBoardListJson(json, m_portEntries, parseErr))
     {
         if (m_ui.onStatusMessage)
             m_ui.onStatusMessage(parseErr);
         return;
     }
 
-    if (m_ports.empty() && m_ui.onStatusMessage)
+    if (m_portEntries.empty() && m_ui.onStatusMessage)
         m_ui.onStatusMessage(_("No serial ports reported by arduino-cli board list."));
 }
 
@@ -175,6 +175,53 @@ bool ArduinoSerialMonitorSession::Connect(const wxString& port, int baudRate)
     if (m_ui.onStatusMessage)
         m_ui.onStatusMessage(_("Monitor running."));
     return true;
+}
+
+bool ArduinoSerialMonitorSession::IsConnectedToPort(const wxString& port) const
+{
+    if (port.IsEmpty())
+        return false;
+
+    if (m_state != ArduinoMonitorConnectionState::Connected
+        && m_state != ArduinoMonitorConnectionState::Connecting)
+        return false;
+
+    return m_connectedPort == port;
+}
+
+void ArduinoSerialMonitorSession::DisconnectForUpload()
+{
+    if (m_state == ArduinoMonitorConnectionState::Disconnected
+        || m_state == ArduinoMonitorConnectionState::Disconnecting)
+        return;
+
+    SetState(ArduinoMonitorConnectionState::Disconnecting);
+
+    StopRecording(true, false);
+
+    if (m_process)
+    {
+        m_process->PollStreams([this](const uint8_t* d, size_t n, bool err) { OnProcessChunk(d, n, err); });
+        m_process->TerminateChild();
+        m_process = nullptr;
+    }
+    else if (m_procHandle && *m_procHandle)
+    {
+        (*m_procHandle)->PollStreams([this](const uint8_t* d, size_t n, bool err) { OnProcessChunk(d, n, err); });
+        (*m_procHandle)->TerminateChild();
+    }
+
+    for (int i = 0; i < 400; ++i)
+    {
+        PollProcess();
+        wxSafeYield();
+        if (!m_procHandle || *m_procHandle == nullptr)
+            break;
+    }
+
+    m_utf8Pending.clear();
+    m_process = nullptr;
+    SetState(ArduinoMonitorConnectionState::Disconnected);
 }
 
 void ArduinoSerialMonitorSession::Disconnect()
@@ -438,8 +485,8 @@ wxString ArduinoSerialMonitorSession::ResolveRecordingDirectory(wxWindow* dialog
 
     wxDirDialog dlg(dialogParent ? dialogParent : m_uiAnchor,
                     _("Choose a folder for standalone serial recordings"),
-                    wxEmptyString,
-                    wxDD_DEFAULT_STYLE | wxDD_DIR_MUST_EXIST);
+                    m_standaloneRecordingRoot,
+                    wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON);
     if (dlg.ShowModal() != wxID_OK)
     {
         cancelled = true;
@@ -497,7 +544,7 @@ bool ArduinoSerialMonitorSession::StartRecordingInterval(wxWindow* dialogParent)
     return true;
 }
 
-void ArduinoSerialMonitorSession::StopRecording(bool finalizeMetadata)
+void ArduinoSerialMonitorSession::StopRecording(bool finalizeMetadata, bool syncRecordingUi)
 {
     if (!m_recordingActive && !m_recordingFile)
         return;
@@ -511,7 +558,7 @@ void ArduinoSerialMonitorSession::StopRecording(bool finalizeMetadata)
         WriteSidecarMetadata(true);
 
     m_recordingActive = false;
-  if (m_ui.onRecordingChanged)
+    if (syncRecordingUi && m_ui.onRecordingChanged)
         m_ui.onRecordingChanged(false);
 }
 

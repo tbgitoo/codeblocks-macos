@@ -9,11 +9,14 @@
 #include "cbplugin.h"
 
 #include "ArduinoRunner.h"
+#include "ArduinoUploadMonitorCoordinator.h"
+
+#include <cstdint>
 
 class ArduinoSerialMonitorPane;
 class TextCtrlLogger;
 
-class ArduinoPlugin : public cbPlugin
+class ArduinoPlugin : public cbPlugin, public ArduinoUploadMonitorCoordinator
 {
 public:
     ArduinoPlugin();
@@ -26,7 +29,35 @@ public:
     void OnRelease(bool appShutDown) override;
     void BuildMenu(wxMenuBar* menuBar) override;
 
+    bool PrepareUploadReleaseMonitor(const wxString& uploadPort, uint64_t& outGeneration) override;
+    void OnUploadLaunchFailed(uint64_t generation) override;
+    void OnUploadFinished(int exitStatus, const wxString& uploadPort, uint64_t generation) override;
+
 private:
+    enum class UploadMonitorPreState
+    {
+        None,
+        MonitorDisconnected,
+        MonitorOtherPort,
+        MonitorSamePortReleased
+    };
+
+    struct UploadCoordinationState
+    {
+        uint64_t generation = 0;
+        wxString uploadPort;
+        UploadMonitorPreState pre = UploadMonitorPreState::None;
+        bool recordingIntent = false;
+        bool suppressPostUploadReconnect = false;
+    };
+
+    void ShowSerialMonitorPane();
+    void RestoreMonitorAfterFailedUpload(uint64_t generation);
+    void CompleteSuccessfulUpload(uint64_t generation, const wxString& uploadPort);
+    void OnSerialMonitorUserDisconnectDuringUpload();
+
+    UploadCoordinationState m_uploadCoord;
+    uint64_t m_uploadCoordNextGeneration = 0;
     ArduinoRunner m_runner;
     bool m_runnerRegistered = false;
 

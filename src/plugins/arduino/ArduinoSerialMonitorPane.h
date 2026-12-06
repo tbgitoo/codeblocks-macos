@@ -8,6 +8,8 @@
 
 #include "ArduinoSerialMonitorSession.h"
 
+#include <functional>
+
 #include <wx/panel.h>
 
 class wxButton;
@@ -24,6 +26,15 @@ public:
     ~ArduinoSerialMonitorPane() override;
 
     void ShutdownSession();
+
+    bool IsMonitoring() const;
+    bool IsConnectedToPort(const wxString& port) const;
+    void DisconnectForUpload();
+    bool ConnectToPort(const wxString& portAddress);
+    bool ConnectToPortWithRecording(const wxString& portAddress, bool resumeRecording);
+    bool GetRecordingIntent() const;
+    int SelectedBaudRate() const;
+    void SetUserDisconnectDuringUploadCallback(std::function<void()> callback);
 
 private:
     void BuildUi();
@@ -52,6 +63,8 @@ private:
     wxChoice* m_lineEndingChoice = nullptr;
     wxButton* m_sendBtn = nullptr;
     wxCheckBox* m_recordCheck = nullptr;
+
+    std::function<void()> m_userDisconnectDuringUpload;
 
     static constexpr size_t kDisplayCharLimit = 1048576;
 

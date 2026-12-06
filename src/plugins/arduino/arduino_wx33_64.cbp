@@ -68,6 +68,7 @@
 		<Unit filename="ArduinoMonitorProcess.h" />
 		<Unit filename="ArduinoRunner.cpp" />
 		<Unit filename="ArduinoRunner.h" />
+		<Unit filename="ArduinoUploadMonitorCoordinator.h" />
 		<Unit filename="ArduinoSerialMonitorPane.cpp" />
 		<Unit filename="ArduinoSerialMonitorPane.h" />
 		<Unit filename="ArduinoSerialMonitorSession.cpp" />

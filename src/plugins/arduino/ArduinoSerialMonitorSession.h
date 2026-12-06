@@ -7,6 +7,7 @@
 #define ARDUINO_SERIAL_MONITOR_SESSION_H
 
 #include "ArduinoMonitorProcess.h"
+#include "arduino_cli_shared.h"
 
 #include <functional>
 #include <vector>
@@ -56,16 +57,21 @@ public:
 
     ArduinoMonitorConnectionState GetState() const { return m_state; }
     bool IsRecording() const { return m_recordingActive; }
+    wxString GetConnectedPort() const { return m_connectedPort; }
+    int GetConnectedBaud() const { return m_connectedBaud; }
+    bool IsConnectedToPort(const wxString& port) const;
 
     void RefreshPortList();
-    const std::vector<wxString>& GetPorts() const { return m_ports; }
+    const std::vector<ArduinoBoardListPortEntry>& GetPortEntries() const { return m_portEntries; }
 
     bool Connect(const wxString& port, int baudRate);
     void Disconnect();
+    /// Upload coordination: finalize recording, terminate monitor, wait for child exit.
+    void DisconnectForUpload();
     bool SendText(const wxString& text, ArduinoMonitorLineEnding ending);
 
     bool ToggleRecording(bool wantOn, wxWindow* dialogParent);
-    void StopRecording(bool finalizeMetadata);
+    void StopRecording(bool finalizeMetadata, bool syncRecordingUi = true);
 
     void PollProcess();
     void Shutdown();
@@ -88,7 +94,7 @@ private:
     UiCallbacks m_ui;
 
     ArduinoMonitorConnectionState m_state = ArduinoMonitorConnectionState::Disconnected;
-    std::vector<wxString> m_ports;
+    std::vector<ArduinoBoardListPortEntry> m_portEntries;
     wxString m_cliExe;
     wxString m_connectedPort;
     int m_connectedBaud = 9600;

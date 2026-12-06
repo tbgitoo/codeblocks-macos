@@ -22,9 +22,20 @@ ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable();
 /// Run `arduino-cli board list --format json` and return combined stdout.
 bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut);
 
-/// Collect unique serial port addresses from board list JSON (no FQBN filter).
-bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
-                                                 std::vector<wxString>& outPorts,
-                                                 wxString& errorOut);
+/// One serial port entry from `arduino-cli board list --format json`.
+struct ArduinoBoardListPortEntry
+{
+    wxString address;
+    wxString label;
+    /// First matching board human name when `matching_boards` is present.
+    wxString boardName;
+    int sortRank = 3;
+};
+
+/// Collect serial ports from board list JSON (no FQBN filter).
+/// Likely Arduino / board-associated ports are sorted before generic serial ports.
+bool CollectSerialPortsFromBoardListJson(const wxString& json,
+                                         std::vector<ArduinoBoardListPortEntry>& outPorts,
+                                         wxString& errorOut);
 
 #endif // ARDUINO_CLI_SHARED_H

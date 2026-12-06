@@ -8,6 +8,9 @@
 
 #include "cbrunner.h"
 
+#include <cstdint>
+
+class ArduinoUploadMonitorCoordinator;
 class cbProject;
 class ProjectBuildTarget;
 class PipedProcess;
@@ -23,6 +26,10 @@ public:
     bool Accepts(const cbProject* project) const override;
     bool IsUploadActive() const { return m_uploadPvThis && *m_uploadPvThis != nullptr; }
     void SetUploadLogIndex(int uploadLogIndex) { m_uploadLogIndex = uploadLogIndex; }
+    void SetUploadMonitorCoordinator(ArduinoUploadMonitorCoordinator* coordinator)
+    {
+        m_uploadCoordinator = coordinator;
+    }
     cbRunnerRunResult Prepare(cbProject* project,
                                ProjectBuildTarget* target,
                                cbRunnerLog* log) override;
@@ -51,6 +58,9 @@ private:
     // Step 7C: log forwarding destination (owned by Code::Blocks log infrastructure).
     // Non-negative index means the Upload log is registered and safe to append to.
     int m_uploadLogIndex = -1;
+
+    ArduinoUploadMonitorCoordinator* m_uploadCoordinator = nullptr;
+    uint64_t m_activeUploadGeneration = 0;
 };
 
 #endif // ARDUINO_RUNNER_H

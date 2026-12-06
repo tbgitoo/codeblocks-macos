@@ -7,6 +7,8 @@
 
 #include "ArduinoRunner.h"
 
+#include "ArduinoUploadMonitorCoordinator.h"
+
 #include <tinyxml.h>
 
 #include "cbproject.h"
@@ -31,8 +33,14 @@ namespace
     class ArduinoUploadEventHandler : public wxEvtHandler
     {
     public:
-        explicit ArduinoUploadEventHandler(int uploadLogIndex)
-            : m_uploadLogIndex(uploadLogIndex)
+        ArduinoUploadEventHandler(ArduinoUploadMonitorCoordinator* coordinator,
+                                  int uploadLogIndex,
+                                  const wxString& uploadPort,
+                                  uint64_t generation)
+            : m_coordinator(coordinator),
+              m_uploadLogIndex(uploadLogIndex),
+              m_uploadPort(uploadPort),
+              m_generation(generation)
         {
         }
 
@@ -60,13 +68,20 @@ namespace
                     m_uploadLogIndex,
                     Logger::info);
             }
+
+            if (m_coordinator && !Manager::IsAppShuttingDown())
+                m_coordinator->OnUploadFinished(status, m_uploadPort, m_generation);
+
             delete this;
         }
 
         DECLARE_EVENT_TABLE()
 
     private:
+        ArduinoUploadMonitorCoordinator* m_coordinator = nullptr;
         int m_uploadLogIndex = -1;
+        wxString m_uploadPort;
+        uint64_t m_generation = 0;
     };
 
     BEGIN_EVENT_TABLE(ArduinoUploadEventHandler, wxEvtHandler)
@@ -783,6 +798,24 @@ cbRunnerRunResult ArduinoRunner::Run()
         wxT("\"") + cliExePath + wxT("\" upload --input-dir \"") + artifactDir +
         wxT("\" -p ") + port;
 
+    uint64_t uploadGeneration = 0;
+    if (m_uploadCoordinator)
+    {
+        if (!m_uploadCoordinator->PrepareUploadReleaseMonitor(port, uploadGeneration))
+        {
+            if (m_uploadLogIndex >= 0)
+                Manager::Get()->GetLogManager()->Log(
+                    _("Arduino upload aborted: could not release the Serial Monitor port."),
+                    m_uploadLogIndex,
+                    Logger::error);
+            else
+                Manager::Get()->GetLogManager()->Log(
+                    _("Arduino upload aborted: could not release the Serial Monitor port."));
+            return cbRunnerRunResult::Failed;
+        }
+    }
+    m_activeUploadGeneration = uploadGeneration;
+
     // Arduino Upload log header (start + exact command).
     if (m_uploadLogIndex >= 0)
     {
@@ -802,7 +835,10 @@ cbRunnerRunResult ArduinoRunner::Run()
     // on termination, even if the Runner object is released later.
     m_uploadPvThis = new PipedProcess*(nullptr);
 
-    auto* handler = new ArduinoUploadEventHandler(m_uploadLogIndex);
+    auto* handler = new ArduinoUploadEventHandler(m_uploadCoordinator,
+                                                  m_uploadLogIndex,
+                                                  port,
+                                                  uploadGeneration);
     PipedProcess* proc = new PipedProcess(m_uploadPvThis, handler, idArduinoUploadProcess, true, wxEmptyString);
     *m_uploadPvThis = proc;
 
@@ -819,6 +855,10 @@ cbRunnerRunResult ArduinoRunner::Run()
         }
         delete m_uploadPvThis;
         m_uploadPvThis = nullptr;
+
+        if (m_uploadCoordinator)
+            m_uploadCoordinator->OnUploadLaunchFailed(uploadGeneration);
+        m_activeUploadGeneration = 0;
 
         if (m_uploadLogIndex >= 0)
             Manager::Get()->GetLogManager()->Log(_("Arduino upload launch failed."), m_uploadLogIndex, Logger::error);

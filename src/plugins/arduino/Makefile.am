@@ -21,6 +21,7 @@ libarduino_la_SOURCES = \
 noinst_HEADERS = \
 	arduino.h \
 	ArduinoRunner.h \
+	ArduinoUploadMonitorCoordinator.h \
 	arduino_cli_shared.h \
 	ArduinoMonitorProcess.h \
 	ArduinoSerialMonitorPane.h \

@@ -9,12 +9,23 @@
 
 #include <wx/button.h>
 #include <wx/choice.h>
+#include <wx/clntdata.h>
 #include <wx/sizer.h>
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 
 namespace
 {
+    wxString PortAddressFromChoice(wxChoice* choice, unsigned index)
+    {
+        if (!choice || index >= choice->GetCount())
+            return wxEmptyString;
+        if (wxStringClientData* cd =
+                dynamic_cast<wxStringClientData*>(choice->GetClientObject(index)))
+            return cd->GetData();
+        return wxEmptyString;
+    }
+
     wxString ConnectionStateLabel(ArduinoMonitorConnectionState state)
     {
         switch (state)
@@ -68,6 +79,92 @@ ArduinoSerialMonitorPane::~ArduinoSerialMonitorPane()
 void ArduinoSerialMonitorPane::ShutdownSession()
 {
     m_session.Shutdown();
+}
+
+bool ArduinoSerialMonitorPane::IsMonitoring() const
+{
+    const ArduinoMonitorConnectionState st = m_session.GetState();
+    return st == ArduinoMonitorConnectionState::Connected
+           || st == ArduinoMonitorConnectionState::Connecting;
+}
+
+bool ArduinoSerialMonitorPane::IsConnectedToPort(const wxString& port) const
+{
+    return m_session.IsConnectedToPort(port);
+}
+
+void ArduinoSerialMonitorPane::DisconnectForUpload()
+{
+    m_session.DisconnectForUpload();
+}
+
+bool ArduinoSerialMonitorPane::GetRecordingIntent() const
+{
+    return m_recordCheck && m_recordCheck->GetValue();
+}
+
+int ArduinoSerialMonitorPane::SelectedBaudRate() const
+{
+    long baud = 9600;
+    if (m_baudChoice && m_baudChoice->GetSelection() != wxNOT_FOUND)
+        m_baudChoice->GetStringSelection().ToLong(&baud);
+    return static_cast<int>(baud);
+}
+
+void ArduinoSerialMonitorPane::SetUserDisconnectDuringUploadCallback(std::function<void()> callback)
+{
+    m_userDisconnectDuringUpload = std::move(callback);
+}
+
+bool ArduinoSerialMonitorPane::ConnectToPort(const wxString& portAddress)
+{
+    return ConnectToPortWithRecording(portAddress, false);
+}
+
+bool ArduinoSerialMonitorPane::ConnectToPortWithRecording(const wxString& portAddress, bool resumeRecording)
+{
+    if (portAddress.IsEmpty())
+        return false;
+
+    if (m_session.IsConnectedToPort(portAddress))
+    {
+        if (resumeRecording && !m_session.IsRecording())
+        {
+            if (!m_session.ToggleRecording(true, this))
+                return false;
+        }
+        return true;
+    }
+
+    if (m_session.GetState() != ArduinoMonitorConnectionState::Disconnected
+        && m_session.GetState() != ArduinoMonitorConnectionState::Error)
+        return false;
+
+    m_session.RefreshPortList();
+    RefreshPortChoices();
+
+    if (m_portChoice)
+    {
+        int match = wxNOT_FOUND;
+        for (unsigned i = 0; i < m_portChoice->GetCount(); ++i)
+        {
+            if (PortAddressFromChoice(m_portChoice, i) == portAddress)
+            {
+                match = static_cast<int>(i);
+                break;
+            }
+        }
+        if (match != wxNOT_FOUND)
+            m_portChoice->SetSelection(match);
+    }
+
+    if (!m_session.Connect(portAddress, SelectedBaudRate()))
+        return false;
+
+    if (resumeRecording && !m_session.IsRecording())
+        return m_session.ToggleRecording(true, this);
+
+    return true;
 }
 
 void ArduinoSerialMonitorPane::BuildUi()
@@ -199,12 +296,32 @@ void ArduinoSerialMonitorPane::RefreshPortChoices()
     if (!m_portChoice)
         return;
 
-    const wxString previous = m_portChoice->GetStringSelection();
-    m_portChoice->Clear();
-    for (const wxString& p : m_session.GetPorts())
-        m_portChoice->Append(p);
+    wxString previousAddress;
+    const int prevSel = m_portChoice->GetSelection();
+    if (prevSel != wxNOT_FOUND)
+        previousAddress = PortAddressFromChoice(m_portChoice, static_cast<unsigned>(prevSel));
 
-    int sel = m_portChoice->FindString(previous);
+    m_portChoice->Clear();
+    for (const ArduinoBoardListPortEntry& entry : m_session.GetPortEntries())
+    {
+        wxString display = entry.address;
+        if (!entry.boardName.IsEmpty())
+            display += wxString(" — ") + entry.boardName;
+        m_portChoice->Append(display, new wxStringClientData(entry.address));
+    }
+
+    int sel = wxNOT_FOUND;
+    if (!previousAddress.IsEmpty())
+    {
+        for (unsigned i = 0; i < m_portChoice->GetCount(); ++i)
+        {
+            if (PortAddressFromChoice(m_portChoice, i) == previousAddress)
+            {
+                sel = static_cast<int>(i);
+                break;
+            }
+        }
+    }
     if (sel == wxNOT_FOUND && m_portChoice->GetCount() > 0)
         sel = 0;
     if (sel != wxNOT_FOUND)
@@ -233,7 +350,10 @@ void ArduinoSerialMonitorPane::OnConnect(wxCommandEvent& /*event*/)
     if (!m_portChoice || m_portChoice->GetSelection() == wxNOT_FOUND)
         return;
 
-    wxString port = m_portChoice->GetStringSelection();
+    const int sel = m_portChoice->GetSelection();
+    wxString port = PortAddressFromChoice(m_portChoice, static_cast<unsigned>(sel));
+    if (port.IsEmpty())
+        port = m_portChoice->GetStringSelection();
     long baud = 9600;
     if (m_baudChoice && m_baudChoice->GetSelection() != wxNOT_FOUND)
         m_baudChoice->GetStringSelection().ToLong(&baud);
@@ -243,6 +363,8 @@ void ArduinoSerialMonitorPane::OnConnect(wxCommandEvent& /*event*/)
 
 void ArduinoSerialMonitorPane::OnDisconnect(wxCommandEvent& /*event*/)
 {
+    if (m_userDisconnectDuringUpload)
+        m_userDisconnectDuringUpload();
     m_session.Disconnect();
 }
 

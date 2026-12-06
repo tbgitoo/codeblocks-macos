@@ -2,18 +2,33 @@
 
 ## Status
 
-Implementation is pending (remainder of Arduino Serial Monitor ownership moved out of v4.4 into v4.4.1).
+v4.4.1: IN PROGRESS, NOT RELEASED.
+
+M1:
+IMPLEMENTED - existing dockable UI shell.
+
+M2-M6:
+IMPLEMENTED - PRINCIPAL MACOS RUNTIME ACCEPTANCE PASS.
+
+M7:
+NOT IMPLEMENTED - Upload/monitor coordination.
+
+M8:
+PENDING - broader acceptance and regression.
+
+WINDOWS:
+Pipe-based Serial Monitor runtime acceptance pending.
 
 Scope note:
 - v4.4 ships without Serial Monitor functionality.
 - v4.4.1 owns the Serial Monitor product feature.
-- Step 12A’s inert dockable pane existed during v4.4 development and is now a required product artifact, but it remains “inert” only until later steps connect it to real serial behavior.
+- Step 12A’s inert dockable pane existed during v4.4 development and is now a required product artifact; in v4.4.1 it is connected to real serial behavior via M2-M6.
 
 ## Architectural decision (release strategy)
 
 - v4.4 ships without Serial Monitor functionality.
 - v4.4.1 introduces Arduino Serial Monitor functionality as a standalone IDE facility.
-- v4.4.1 preferred initial transport candidate is an independent `arduino-cli monitor` subprocess with managed stdin/stdout/stderr pipes (no ProgramConsole Run/Debug session reuse; no gRPC/Protobuf integration in initial scope; no native serial transport abstraction).
+- v4.4.1 Serial Monitor production transport uses an independent `arduino-cli monitor` subprocess with managed stdin/stdout/stderr pipes (no ProgramConsole Run/Debug session reuse; no gRPC/Protobuf integration in initial scope; no native serial transport abstraction).
 - v2.0.1 extends Program Console to Windows with ConPTY as future infrastructure.
 - ConPTY infrastructure remains valuable for ordinary integrated Run/Debug on Windows, but it is not a prerequisite for Serial Monitor transport in v4.4.1.
 - v4.4.1 may subsequently consume v2.0.1 infrastructure after the ConPTY extension is proven.
@@ -77,7 +92,7 @@ Upload coordination (future step integration boundary):
 
 Transport decision (supersedes previous console routing):
 - v4.4.1 does not introduce ConPTY and does not introduce gRPC/Protobuf in this initial scope.
-- The preferred initial transport candidate is the independent `arduino-cli monitor` subprocess hosted by the plugin with managed stdin/stdout/stderr pipes.
+- The production transport in v4.4.1 is the independent `arduino-cli monitor` subprocess hosted by the plugin with managed stdin/stdout/stderr pipes.
 - Historical rationale (superseded): earlier drafts relied on the platform console mechanisms already used by Code::Blocks; this is no longer an active routing requirement for v4.4.1’s initial transport.
 
 ## Step 12A baseline (UI artifact and invariants)
@@ -131,7 +146,7 @@ Updated macOS transport feasibility (completed experiments):
 
 M1. Step 12A
 - Inert dockable pane exists (menu + inert pane visibility + `Not connected`).
-- Status: IMPLEMENTED as UI shell (product artifact), but production behavior remains subject to its existing acceptance criteria.
+- Status: IMPLEMENTED - UI shell (pane exists and is reachable through `View -> Arduino Serial Monitor`).
 
 M2. Step 12B
 - Standalone port selection and Connect/Disconnect.
@@ -142,7 +157,23 @@ M2. Step 12B
   - Process startup and exit observation.
   - Connection-state transitions.
   - Deterministic Disconnect behavior.
-- Not implemented by this plan edit.
+- Status: IMPLEMENTED - PRINCIPAL MACOS RUNTIME PASS.
+- Manual runtime evidence (macOS, Apple Silicon):
+  - Test environment:
+    - Arduino CLI: `1.6.0`
+    - Physical board: Arduino Mega (Mega 2560), FQBN `arduino:avr:mega`
+    - Observed serial port: `/dev/cu.usbmodem2101` (transient runtime information)
+    - Baud rate: `9600`
+  - Test firmware behavior (built/uploaded via Code::Blocks v4.4):
+    - Emits `Hello World` periodically.
+    - Accepts `PING` and responds with `PONG`.
+    - Recognizes command termination using CR/LF/CRLF.
+  - The user opened the actual Arduino Serial Monitor pane inside Code::Blocks.
+  - The pane displayed the discovered Arduino Mega port, baud-rate selection, Connect/Disconnect controls, and connection status.
+  - Connection succeeded and the pane reported: `"Monitor running."`
+  - The user subsequently tested Disconnect and then Disconnect+Reconnect successfully.
+  - Reception resumed after reconnecting.
+  - Not claimed: unexpected-disconnect handling or long-duration stress testing.
 
 M3. Step 12C
 - Receive and display incoming serial bytes.
@@ -152,7 +183,12 @@ M3. Step 12C
   - Byte-preserving receive boundary (candidate RX stream is stdout bytes; text decode only for display).
   - Do not assume complete line boundaries.
   - No use of ProgramConsolePanel as the byte-stream source.
-- Not implemented by this plan edit.
+- Status: IMPLEMENTED - PRINCIPAL MACOS RUNTIME PASS.
+- Manual runtime evidence (macOS):
+  - The actual Code::Blocks Serial Monitor displayed incremental Arduino output.
+  - Observed: `Hello World` printed repeatedly while the monitor remained connected.
+  - Status: M3 - PRINCIPAL MACOS RUNTIME PASS.
+  - Not claimed: arbitrary binary transparency or malformed UTF-8 handling.
 
 M4. Step 12D
 - Send and line-ending selection.
@@ -161,12 +197,26 @@ M4. Step 12D
   - Exact None/LF/CR/CRLF byte suffix control.
   - No implicit newline insertion.
   - Managed stdin remains open between sends.
-- Not implemented by this plan edit.
+- Status: IMPLEMENTED - PRINCIPAL MACOS RUNTIME PASS (CRLF tested through production GUI).
+- Manual runtime evidence (macOS):
+  - In the actual Code::Blocks Serial Monitor Send field, the user entered: `PING`.
+  - The selected line ending was: `CRLF`.
+  - The user clicked Send.
+  - The Arduino responded: `PONG`.
+  - Clarification: earlier standalone Terminal experiments established the four planned Send line-ending behaviors, but this production GUI test explicitly demonstrated `CRLF` Send and `PONG` reception.
+  - Not claimed: each line-ending mode individually retested through the GUI.
 
 M5. Step 12E
 - Additional serial settings where needed by later requirements.
 - Scope preserved; do not invent settings unsupported by later requirements.
-- Not implemented by this plan edit.
+- Status: IMPLEMENTED - BASIC MACOS SETTINGS PASS.
+- Manual runtime evidence (macOS):
+  - The production pane exposed serial port selection, baud-rate selection, and line-ending selection.
+  - The user successfully used:
+    - Arduino Mega port
+    - `9600` baud
+    - `CRLF` Send mode.
+  - Not claimed: every selectable baud rate or setting has been individually tested.
 
 M6. Step 12F
 - Recording and sidecar JSON metadata.
@@ -177,8 +227,41 @@ M6. Step 12F
   - Sidecar JSON metadata.
   - Display trimming independent of recording content.
   - Safe flush/close and correct file closure on disconnect/Stop.
-- Keep standalone recording destination policy explicitly unresolved until Step 12F implementation.
-- Not implemented by this plan edit.
+- Status: IMPLEMENTED - PRINCIPAL MACOS RECORDING PASS.
+- Manual runtime evidence (macOS):
+  - The user enabled Record incoming.
+  - After receiving serial data, the user disabled recording.
+  - The implementation produced:
+    - `serial-20261206-113322.bin`
+    - `serial-20261206-113322.json`
+  - The user opened and inspected both files.
+  - Recording content observed in the `.bin`:
+    - multiple `Hello World` messages
+    - one `PONG` response
+  - The recording display did not contain:
+    - the transmitted `PING` command
+    - Arduino CLI connection banners
+    - IDE status messages
+  - This supports the intended incoming-only recording behavior for the tested ASCII serial traffic.
+- JSON sidecar evidence:
+  - `recordingStart`: `2026-12-06 11:33:22`
+  - `recordingEnd`: `2026-12-06 11:33:30`
+  - `port`: `/dev/cu.usbmodem2101`
+  - `baud`: `9600`
+  - `lineEnding`: `crlf`
+  - `recordingFile`: `serial-20261206-113322.bin`
+  - The recording interval was approximately eight seconds.
+  - The metadata correctly reflected the tested connection and recording interval.
+  - Project identity was absent, consistent with standalone monitoring.
+- Recording limitations (not verified):
+  - Arbitrary binary-byte fidelity.
+  - Multiple recording intervals in one session.
+  - Exclusive filename collision handling.
+  - Recording write-failure recovery.
+  - Recording during unexpected USB disconnect.
+  - Recording during application shutdown.
+  - Display trimming while recording.
+  - Long-duration recording stability.
 
 M7. Step 12G
 - Upload coordination / reacquire boundary.
@@ -187,7 +270,14 @@ M7. Step 12G
   - Different-port independence.
   - Monitor release/reacquire only when required by a verified connection conflict.
   - Recording interval separation and reconnection behavior preserved when Upload uses the monitored port.
-- Not implemented by this plan edit.
+- Status: NOT IMPLEMENTED - Upload/monitor coordination.
+- Required future behavior:
+  - Identify whether Upload targets the monitored port.
+  - Release monitor ownership only for a verified connection conflict.
+  - Perform Upload.
+  - Reacquire monitoring afterward when appropriate.
+  - Preserve recording interval boundaries.
+  - Avoid disconnecting monitoring for Upload to a different port.
 
 M8. Step 12H
 - Acceptance and regression.
@@ -198,7 +288,24 @@ M8. Step 12H
   - Application shutdown.
   - ProgramConsole Run/Debug regression.
   - Upload coordination regression.
-- Not marked complete based on the macOS standalone feasibility experiment.
+- Status: PENDING.
+- Principal macOS runtime evidence now established:
+  - Connect.
+  - Receive.
+  - Send.
+  - Recording.
+  - Disconnect.
+  - Reconnect.
+- Remaining broader acceptance includes:
+  - Windows pipe compatibility.
+  - Unexpected disconnect.
+  - Long-running process teardown.
+  - Recording error paths.
+  - Display trimming.
+  - Upload coordination.
+  - Shutdown with active monitoring.
+  - Cross-platform regression.
+- Not claimed: complete coverage of every edge case.
 
 ## Feasibility gate before M2 implementation
 
@@ -256,7 +363,7 @@ Deferred:
 ## Dependencies
 
 - Arduino plugin runtime facility remains in `src/plugins/arduino/`.
-- Standalone recording destination policy remains an explicit design decision to resolve before Step 12F implementation.
+- Standalone recording destination policy was exercised in the tested v4.4.1 standalone recording session; the JSON sidecar metadata matched the tested connection interval and showed no project identity, consistent with standalone monitoring.
 
 Future dependency:
 - v2.0.1 Program Console Windows ConPTY backend may be consumed later to improve console integration on Windows.
@@ -265,7 +372,7 @@ Future dependency:
 
 This section records completed macOS feasibility experiments for hosting `arduino-cli monitor` with **independent stdin/stdout/stderr pipes** on Apple Silicon. This is feasibility evidence only and does not constitute a final acceptance of the cross-platform transport architecture.
 
-This section also does **not** imply Serial Monitor implementation is completed in Code::Blocks v4.4.1. Recording, shutdown/lifecycle, and full error-path behavior remain outside the scope of “implemented”.
+This section records feasibility experiments only; it does not by itself validate full production lifecycle behavior in v4.4.1. The documented v4.4.1 manual GUI acceptance for M2–M6 is covered in the milestone set above, while shutdown/lifecycle recovery and broader error-path behavior remain outside the scope of the documented evidence.
 
 ### 1. MACOS EXPERIMENTAL ENVIRONMENT
 
@@ -309,6 +416,7 @@ IMPORTANT:
 - The sketch was manually uploaded through Code::Blocks.
 - Do not add the test sketch to the repository.
 - Do not modify production Arduino plugin code.
+This same firmware/sketch was used for the v4.4.1 macOS manual GUI runtime acceptance of M2–M6.
 
 ### 3. ORDINARY ARDUINO CLI MONITOR (interactive)
 
@@ -593,7 +701,7 @@ However:
 - Arbitrary binary-byte fidelity remains untested.
 - Unexpected disconnect behavior remains untested.
 - Long-running process shutdown remains untested.
-- Production recording has not been implemented.
+- Production recording behavior was implemented and manually verified for the documented macOS scenario (M6); broader edge cases remain unverified.
 
 Do not mark recording functionality complete.
 
@@ -626,7 +734,10 @@ Add or update a feasibility milestone equivalent to:
 - CROSS-PLATFORM TRANSPORT SELECTION:
   - IN PROGRESS - WINDOWS PIPE TEST PENDING.
 - SERIAL MONITOR IMPLEMENTATION:
-  - NOT STARTED beyond the existing inert UI pane.
+  - INTEGRATED AND MANUALLY RUNTIME-VERIFIED (macOS):
+    - M2–M6 principal outcomes completed.
+    - M7 upload coordination deferred.
+    - M8 broader acceptance pending.
 
 Do not mark v4.4.1 complete.
 Do not alter v4.4 release status.
@@ -676,5 +787,5 @@ Do not claim that the final architecture is settled.
 - Remaining limitations:
   - Arbitrary binary fidelity unverified
   - Disconnect/shutdown behavior unverified
-  - Production recording implementation not yet completed
+  - Production recording broader edge cases unverified
 
