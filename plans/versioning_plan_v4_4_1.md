@@ -7,17 +7,32 @@ v4.4.1: IN PROGRESS, NOT RELEASED.
 M1:
 IMPLEMENTED - existing dockable UI shell.
 
-M2-M6:
-IMPLEMENTED - PRINCIPAL MACOS RUNTIME ACCEPTANCE PASS.
+M2:
+IMPLEMENTED - MACOS RUNTIME PASS.
+
+M3:
+IMPLEMENTED - MACOS RUNTIME PASS.
+
+M4:
+IMPLEMENTED - MACOS RUNTIME PASS.
+
+M5:
+IMPLEMENTED - BASIC MACOS SETTINGS PASS.
+
+M6:
+IMPLEMENTED - MACOS RECORDING RUNTIME PASS.
 
 M7:
-NOT IMPLEMENTED - Upload/monitor coordination.
+IMPLEMENTED - MACOS UPLOAD COORDINATION RUNTIME PASS.
 
 M8:
-PENDING - broader acceptance and regression.
+MACOS PRINCIPAL ACCEPTANCE COMPLETE.
+WINDOWS ACCEPTANCE PENDING.
 
-WINDOWS:
-Pipe-based Serial Monitor runtime acceptance pending.
+Overall:
+v4.4.1 is functionally implemented and principally runtime-verified on Apple Silicon macOS.
+
+The release remains IN PROGRESS and NOT RELEASED.
 
 Scope note:
 - v4.4 ships without Serial Monitor functionality.
@@ -270,14 +285,22 @@ M7. Step 12G
   - Different-port independence.
   - Monitor release/reacquire only when required by a verified connection conflict.
   - Recording interval separation and reconnection behavior preserved when Upload uses the monitored port.
-- Status: NOT IMPLEMENTED - Upload/monitor coordination.
-- Required future behavior:
-  - Identify whether Upload targets the monitored port.
-  - Release monitor ownership only for a verified connection conflict.
-  - Perform Upload.
-  - Reacquire monitoring afterward when appropriate.
-  - Preserve recording interval boundaries.
-  - Avoid disconnecting monitoring for Upload to a different port.
+- Status: IMPLEMENTED - PRINCIPAL MACOS RUNTIME ACCEPTANCE PASS.
+- Manual runtime evidence (macOS, Apple Silicon):
+  - Upload and monitoring can be coordinated successfully.
+  - The monitor connection is released when required for Upload (same-port conflict).
+  - Upload completes successfully.
+  - After successful Upload, the Serial Monitor pane reconnects automatically and serial monitoring resumes.
+  - The reconnect behavior is Upload-triggered reconnection (intentional), not general automatic reconnection after unexpected USB disconnect.
+- Recording interval separation (macOS):
+  - Serial recording produces files during the monitor session.
+  - Interrupting recording through Disconnect results in separate recording files when recording resumes.
+  - Interrupting monitoring through a new Upload results in separate recording files after monitoring reconnects.
+  - Pre-interruption recording is not continued in the same file.
+- Recording folder confirmation (macOS):
+  - After Upload-triggered reconnection, the recording destination is confirmed/selected by the user before the next recording interval is created.
+  - No duplicate monitor pane is created; the existing monitor pane is used.
+- Not claimed: every failure/concurrency edge case was tested (only the principal successful workflow on the tested macOS setup).
 
 M8. Step 12H
 - Acceptance and regression.
@@ -288,26 +311,82 @@ M8. Step 12H
   - Application shutdown.
   - ProgramConsole Run/Debug regression.
   - Upload coordination regression.
-- Status: PENDING.
-- Principal macOS runtime evidence now established:
-  - Connect.
+- Status: MACOS PRINCIPAL ACCEPTANCE COMPLETE.
+- MACOS principal runtime acceptance complete (Apple Silicon macOS):
+  - Connect/Disconnect.
   - Receive.
   - Send.
   - Recording.
-  - Disconnect.
-  - Reconnect.
-- Remaining broader acceptance includes:
-  - Windows pipe compatibility.
-  - Unexpected disconnect.
-  - Long-running process teardown.
-  - Recording error paths.
-  - Display trimming.
-  - Upload coordination.
-  - Shutdown with active monitoring.
-  - Cross-platform regression.
-- Not claimed: complete coverage of every edge case.
+  - Recording metadata (JSON sidecar).
+  - Recording interval separation.
+  - Upload coordination (M7).
+  - Automatic post-upload reconnection (intentional, upload-triggered only).
+  - Manual Disconnect/Reconnect after ordinary disconnects.
+  - MACOS shutdown while recording:
+    - Code::Blocks shut down successfully while recording.
+    - The monitor process terminated and the serial port was released.
+    - Status: MACOS SHUTDOWN WHILE RECORDING: RUNTIME PASS.
+    - Not claimed: every shutdown race was tested; no handle-leak freedom implied.
+  - MACOS unexpected USB disconnect while monitoring:
+    - The monitor stopped receiving data.
+    - The monitor subprocess exited.
+    - The Serial Monitor pane remained responsive.
+    - Pane message displayed: `"Monitor process exited (status 0)."`
+    - Connect became available again; Disconnect and Send became unavailable.
+    - Previously received `Hello World` output remained visible.
+    - Status: MACOS UNEXPECTED USB DISCONNECT: RUNTIME PASS for the tested physical disconnect.
+    - IMPORTANT: Arduino CLI reported process exit status `0` for the tested disconnect (do not interpret as intentional termination).
+    - Not claimed: every USB failure mode/concurrency scenario was tested.
+  - No automatic reconnection after unexpected USB disconnect:
+    - Code::Blocks did not automatically reconnect.
+    - The monitor remained disconnected until explicit user action.
+    - This satisfies the planned policy: unexpected disconnect does not trigger automatic reconnection.
+    - Distinction preserved from M7’s intentional upload-triggered reconnection.
+  - MACOS manual recovery after restoring USB:
+    - The user reconnected the USB cable.
+    - Used the existing Connect button.
+    - Monitoring restarted; serial reception resumed.
+    - No Code::Blocks restart required.
+    - Status: MACOS USER-INITIATED RECOVERY AFTER USB DISCONNECT: RUNTIME PASS.
+    - Not claimed: automatic USB rediscovery or automatic reconnection implementation.
+- WINDOWS runtime acceptance:
+  - RUNTIME ACCEPTANCE PENDING.
+- Not claimed: exhaustive testing or complete cross-platform acceptance; only the principal successful macOS workflow is documented here.
 
-## Feasibility gate before M2 implementation
+## Accepted macOS limitations (residual verification limitations)
+
+The following remain unverified:
+- Arbitrary binary-byte fidelity.
+- Long-duration recording stability.
+- Recording write-failure injection.
+- Filename collision behavior.
+- Display trimming during recording.
+- Every baud-rate and line-ending combination.
+- Upload to another port while monitoring.
+- Upload failure and launch-failure recovery.
+- Rapid repeated Upload/Disconnect races.
+- Every possible USB failure mode.
+- Resource leak freedom under extended stress.
+
+These are residual verification limitations.
+Do not mark them as passed.
+
+## Windows status (principal cross-platform acceptance gap)
+
+Windows remains the principal cross-platform acceptance gap.
+
+- WINDOWS PIPE-BASED MONITOR:
+  - NOT RUNTIME-VERIFIED.
+- WINDOWS SERIAL MONITOR GUI:
+  - NOT RUNTIME-VERIFIED.
+- WINDOWS UPLOAD COORDINATION:
+  - NOT RUNTIME-VERIFIED.
+
+Preserve the historical Windows EchoCon/ConPTY Arduino CLI compatibility proof.
+Do not confuse that proof with production Serial Monitor acceptance.
+Do not introduce ConPTY as a mandatory dependency.
+
+## Windows cross-platform acceptance gate
 
 Before selecting the final cross-platform transport architecture for v4.4.1, verify Windows independent pipe-based monitoring.
 
@@ -735,9 +814,9 @@ Add or update a feasibility milestone equivalent to:
   - IN PROGRESS - WINDOWS PIPE TEST PENDING.
 - SERIAL MONITOR IMPLEMENTATION:
   - INTEGRATED AND MANUALLY RUNTIME-VERIFIED (macOS):
-    - M2–M6 principal outcomes completed.
-    - M7 upload coordination deferred.
-    - M8 broader acceptance pending.
+    - M2–M7 principal outcomes completed.
+    - M8 macOS principal acceptance complete.
+    - WINDOWS acceptance pending.
 
 Do not mark v4.4.1 complete.
 Do not alter v4.4 release status.
@@ -785,7 +864,15 @@ Do not claim that the final architecture is settled.
 - Windows status remains pending until independent pipe-based monitoring is tested.
 
 - Remaining limitations:
-  - Arbitrary binary fidelity unverified
-  - Disconnect/shutdown behavior unverified
-  - Production recording broader edge cases unverified
+  - Arbitrary binary-byte fidelity.
+  - Long-duration recording stability.
+  - Recording write-failure injection.
+  - Filename collision behavior.
+  - Display trimming during recording.
+  - Every baud-rate and line-ending combination.
+  - Upload to another port while monitoring.
+  - Upload failure and launch-failure recovery.
+  - Rapid repeated Upload/Disconnect races.
+  - Every possible USB failure mode.
+  - Resource leak freedom under extended stress.
 
