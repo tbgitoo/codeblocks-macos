@@ -1496,34 +1496,49 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
                                 }
                                 else
                                 {
+                                    // Runner-owned post-build continuation may pass nullptr when the active
+                                    // selection is virtual-only (e.g. Arduino "All"), same as direct Run.
                                     ProjectBuildTarget* target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
-                                    if (!target)
+
+                                    // Adapter: synchronous Prepare(...) output goes into the existing Build log.
+                                    struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
                                     {
-                                        LogMessage(_("Runner execution aborted: no active build target."), cltError);
-                                    }
-                                    else
-                                    {
-                                        // Adapter: synchronous Prepare(...) output goes into the existing Build log.
-                                        struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
+                                        CompilerGCC* m_gcc = nullptr;
+                                        explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
+                                        void Log(const wxString& message) override
                                         {
-                                            CompilerGCC* m_gcc = nullptr;
-                                            explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
-                                            void Log(const wxString& message) override
-                                            {
-                                                if (!m_gcc)
-                                                    return;
-                                                m_gcc->LogMessage(message, cltNormal, ltAll);
-                                            }
-                                        };
+                                            if (!m_gcc)
+                                                return;
+                                            m_gcc->LogMessage(message, cltNormal, ltAll);
+                                        }
+                                    };
 
-                                        CompilerGCCRunnerLogAdapter logAdapter(this);
-                                        const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+                                    CompilerGCCRunnerLogAdapter logAdapter(this);
+                                    const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
 
-                                        bool runCalled = false;
-                                        switch (prep)
+                                    bool runCalled = false;
+                                    switch (prep)
+                                    {
+                                        case cbRunnerRunResult::Handled:
+                                            runCalled = true;
+                                            break;
+                                        case cbRunnerRunResult::Busy:
+                                            LogMessage(_("Runner busy; execution not queued."), cltError);
+                                            break;
+                                        case cbRunnerRunResult::Unavailable:
+                                            LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                            break;
+                                        case cbRunnerRunResult::Failed:
+                                            LogMessage(_("Runner failed; execution not queued."), cltError);
+                                            break;
+                                    }
+
+                                    if (runCalled)
+                                    {
+                                        const cbRunnerRunResult rr = selectedRunner->Run();
+                                        switch (rr)
                                         {
                                             case cbRunnerRunResult::Handled:
-                                                runCalled = true;
                                                 break;
                                             case cbRunnerRunResult::Busy:
                                                 LogMessage(_("Runner busy; execution not queued."), cltError);
@@ -1534,25 +1549,6 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
                                             case cbRunnerRunResult::Failed:
                                                 LogMessage(_("Runner failed; execution not queued."), cltError);
                                                 break;
-                                        }
-
-                                        if (runCalled)
-                                        {
-                                            const cbRunnerRunResult rr = selectedRunner->Run();
-                                            switch (rr)
-                                            {
-                                                case cbRunnerRunResult::Handled:
-                                                    break;
-                                                case cbRunnerRunResult::Busy:
-                                                    LogMessage(_("Runner busy; execution not queued."), cltError);
-                                                    break;
-                                                case cbRunnerRunResult::Unavailable:
-                                                    LogMessage(_("Runner unavailable; execution not queued."), cltError);
-                                                    break;
-                                                case cbRunnerRunResult::Failed:
-                                                    LogMessage(_("Runner failed; execution not queued."), cltError);
-                                                    break;
-                                            }
                                         }
                                     }
                                 }
@@ -5776,34 +5772,49 @@ void CompilerGCC::OnJobEnd(size_t procIndex, int exitCode)
                             }
                             else
                             {
+                                // Runner-owned post-build continuation may pass nullptr when the active
+                                // selection is virtual-only (e.g. Arduino "All"), same as direct Run.
                                 ProjectBuildTarget* target = m_pProject->GetBuildTarget(m_pProject->GetActiveBuildTarget());
-                                if (!target)
+
+                                // Adapter: synchronous Prepare(...) output goes into the existing Build log.
+                                struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
                                 {
-                                    LogMessage(_("Runner execution aborted: no active build target."), cltError);
-                                }
-                                else
-                                {
-                                    // Adapter: synchronous Prepare(...) output goes into the existing Build log.
-                                    struct CompilerGCCRunnerLogAdapter final : public cbRunnerLog
+                                    CompilerGCC* m_gcc = nullptr;
+                                    explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
+                                    void Log(const wxString& message) override
                                     {
-                                        CompilerGCC* m_gcc = nullptr;
-                                        explicit CompilerGCCRunnerLogAdapter(CompilerGCC* gcc) : m_gcc(gcc) {}
-                                        void Log(const wxString& message) override
-                                        {
-                                            if (!m_gcc)
-                                                return;
-                                            m_gcc->LogMessage(message, cltNormal, ltAll);
-                                        }
-                                    };
+                                        if (!m_gcc)
+                                            return;
+                                        m_gcc->LogMessage(message, cltNormal, ltAll);
+                                    }
+                                };
 
-                                    CompilerGCCRunnerLogAdapter logAdapter(this);
-                                    const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
+                                CompilerGCCRunnerLogAdapter logAdapter(this);
+                                const cbRunnerRunResult prep = selectedRunner->Prepare(m_pProject, target, &logAdapter);
 
-                                    bool runCalled = false;
-                                    switch (prep)
+                                bool runCalled = false;
+                                switch (prep)
+                                {
+                                    case cbRunnerRunResult::Handled:
+                                        runCalled = true;
+                                        break;
+                                    case cbRunnerRunResult::Busy:
+                                        LogMessage(_("Runner busy; execution not queued."), cltError);
+                                        break;
+                                    case cbRunnerRunResult::Unavailable:
+                                        LogMessage(_("Runner unavailable; execution not queued."), cltError);
+                                        break;
+                                    case cbRunnerRunResult::Failed:
+                                        LogMessage(_("Runner failed; execution not queued."), cltError);
+                                        break;
+                                }
+
+                                if (runCalled)
+                                {
+                                    const cbRunnerRunResult rr = selectedRunner->Run();
+                                    switch (rr)
                                     {
                                         case cbRunnerRunResult::Handled:
-                                            runCalled = true;
                                             break;
                                         case cbRunnerRunResult::Busy:
                                             LogMessage(_("Runner busy; execution not queued."), cltError);
@@ -5814,25 +5825,6 @@ void CompilerGCC::OnJobEnd(size_t procIndex, int exitCode)
                                         case cbRunnerRunResult::Failed:
                                             LogMessage(_("Runner failed; execution not queued."), cltError);
                                             break;
-                                    }
-
-                                    if (runCalled)
-                                    {
-                                        const cbRunnerRunResult rr = selectedRunner->Run();
-                                        switch (rr)
-                                        {
-                                            case cbRunnerRunResult::Handled:
-                                                break;
-                                            case cbRunnerRunResult::Busy:
-                                                LogMessage(_("Runner busy; execution not queued."), cltError);
-                                                break;
-                                            case cbRunnerRunResult::Unavailable:
-                                                LogMessage(_("Runner unavailable; execution not queued."), cltError);
-                                                break;
-                                            case cbRunnerRunResult::Failed:
-                                                LogMessage(_("Runner failed; execution not queued."), cltError);
-                                                break;
-                                        }
                                     }
                                 }
                             }
