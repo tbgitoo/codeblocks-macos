@@ -57,6 +57,7 @@ public:
 
     ArduinoMonitorConnectionState GetState() const { return m_state; }
     bool IsRecording() const { return m_recordingActive; }
+    bool IsRecordingArmed() const { return m_recordingArmed; }
     wxString GetConnectedPort() const { return m_connectedPort; }
     int GetConnectedBaud() const { return m_connectedBaud; }
     bool IsConnectedToPort(const wxString& port) const;
@@ -83,7 +84,10 @@ private:
     void AppendRxBytes(const uint8_t* data, size_t len);
     void AppendStderrBytes(const uint8_t* data, size_t len);
     wxString DecodeUtf8Incrementally(const uint8_t* data, size_t len, bool& hadBytes);
+    bool ArmRecording(wxWindow* dialogParent);
     bool StartRecordingInterval(wxWindow* dialogParent);
+    void TryStartArmedRecordingAfterConnect();
+    wxWindow* RecordingDialogParent(wxWindow* dialogParent) const;
     wxString ResolveRecordingDirectory(wxWindow* dialogParent, bool& cancelled);
     wxString JsonEscape(const wxString& in) const;
     void WriteSidecarMetadata(bool finalizeEndTime);
@@ -109,6 +113,7 @@ private:
     static constexpr size_t kDisplayCharLimit = 1048576;
 
     bool m_recordingActive = false;
+    bool m_recordingArmed = false;
     wxString m_standaloneRecordingRoot;
     wxString m_recordingFilePath;
     wxString m_sidecarFilePath;

@@ -100,7 +100,8 @@ void ArduinoSerialMonitorPane::DisconnectForUpload()
 
 bool ArduinoSerialMonitorPane::GetRecordingIntent() const
 {
-    return m_recordCheck && m_recordCheck->GetValue();
+    return m_session.IsRecording() || m_session.IsRecordingArmed()
+           || (m_recordCheck && m_recordCheck->GetValue());
 }
 
 int ArduinoSerialMonitorPane::SelectedBaudRate() const
@@ -379,7 +380,7 @@ void ArduinoSerialMonitorPane::OnRecordingToggle(wxCommandEvent& event)
 {
     const bool want = event.IsChecked();
     if (!m_session.ToggleRecording(want, this))
-        m_recordCheck->SetValue(m_session.IsRecording());
+        m_recordCheck->SetValue(m_session.IsRecording() || m_session.IsRecordingArmed());
 }
 
 void ArduinoSerialMonitorPane::OnIdle(wxIdleEvent& event)
