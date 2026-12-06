@@ -120,3 +120,4 @@ src/m5b_wx33_64_build.log
 src/batch_src_build.log
 src/cppcheck_build.log
 src/terminal_output_cleaner_selftest.exe
+.agent-tools/

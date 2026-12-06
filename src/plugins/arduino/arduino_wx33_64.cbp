@@ -62,8 +62,16 @@
 		</Compiler>
 		<Unit filename="arduino.cpp" />
 		<Unit filename="arduino.h" />
+		<Unit filename="arduino_cli_shared.cpp" />
+		<Unit filename="arduino_cli_shared.h" />
+		<Unit filename="ArduinoMonitorProcess.cpp" />
+		<Unit filename="ArduinoMonitorProcess.h" />
 		<Unit filename="ArduinoRunner.cpp" />
 		<Unit filename="ArduinoRunner.h" />
+		<Unit filename="ArduinoSerialMonitorPane.cpp" />
+		<Unit filename="ArduinoSerialMonitorPane.h" />
+		<Unit filename="ArduinoSerialMonitorSession.cpp" />
+		<Unit filename="ArduinoSerialMonitorSession.h" />
 		<Unit filename="manifest.xml" />
 		<Extensions />
 	</Project>

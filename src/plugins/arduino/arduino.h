@@ -10,8 +10,8 @@
 
 #include "ArduinoRunner.h"
 
+class ArduinoSerialMonitorPane;
 class TextCtrlLogger;
-class wxPanel;
 
 class ArduinoPlugin : public cbPlugin
 {
@@ -34,8 +34,8 @@ private:
     TextCtrlLogger* m_uploadLog = nullptr;
     int m_uploadLogIndex = -1;
 
-    // Inert, dockable Arduino Serial Monitor pane (Step 12A).
-    wxPanel* m_serialMonitorPane = nullptr;
+    // Dockable Arduino Serial Monitor pane (Step 12A+).
+    ArduinoSerialMonitorPane* m_serialMonitorPane = nullptr;
 
     void OnUpdateArduinoSerialMonitor(wxUpdateUIEvent& event);
     void OnToggleArduinoSerialMonitor(wxCommandEvent& event);

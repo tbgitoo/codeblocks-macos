@@ -1,0 +1,117 @@
+/*
+ * This file is part of the Code::Blocks IDE and licensed under the GNU Lesser General Public License, version 3
+ * http://www.gnu.org/licenses/gpl-3.0.html
+ */
+
+#ifndef ARDUINO_SERIAL_MONITOR_SESSION_H
+#define ARDUINO_SERIAL_MONITOR_SESSION_H
+
+#include "ArduinoMonitorProcess.h"
+
+#include <functional>
+#include <vector>
+
+#include <wx/string.h>
+
+class CodeBlocksEvent;
+
+class wxEvtHandler;
+class wxWindow;
+
+enum class ArduinoMonitorConnectionState
+{
+    Disconnected,
+    Connecting,
+    Connected,
+    Disconnecting,
+    Error
+};
+
+enum class ArduinoMonitorLineEnding
+{
+    None,
+    LF,
+    CR,
+    CRLF
+};
+
+/// Plugin-owned monitor subprocess session (M2–M6).
+class ArduinoSerialMonitorSession : public wxEvtHandler
+{
+public:
+    struct UiCallbacks
+    {
+        std::function<void(ArduinoMonitorConnectionState)> onState;
+        std::function<void(const wxString&)> onStatusMessage;
+        std::function<void(const wxString&)> appendDisplayText;
+        std::function<void()> clearDisplay;
+        std::function<void(bool recording)> onRecordingChanged;
+        std::function<void(bool canSend)> onSendEnabled;
+    };
+
+    explicit ArduinoSerialMonitorSession(wxWindow* uiAnchor);
+    ~ArduinoSerialMonitorSession() override;
+
+    void SetUiCallbacks(UiCallbacks callbacks);
+
+    ArduinoMonitorConnectionState GetState() const { return m_state; }
+    bool IsRecording() const { return m_recordingActive; }
+
+    void RefreshPortList();
+    const std::vector<wxString>& GetPorts() const { return m_ports; }
+
+    bool Connect(const wxString& port, int baudRate);
+    void Disconnect();
+    bool SendText(const wxString& text, ArduinoMonitorLineEnding ending);
+
+    bool ToggleRecording(bool wantOn, wxWindow* dialogParent);
+    void StopRecording(bool finalizeMetadata);
+
+    void PollProcess();
+    void Shutdown();
+
+private:
+    void SetState(ArduinoMonitorConnectionState state);
+    void OnProcessChunk(const uint8_t* data, size_t len, bool isStderr);
+    void OnProcessTerminated(CodeBlocksEvent& event);
+    void AppendRxBytes(const uint8_t* data, size_t len);
+    void AppendStderrBytes(const uint8_t* data, size_t len);
+    wxString DecodeUtf8Incrementally(const uint8_t* data, size_t len, bool& hadBytes);
+    bool StartRecordingInterval(wxWindow* dialogParent);
+    wxString ResolveRecordingDirectory(wxWindow* dialogParent, bool& cancelled);
+    wxString JsonEscape(const wxString& in) const;
+    void WriteSidecarMetadata(bool finalizeEndTime);
+    static wxString LineEndingToLabel(ArduinoMonitorLineEnding ending);
+    static void LineEndingSuffix(ArduinoMonitorLineEnding ending, std::vector<uint8_t>& out);
+
+    wxWindow* m_uiAnchor = nullptr;
+    UiCallbacks m_ui;
+
+    ArduinoMonitorConnectionState m_state = ArduinoMonitorConnectionState::Disconnected;
+    std::vector<wxString> m_ports;
+    wxString m_cliExe;
+    wxString m_connectedPort;
+    int m_connectedBaud = 9600;
+    ArduinoMonitorLineEnding m_lineEnding = ArduinoMonitorLineEnding::CRLF;
+
+    ArduinoMonitorProcess** m_procHandle = nullptr;
+    ArduinoMonitorProcess* m_process = nullptr;
+    int m_processEventId = wxID_NONE;
+
+    std::vector<uint8_t> m_utf8Pending;
+    size_t m_displayCharCount = 0;
+    static constexpr size_t kDisplayCharLimit = 1048576;
+
+    bool m_recordingActive = false;
+    wxString m_standaloneRecordingRoot;
+    wxString m_recordingFilePath;
+    wxString m_sidecarFilePath;
+    wxString m_recordingStartIso;
+    wxFile* m_recordingFile = nullptr;
+
+    wxString m_lastCliError;
+
+    DECLARE_EVENT_TABLE()
+};
+
+#endif // ARDUINO_SERIAL_MONITOR_SESSION_H

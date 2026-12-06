@@ -8,9 +8,7 @@
 #include "arduino.h"
 
 #include <wx/menu.h>
-#include <wx/panel.h>
-#include <wx/stattext.h>
-#include <wx/sizer.h>
+#include "ArduinoSerialMonitorPane.h"
 
 #include <cbplugin.h>
 #include <manager.h>
@@ -42,20 +40,10 @@ ArduinoPlugin::~ArduinoPlugin()
 
 void ArduinoPlugin::OnAttach()
 {
-    // Create the inert dockable Arduino Serial Monitor pane once.
+    // Create the dockable Arduino Serial Monitor pane once.
     if (!m_serialMonitorPane)
     {
-        m_serialMonitorPane = new wxPanel(Manager::Get()->GetAppWindow(), wxID_ANY);
-
-        wxBoxSizer* const sizer = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* const placeholder = new wxStaticText(m_serialMonitorPane, wxID_ANY, _("Not connected"));
-
-        sizer->AddStretchSpacer(1);
-        sizer->Add(placeholder, 0, wxALIGN_CENTER_HORIZONTAL | wxALIGN_CENTER_VERTICAL);
-        sizer->AddStretchSpacer(1);
-
-        m_serialMonitorPane->SetSizer(sizer);
-        m_serialMonitorPane->Layout();
+        m_serialMonitorPane = new ArduinoSerialMonitorPane(Manager::Get()->GetAppWindow());
 
         CodeBlocksDockEvent evt(cbEVT_ADD_DOCK_WINDOW);
         evt.name = "ArduinoSerialMonitorPane";
@@ -123,9 +111,11 @@ void ArduinoPlugin::OnRelease(bool appShutDown)
     m_uploadLog = nullptr;
     m_uploadLogIndex = -1;
 
-    // Remove and destroy the inert Serial Monitor dock pane exactly once.
+    // Remove and destroy the Serial Monitor dock pane exactly once.
     if (m_serialMonitorPane)
     {
+        m_serialMonitorPane->ShutdownSession();
+
         CodeBlocksDockEvent evt(cbEVT_REMOVE_DOCK_WINDOW);
         evt.pWindow = m_serialMonitorPane;
         Manager::Get()->ProcessEvent(evt);
@@ -150,7 +140,7 @@ void ArduinoPlugin::BuildMenu(wxMenuBar* menuBar)
 
     // Add the check item; visibility is handled via dock show/hide events.
     viewMenu->AppendCheckItem(idViewArduinoSerialMonitor, _("&Arduino Serial Monitor"),
-                               _("Toggle the Arduino Serial Monitor pane (inert placeholder for now)"));
+                               _("Toggle the Arduino Serial Monitor pane"));
 }
 
 void ArduinoPlugin::OnToggleArduinoSerialMonitor(wxCommandEvent& event)

@@ -1,0 +1,351 @@
+/*
+ * This file is part of the Code::Blocks IDE and licensed under the GNU Lesser General Public License, version 3
+ * http://www.gnu.org/licenses/gpl-3.0.html
+ */
+
+#include "sdk.h"
+
+#include "arduino_cli_shared.h"
+
+#include "compilerfactory.h"
+#include "manager.h"
+#include "macrosmanager.h"
+
+#include <set>
+#include <wx/filefn.h>
+#include <wx/process.h>
+
+namespace
+{
+    static wxString JsonExtractQuotedStringValue(const wxString& jsonObject, const wxString& key)
+    {
+        const wxString needle = "\"" + key + "\"";
+        const int keyAt = jsonObject.Find(needle);
+        if (keyAt == -1)
+            return wxEmptyString;
+
+        const wxString afterKey = jsonObject.Mid(keyAt + needle.Length());
+        const int colonRel = afterKey.Find(':');
+        if (colonRel == -1)
+            return wxEmptyString;
+
+        const wxString afterColon = afterKey.Mid(colonRel + 1);
+        const int firstQuoteRel = afterColon.Find('"');
+        if (firstQuoteRel == -1)
+            return wxEmptyString;
+
+        const wxString afterFirstQuote = afterColon.Mid(firstQuoteRel + 1);
+        const int secondQuoteRel = afterFirstQuote.Find('"');
+        if (secondQuoteRel == -1)
+            return wxEmptyString;
+
+        return afterFirstQuote.Mid(0, secondQuoteRel);
+    }
+
+    static wxString JsonExtractObjectAt(const wxString& text, size_t startBraceIndex)
+    {
+        if (startBraceIndex >= text.Length())
+            return wxEmptyString;
+        if (text[startBraceIndex] != '{')
+            return wxEmptyString;
+
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+
+        for (size_t i = startBraceIndex; i < text.Length(); ++i)
+        {
+            const wxChar ch = text[i];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (ch == '{')
+                ++depth;
+            else if (ch == '}')
+            {
+                --depth;
+                if (depth == 0)
+                    return text.Mid(startBraceIndex, i - startBraceIndex + 1);
+            }
+        }
+
+        return wxEmptyString;
+    }
+
+    static wxString JsonExtractArrayAt(const wxString& text, size_t startBracketIndex)
+    {
+        if (startBracketIndex >= text.Length())
+            return wxEmptyString;
+        if (text[startBracketIndex] != '[')
+            return wxEmptyString;
+
+        int depth = 0;
+        bool inString = false;
+        bool escaped = false;
+
+        for (size_t i = startBracketIndex; i < text.Length(); ++i)
+        {
+            const wxChar ch = text[i];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                    continue;
+                }
+                if (ch == '\\')
+                {
+                    escaped = true;
+                    continue;
+                }
+                if (ch == '"')
+                    inString = false;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (ch == '[')
+                ++depth;
+            else if (ch == ']')
+            {
+                --depth;
+                if (depth == 0)
+                    return text.Mid(startBracketIndex, i - startBracketIndex + 1);
+            }
+        }
+
+        return wxEmptyString;
+    }
+} // namespace
+
+ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
+{
+    ArduinoCliResolveResult out;
+
+    Compiler* compiler = CompilerFactory::GetCompiler(_T("arduino-cli"));
+    if (!compiler)
+    {
+        out.error = _("Arduino CLI compiler profile is unavailable.");
+        return out;
+    }
+
+    const wxString programC = compiler->GetPrograms().C;
+    if (programC.IsEmpty())
+    {
+        out.error = _("Arduino CLI Program C is not configured.");
+        return out;
+    }
+
+    const wxString& masterPath = compiler->GetMasterPath();
+    if (masterPath.IsEmpty())
+    {
+        out.error = _("Arduino CLI compiler master path is unavailable.");
+        return out;
+    }
+
+    MacrosManager* macros = Manager::Get()->GetMacrosManager();
+    if (!macros)
+    {
+        out.error = _("Arduino CLI macro replacement is unavailable.");
+        return out;
+    }
+
+    wxString candidate;
+
+    candidate = masterPath + _T("/bin/") + programC;
+    macros->ReplaceMacros(candidate);
+    if (wxFileExists(candidate))
+    {
+        out.ok = true;
+        out.exePath = candidate;
+        return out;
+    }
+
+    candidate = masterPath + _T("/") + programC;
+    macros->ReplaceMacros(candidate);
+    if (wxFileExists(candidate))
+    {
+        out.ok = true;
+        out.exePath = candidate;
+        return out;
+    }
+
+    const wxArrayString& extraPaths = compiler->GetExtraPaths();
+    for (size_t i = 0; i < extraPaths.GetCount(); ++i)
+    {
+        candidate = extraPaths[i] + _T("/") + programC;
+        macros->ReplaceMacros(candidate);
+        if (wxFileExists(candidate))
+        {
+            out.ok = true;
+            out.exePath = candidate;
+            return out;
+        }
+    }
+
+    out.error = _("Configured Arduino CLI executable was not found.");
+    return out;
+}
+
+bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut)
+{
+    jsonOut.clear();
+    errorOut.clear();
+
+    const wxString cmd = "\"" + cliExePath + "\" board list --format json";
+
+    wxArrayString output;
+    wxArrayString errors;
+    const int flags = wxEXEC_SYNC | wxEXEC_NOEVENTS;
+
+    (void)wxExecute(cmd, output, errors, flags);
+
+    wxString combined;
+    for (size_t i = 0; i < output.GetCount(); ++i)
+    {
+        combined += output[i];
+        combined += "\n";
+    }
+
+    if (combined.IsEmpty())
+    {
+        if (!errors.IsEmpty())
+        {
+            wxString combinedErr;
+            for (size_t i = 0; i < errors.GetCount(); ++i)
+            {
+                combinedErr += errors[i];
+                combinedErr += "\n";
+            }
+            errorOut = _("arduino-cli board list returned no output. ") + combinedErr;
+        }
+        else
+            errorOut = _("arduino-cli board list returned no output.");
+        return false;
+    }
+
+    jsonOut = combined;
+    return true;
+}
+
+bool CollectSerialPortAddressesFromBoardListJson(const wxString& json,
+                                                 std::vector<wxString>& outPorts,
+                                                 wxString& errorOut)
+{
+    outPorts.clear();
+    errorOut.clear();
+
+    if (json.IsEmpty())
+    {
+        errorOut = _("arduino-cli board list returned no output.");
+        return false;
+    }
+
+    wxString dpArrayText;
+    const wxString dpKey = "\"detected_ports\"";
+    const int dpAt = json.Find(dpKey);
+    if (dpAt != -1)
+    {
+        wxString dpRest = json.Mid(dpAt + dpKey.Length());
+        const int dpColonAt = dpRest.Find(":");
+        if (dpColonAt == -1)
+        {
+            errorOut = _("arduino-cli board list detected_ports has no ':' separator.");
+            return false;
+        }
+        dpRest = dpRest.Mid(dpColonAt + 1);
+        const int dpBracketRel = dpRest.Find("[");
+        if (dpBracketRel == -1)
+        {
+            errorOut = _("arduino-cli board list detected_ports has no JSON array.");
+            return false;
+        }
+
+        const size_t dpArrayStart = static_cast<size_t>(dpAt + dpKey.Length() + dpColonAt + 1 + dpBracketRel);
+        dpArrayText = JsonExtractArrayAt(json, dpArrayStart);
+    }
+    else
+    {
+        const int bracketAt = json.Find("[");
+        if (bracketAt == -1)
+        {
+            errorOut = _("arduino-cli board list output does not contain detected_ports and no top-level JSON array was found.");
+            return false;
+        }
+        dpArrayText = JsonExtractArrayAt(json, static_cast<size_t>(bracketAt));
+    }
+
+    if (dpArrayText.IsEmpty())
+    {
+        errorOut = _("arduino-cli board list detected_ports JSON is malformed.");
+        return false;
+    }
+
+    std::set<wxString> unique;
+    size_t cursor = 0;
+    while (cursor < dpArrayText.Length())
+    {
+        wxString sub = dpArrayText.Mid(cursor);
+        const int objRel = sub.Find("{");
+        if (objRel == -1)
+            break;
+
+        const size_t objStart = cursor + static_cast<size_t>(objRel);
+        const wxString objText = JsonExtractObjectAt(dpArrayText, objStart);
+        if (objText.IsEmpty())
+            break;
+
+        wxString portAddress;
+        const wxString portNeedle = "\"port\"";
+        const int portAt = objText.Find(portNeedle);
+        if (portAt != -1)
+        {
+            const wxString portRest = objText.Mid(portAt + portNeedle.Length());
+            const int portBraceRel = portRest.Find("{");
+            if (portBraceRel != -1)
+            {
+                const size_t portStart = static_cast<size_t>(portAt + portNeedle.Length() + portBraceRel);
+                const wxString portObjText = JsonExtractObjectAt(objText, portStart);
+                if (!portObjText.IsEmpty())
+                    portAddress = JsonExtractQuotedStringValue(portObjText, "address");
+            }
+        }
+
+        if (!portAddress.IsEmpty())
+            unique.insert(portAddress);
+
+        cursor = objStart + objText.Length();
+    }
+
+    for (const wxString& p : unique)
+        outPorts.push_back(p);
+
+    return true;
+}

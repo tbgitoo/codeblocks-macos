@@ -1,0 +1,267 @@
+/*
+ * This file is part of the Code::Blocks IDE and licensed under the GNU Lesser General Public License, version 3
+ * http://www.gnu.org/licenses/gpl-3.0.html
+ */
+
+#include "sdk.h"
+
+#include "ArduinoSerialMonitorPane.h"
+
+#include <wx/button.h>
+#include <wx/choice.h>
+#include <wx/sizer.h>
+#include <wx/stattext.h>
+#include <wx/textctrl.h>
+
+namespace
+{
+    wxString ConnectionStateLabel(ArduinoMonitorConnectionState state)
+    {
+        switch (state)
+        {
+            case ArduinoMonitorConnectionState::Disconnected: return _("Disconnected");
+            case ArduinoMonitorConnectionState::Connecting: return _("Connecting…");
+            case ArduinoMonitorConnectionState::Connected: return _("Connected");
+            case ArduinoMonitorConnectionState::Disconnecting: return _("Disconnecting…");
+            case ArduinoMonitorConnectionState::Error: return _("Error");
+        }
+        return _("Unknown");
+    }
+}
+
+namespace
+{
+    const int idRefreshPorts = wxID_HIGHEST + 1;
+    const int idConnect = wxID_HIGHEST + 2;
+    const int idDisconnect = wxID_HIGHEST + 3;
+    const int idSend = wxID_HIGHEST + 4;
+    const int idRecord = wxID_HIGHEST + 5;
+}
+
+BEGIN_EVENT_TABLE(ArduinoSerialMonitorPane, wxPanel)
+    EVT_BUTTON(idRefreshPorts, ArduinoSerialMonitorPane::OnRefreshPorts)
+    EVT_BUTTON(idConnect, ArduinoSerialMonitorPane::OnConnect)
+    EVT_BUTTON(idDisconnect, ArduinoSerialMonitorPane::OnDisconnect)
+    EVT_BUTTON(idSend, ArduinoSerialMonitorPane::OnSend)
+    EVT_CHECKBOX(idRecord, ArduinoSerialMonitorPane::OnRecordingToggle)
+    EVT_IDLE(ArduinoSerialMonitorPane::OnIdle)
+END_EVENT_TABLE()
+
+ArduinoSerialMonitorPane::ArduinoSerialMonitorPane(wxWindow* parent)
+    : wxPanel(parent, wxID_ANY),
+      m_session(this)
+{
+    PushEventHandler(&m_session);
+    BuildUi();
+    BindSessionCallbacks();
+    m_session.RefreshPortList();
+    RefreshPortChoices();
+    UpdateConnectionUi();
+}
+
+ArduinoSerialMonitorPane::~ArduinoSerialMonitorPane()
+{
+    ShutdownSession();
+    RemoveEventHandler(&m_session);
+}
+
+void ArduinoSerialMonitorPane::ShutdownSession()
+{
+    m_session.Shutdown();
+}
+
+void ArduinoSerialMonitorPane::BuildUi()
+{
+    wxBoxSizer* const root = new wxBoxSizer(wxVERTICAL);
+
+    wxBoxSizer* const top = new wxBoxSizer(wxHORIZONTAL);
+    top->Add(new wxStaticText(this, wxID_ANY, _("Port:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    m_portChoice = new wxChoice(this, wxID_ANY);
+    top->Add(m_portChoice, 1, wxRIGHT, 8);
+
+    top->Add(new wxStaticText(this, wxID_ANY, _("Baud:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    m_baudChoice = new wxChoice(this, wxID_ANY);
+    static const int bauds[] = {9600, 19200, 38400, 57600, 115200};
+    for (int b : bauds)
+        m_baudChoice->Append(wxString::Format("%d", b));
+    m_baudChoice->SetSelection(0);
+    top->Add(m_baudChoice, 0, wxRIGHT, 8);
+
+    m_refreshBtn = new wxButton(this, idRefreshPorts, _("Refresh"));
+    m_connectBtn = new wxButton(this, idConnect, _("Connect"));
+    m_disconnectBtn = new wxButton(this, idDisconnect, _("Disconnect"));
+    top->Add(m_refreshBtn, 0, wxRIGHT, 4);
+    top->Add(m_connectBtn, 0, wxRIGHT, 4);
+    top->Add(m_disconnectBtn, 0);
+
+    m_statusText = new wxStaticText(this, wxID_ANY, _("Disconnected"));
+    m_receiveText = new wxTextCtrl(this, wxID_ANY, wxEmptyString,
+                                   wxDefaultPosition, wxDefaultSize,
+                                   wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2);
+    m_receiveText->SetFont(wxFont(9, wxFONTFAMILY_TELETYPE, wxFONTSTYLE_NORMAL, wxFONTWEIGHT_NORMAL));
+
+    wxBoxSizer* const sendRow = new wxBoxSizer(wxHORIZONTAL);
+    sendRow->Add(new wxStaticText(this, wxID_ANY, _("Send:")), 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 4);
+    m_sendText = new wxTextCtrl(this, wxID_ANY);
+    sendRow->Add(m_sendText, 1, wxRIGHT, 8);
+
+    m_lineEndingChoice = new wxChoice(this, wxID_ANY);
+    m_lineEndingChoice->Append(_("None"));
+    m_lineEndingChoice->Append(_("LF"));
+    m_lineEndingChoice->Append(_("CR"));
+    m_lineEndingChoice->Append(_("CRLF"));
+    m_lineEndingChoice->SetSelection(3);
+    sendRow->Add(m_lineEndingChoice, 0, wxRIGHT, 8);
+    m_sendBtn = new wxButton(this, idSend, _("Send"));
+    sendRow->Add(m_sendBtn, 0, wxRIGHT, 8);
+    m_recordCheck = new wxCheckBox(this, idRecord, _("Record incoming"));
+    sendRow->Add(m_recordCheck, 0);
+
+    root->Add(top, 0, wxEXPAND | wxALL, 6);
+    root->Add(m_statusText, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
+    root->Add(m_receiveText, 1, wxEXPAND | wxLEFT | wxRIGHT, 6);
+    root->Add(sendRow, 0, wxEXPAND | wxALL, 6);
+    SetSizer(root);
+}
+
+void ArduinoSerialMonitorPane::BindSessionCallbacks()
+{
+    ArduinoSerialMonitorSession::UiCallbacks cb;
+    cb.onState = [this](ArduinoMonitorConnectionState st)
+    {
+        if (!this->GetHandle())
+            return;
+        m_statusText->SetLabel(_("Status: ") + ConnectionStateLabel(st));
+        UpdateConnectionUi();
+    };
+    cb.onStatusMessage = [this](const wxString& msg)
+    {
+        if (!this->GetHandle())
+            return;
+        m_statusText->SetLabel(msg);
+    };
+    cb.appendDisplayText = [this](const wxString& text)
+    {
+        if (!m_receiveText)
+            return;
+        m_receiveText->AppendText(text);
+        const long pos = m_receiveText->GetLastPosition();
+        if (static_cast<size_t>(pos) > kDisplayCharLimit)
+        {
+            const wxString val = m_receiveText->GetValue();
+            const long trimFrom = static_cast<long>(val.Length()) - static_cast<long>(kDisplayCharLimit);
+            m_receiveText->ChangeValue(val.Mid(trimFrom < 0 ? 0 : trimFrom));
+        }
+    };
+    cb.clearDisplay = [this]()
+    {
+        if (m_receiveText)
+            m_receiveText->Clear();
+    };
+    cb.onRecordingChanged = [this](bool recording)
+    {
+        if (m_recordCheck)
+            m_recordCheck->SetValue(recording);
+    };
+    cb.onSendEnabled = [this](bool canSend)
+    {
+        if (m_sendBtn)
+            m_sendBtn->Enable(canSend);
+        if (m_sendText)
+            m_sendText->Enable(canSend);
+        if (m_lineEndingChoice)
+            m_lineEndingChoice->Enable(canSend);
+    };
+    m_session.SetUiCallbacks(std::move(cb));
+}
+
+void ArduinoSerialMonitorPane::UpdateConnectionUi()
+{
+    const ArduinoMonitorConnectionState st = m_session.GetState();
+    const bool connected = (st == ArduinoMonitorConnectionState::Connected);
+    const bool busy = (st == ArduinoMonitorConnectionState::Connecting
+                       || st == ArduinoMonitorConnectionState::Disconnecting);
+
+    if (m_connectBtn)
+        m_connectBtn->Enable(!connected && !busy);
+    if (m_disconnectBtn)
+        m_disconnectBtn->Enable(connected || busy);
+    if (m_portChoice)
+        m_portChoice->Enable(!connected && !busy);
+    if (m_baudChoice)
+        m_baudChoice->Enable(!connected && !busy);
+    if (m_refreshBtn)
+        m_refreshBtn->Enable(!connected && !busy);
+}
+
+void ArduinoSerialMonitorPane::RefreshPortChoices()
+{
+    if (!m_portChoice)
+        return;
+
+    const wxString previous = m_portChoice->GetStringSelection();
+    m_portChoice->Clear();
+    for (const wxString& p : m_session.GetPorts())
+        m_portChoice->Append(p);
+
+    int sel = m_portChoice->FindString(previous);
+    if (sel == wxNOT_FOUND && m_portChoice->GetCount() > 0)
+        sel = 0;
+    if (sel != wxNOT_FOUND)
+        m_portChoice->SetSelection(sel);
+}
+
+ArduinoMonitorLineEnding ArduinoSerialMonitorPane::SelectedLineEnding() const
+{
+    switch (m_lineEndingChoice ? m_lineEndingChoice->GetSelection() : 3)
+    {
+        case 0: return ArduinoMonitorLineEnding::None;
+        case 1: return ArduinoMonitorLineEnding::LF;
+        case 2: return ArduinoMonitorLineEnding::CR;
+        default: return ArduinoMonitorLineEnding::CRLF;
+    }
+}
+
+void ArduinoSerialMonitorPane::OnRefreshPorts(wxCommandEvent& /*event*/)
+{
+    m_session.RefreshPortList();
+    RefreshPortChoices();
+}
+
+void ArduinoSerialMonitorPane::OnConnect(wxCommandEvent& /*event*/)
+{
+    if (!m_portChoice || m_portChoice->GetSelection() == wxNOT_FOUND)
+        return;
+
+    wxString port = m_portChoice->GetStringSelection();
+    long baud = 9600;
+    if (m_baudChoice && m_baudChoice->GetSelection() != wxNOT_FOUND)
+        m_baudChoice->GetStringSelection().ToLong(&baud);
+
+    m_session.Connect(port, static_cast<int>(baud));
+}
+
+void ArduinoSerialMonitorPane::OnDisconnect(wxCommandEvent& /*event*/)
+{
+    m_session.Disconnect();
+}
+
+void ArduinoSerialMonitorPane::OnSend(wxCommandEvent& /*event*/)
+{
+    if (!m_sendText)
+        return;
+    m_session.SendText(m_sendText->GetValue(), SelectedLineEnding());
+}
+
+void ArduinoSerialMonitorPane::OnRecordingToggle(wxCommandEvent& event)
+{
+    const bool want = event.IsChecked();
+    if (!m_session.ToggleRecording(want, this))
+        m_recordCheck->SetValue(m_session.IsRecording());
+}
+
+void ArduinoSerialMonitorPane::OnIdle(wxIdleEvent& event)
+{
+    m_session.PollProcess();
+    event.Skip();
+}

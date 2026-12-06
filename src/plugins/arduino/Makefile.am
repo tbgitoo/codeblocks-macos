@@ -12,11 +12,19 @@ libarduino_la_LIBADD = ../../sdk/libcodeblocks.la $(WX_LIBS)
 
 libarduino_la_SOURCES = \
 	arduino.cpp \
-	ArduinoRunner.cpp
+	ArduinoRunner.cpp \
+	arduino_cli_shared.cpp \
+	ArduinoMonitorProcess.cpp \
+	ArduinoSerialMonitorPane.cpp \
+	ArduinoSerialMonitorSession.cpp
 
 noinst_HEADERS = \
 	arduino.h \
-	ArduinoRunner.h
+	ArduinoRunner.h \
+	arduino_cli_shared.h \
+	ArduinoMonitorProcess.h \
+	ArduinoSerialMonitorPane.h \
+	ArduinoSerialMonitorSession.h
 
 EXTRA_DIST = manifest.xml
 
