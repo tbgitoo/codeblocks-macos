@@ -4286,6 +4286,12 @@
 		<Unit filename="src/programconsolepanel.cpp">
 			<Option target="src" />
 		</Unit>
+		<Unit filename="src/terminal_output_cleaner.cpp">
+			<Option target="src" />
+		</Unit>
+		<Unit filename="src/terminal_output_cleaner.h">
+			<Option target="src" />
+		</Unit>
 		<Unit filename="src/main.cpp">
 			<Option target="src" />
 		</Unit>

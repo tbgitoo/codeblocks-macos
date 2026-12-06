@@ -6,6 +6,8 @@
 #include <wx/timer.h>
 #include <cstdint>
 
+class TerminalOutputCleaner;
+
 class cbStyledTextCtrl;
 
 /** InfoPane Program Console page (macOS). Display + key → PTY bytes. */
@@ -38,6 +40,11 @@ private:
     wxString m_pending;
     bool m_resizePending = false;
     wxTimer m_inputFocusTimer;
+
+#if defined(__WXMSW__)
+    TerminalOutputCleaner* m_terminalOutputCleaner = nullptr;
+    wxString CleanTerminalOutputForDisplay(const wxString& text);
+#endif
 
     DECLARE_EVENT_TABLE()
 };

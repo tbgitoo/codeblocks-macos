@@ -12,6 +12,9 @@
 #include "programconsolepanel.h"
 #include "programconsole.h"
 #include "programconsole_internal.h"
+#if defined(__WXMSW__)
+    #include "terminal_output_cleaner.h"
+#endif
 #include "cbstyledtextctrl.h"
 #include "infopane.h"
 #include "sdk_events.h"
@@ -112,6 +115,9 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
     m_stc->Bind(wxEVT_CHAR, &ProgramConsolePanel::OnChar, this);
 
     g_panel = this;
+#if defined(__WXMSW__)
+    m_terminalOutputCleaner = new TerminalOutputCleaner();
+#endif
 #if defined(__WXMAC__) || defined(__WXMSW__)
     ProgramConsole::BindPanelHooks(&HookClear, &HookAppend, &HookShow, &HookSetGen,
                                    &HookArmInputFocus, &HookCancelInputFocus, &HookFocusNow);
@@ -121,6 +127,10 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
 ProgramConsolePanel::~ProgramConsolePanel()
 {
     CancelInputFocusTimer();
+#if defined(__WXMSW__)
+    delete m_terminalOutputCleaner;
+    m_terminalOutputCleaner = nullptr;
+#endif
     if (g_panel == this)
         g_panel = nullptr;
 #if defined(__WXMAC__) || defined(__WXMSW__)
@@ -131,6 +141,10 @@ ProgramConsolePanel::~ProgramConsolePanel()
 void ProgramConsolePanel::ClearScrollback()
 {
     CancelInputFocusTimer();
+#if defined(__WXMSW__)
+    if (m_terminalOutputCleaner)
+        m_terminalOutputCleaner->Reset();
+#endif
     m_pending.clear();
     m_stc->SetReadOnly(false);
     m_stc->ClearAll();
@@ -139,14 +153,47 @@ void ProgramConsolePanel::ClearScrollback()
 
 void ProgramConsolePanel::SetActiveGeneration(std::uint64_t generation)
 {
+    if (m_activeGeneration != generation)
+    {
+#if defined(__WXMSW__)
+        if (m_terminalOutputCleaner)
+            m_terminalOutputCleaner->Reset();
+#endif
+        m_pending.clear();
+    }
     m_activeGeneration = generation;
 }
+
+#if defined(__WXMSW__)
+wxString ProgramConsolePanel::CleanTerminalOutputForDisplay(const wxString& text)
+{
+    if (!m_terminalOutputCleaner || text.empty())
+        return text;
+
+    const wxCharBuffer utf8 = text.ToUTF8();
+    if (!utf8.length())
+        return text;
+
+    const std::string cleaned = m_terminalOutputCleaner->ProcessBytes(utf8.data(), utf8.length());
+    if (cleaned.empty())
+        return wxEmptyString;
+
+    wxString out = wxString::FromUTF8(cleaned.c_str(), cleaned.length());
+    if (out.empty())
+        out = wxString(cleaned.c_str(), wxConvISO8859_1, cleaned.length());
+    return out;
+}
+#endif
 
 void ProgramConsolePanel::AppendBytes(std::uint64_t generation, const wxString& text)
 {
     if (m_activeGeneration != 0 && generation != m_activeGeneration)
         return;
+#if defined(__WXMSW__)
+    m_pending += CleanTerminalOutputForDisplay(text);
+#else
     m_pending += text;
+#endif
     wxWakeUpIdle();
 }
 
