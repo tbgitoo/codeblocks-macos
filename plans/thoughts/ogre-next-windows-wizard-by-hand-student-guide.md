@@ -780,7 +780,7 @@ After the wizard git step, check also whether `C:\Users\<you>\AppData\Local\code
 If you want, update the welcome message so it no longer says the wizard does nothing.
 
 
-========= DONE UP TO HERE =============================================
+===== DONE UNTIL HEE
 
 ## 6. Teach the Wizard to apply the Patches
 
@@ -870,6 +870,9 @@ if (!OgreNextWinPatchState(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource).Mat
 ```
 
 Check using the build instructions in section 2: after each download page there should now be a patch page.
+
+
+================================= DONE UNTIL HERE ====================================================================
 
 
 ## 7. `wincmake.h` and `wincmake.cpp` - configure and build
