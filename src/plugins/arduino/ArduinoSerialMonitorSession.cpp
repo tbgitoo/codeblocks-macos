@@ -17,6 +17,7 @@
 #include <wx/datetime.h>
 #include <wx/dir.h>
 #include <wx/file.h>
+#include <wx/dirdlg.h>
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 
@@ -453,6 +454,39 @@ void ArduinoSerialMonitorSession::OnProcessTerminated(CodeBlocksEvent& event)
     }
 }
 
+void ArduinoSerialMonitorSession::ClearRecordingArm()
+{
+    m_recordingArmed = false;
+}
+
+bool ArduinoSerialMonitorSession::PrepareConnect(wxWindow* dialogParent, bool recordingRequested)
+{
+    bool userCancelled = false;
+
+    if (recordingRequested)
+    {
+        m_recordingArmed = true;
+        if (!EnsureRecordingDirectory(dialogParent,
+                                      RecordingDirectoryPromptMode::Always,
+                                      userCancelled))
+            return false;
+        return true;
+    }
+
+    if (cbProject* prj = ActiveProject())
+    {
+        if (!IsProjectRecordingLocationConfirmed(prj))
+        {
+            if (!EnsureRecordingDirectory(dialogParent,
+                                          RecordingDirectoryPromptMode::IfUnconfirmedProject,
+                                          userCancelled))
+                return false;
+        }
+    }
+
+    return true;
+}
+
 bool ArduinoSerialMonitorSession::ToggleRecording(bool wantOn, wxWindow* dialogParent)
 {
     if (wantOn)
@@ -461,9 +495,16 @@ bool ArduinoSerialMonitorSession::ToggleRecording(bool wantOn, wxWindow* dialogP
             return true;
 
         if (m_state == ArduinoMonitorConnectionState::Connected)
+        {
+            bool userCancelled = false;
+            if (!EnsureRecordingDirectory(dialogParent,
+                                          RecordingDirectoryPromptMode::Always,
+                                          userCancelled))
+                return false;
             return StartRecordingInterval(dialogParent);
+        }
 
-        return ArmRecording(dialogParent);
+        return ArmRecording();
     }
 
     m_recordingArmed = false;
@@ -481,16 +522,147 @@ wxWindow* ArduinoSerialMonitorSession::RecordingDialogParent(wxWindow* dialogPar
     return dialogParent ? dialogParent : m_uiAnchor;
 }
 
-bool ArduinoSerialMonitorSession::ArmRecording(wxWindow* dialogParent)
+bool ArduinoSerialMonitorSession::ArmRecording()
 {
-    bool cancelled = false;
-    const wxString dir = ResolveRecordingDirectory(RecordingDialogParent(dialogParent), cancelled);
-    if (cancelled || dir.IsEmpty())
+    m_recordingArmed = true;
+    PublishRecordingFolder(wxString());
+    if (m_ui.onStatusMessage)
+        m_ui.onStatusMessage(_("Recording enabled. Choose the folder when you connect."));
+    return true;
+}
+
+cbProject* ArduinoSerialMonitorSession::ActiveProject() const
+{
+    ProjectManager* pm = Manager::Get() ? Manager::Get()->GetProjectManager() : nullptr;
+    return pm ? pm->GetActiveProject() : nullptr;
+}
+
+wxString ArduinoSerialMonitorSession::DefaultProjectRecordingDirectory(const cbProject* project) const
+{
+    if (!project)
+        return wxEmptyString;
+
+    const wxString root = project->GetCommonTopLevelPath();
+    if (root.IsEmpty())
+        return wxEmptyString;
+
+    return root + wxFILE_SEP_PATH + wxT("serial-logs");
+}
+
+bool ArduinoSerialMonitorSession::IsProjectRecordingLocationConfirmed(const cbProject* project) const
+{
+    if (!project)
         return false;
 
-    m_recordingArmed = true;
-    if (m_ui.onStatusMessage)
-        m_ui.onStatusMessage(_("Recording will start when connected."));
+    const wxString key = project->GetFilename();
+    if (key.IsEmpty() || key != m_confirmedProjectRecordingKey)
+        return false;
+
+    return !m_confirmedProjectRecordingDir.IsEmpty() && wxDirExists(m_confirmedProjectRecordingDir);
+}
+
+void ArduinoSerialMonitorSession::MarkProjectRecordingLocationConfirmed(const cbProject* project,
+                                                                        const wxString& dir)
+{
+    if (!project || dir.IsEmpty())
+        return;
+
+    m_confirmedProjectRecordingKey = project->GetFilename();
+    m_confirmedProjectRecordingDir = dir;
+}
+
+void ArduinoSerialMonitorSession::PublishRecordingFolder(const wxString& dir)
+{
+    if (m_ui.onRecordingFolder)
+        m_ui.onRecordingFolder(dir);
+
+    if (!dir.IsEmpty() && m_ui.onStatusMessage)
+        m_ui.onStatusMessage(_("Recording folder: ") + dir);
+}
+
+wxString ArduinoSerialMonitorSession::ActiveRecordingDirectoryOrDefault() const
+{
+    if (!m_activeRecordingDirectory.IsEmpty() && wxDirExists(m_activeRecordingDirectory))
+        return m_activeRecordingDirectory;
+
+    if (cbProject* prj = ActiveProject())
+    {
+        if (IsProjectRecordingLocationConfirmed(prj))
+            return m_confirmedProjectRecordingDir;
+
+        const wxString def = DefaultProjectRecordingDirectory(prj);
+        if (!def.IsEmpty())
+            return def;
+    }
+
+    if (!m_standaloneRecordingRoot.IsEmpty() && wxDirExists(m_standaloneRecordingRoot))
+        return m_standaloneRecordingRoot;
+
+    return wxEmptyString;
+}
+
+bool ArduinoSerialMonitorSession::EnsureRecordingDirectory(wxWindow* dialogParent,
+                                                           RecordingDirectoryPromptMode mode,
+                                                           bool& userCancelled)
+{
+    userCancelled = false;
+
+    cbProject* const prj = ActiveProject();
+    if (mode == RecordingDirectoryPromptMode::IfUnconfirmedProject)
+    {
+        if (!prj || IsProjectRecordingLocationConfirmed(prj))
+            return true;
+    }
+
+    wxString initialDir = ActiveRecordingDirectoryOrDefault();
+    if (initialDir.IsEmpty() && prj)
+        initialDir = DefaultProjectRecordingDirectory(prj);
+    if (initialDir.IsEmpty() && !m_standaloneRecordingRoot.IsEmpty())
+        initialDir = m_standaloneRecordingRoot;
+
+    wxString caption;
+    if (mode == RecordingDirectoryPromptMode::Always)
+        caption = _("Choose folder for serial recordings");
+    else if (prj)
+        caption = _("Choose serial recording folder for this project");
+    else
+        caption = _("Choose folder for serial recordings");
+
+    wxDirDialog dlg(RecordingDialogParent(dialogParent),
+                    caption,
+                    initialDir,
+                    wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON);
+    if (dlg.ShowModal() != wxID_OK)
+    {
+        userCancelled = true;
+        return false;
+    }
+
+    const wxString chosen = dlg.GetPath();
+    if (chosen.IsEmpty())
+    {
+        userCancelled = true;
+        return false;
+    }
+
+    if (!wxDirExists(chosen))
+    {
+        if (wxMkdir(chosen, 0755) != 0 && !wxDirExists(chosen))
+        {
+            if (m_ui.onStatusMessage)
+                m_ui.onStatusMessage(_("Failed to create recording folder."));
+            return false;
+        }
+    }
+
+    m_activeRecordingDirectory = chosen;
+    if (!prj)
+        m_standaloneRecordingRoot = chosen;
+
+    if (prj && mode == RecordingDirectoryPromptMode::IfUnconfirmedProject)
+        MarkProjectRecordingLocationConfirmed(prj, chosen);
+
+    PublishRecordingFolder(chosen);
     return true;
 }
 
@@ -509,52 +681,37 @@ void ArduinoSerialMonitorSession::TryStartArmedRecordingAfterConnect()
     }
 }
 
-wxString ArduinoSerialMonitorSession::ResolveRecordingDirectory(wxWindow* dialogParent, bool& cancelled)
-{
-    cancelled = false;
-
-    if (ProjectManager* pm = Manager::Get()->GetProjectManager())
-    {
-        if (cbProject* prj = pm->GetActiveProject())
-        {
-            const wxString root = prj->GetCommonTopLevelPath();
-            if (!root.IsEmpty())
-            {
-                const wxString dir = root + wxFILE_SEP_PATH + wxT("serial-logs");
-                if (!wxDirExists(dir))
-                    wxMkdir(dir, 0755);
-                return dir;
-            }
-        }
-    }
-
-    if (!m_standaloneRecordingRoot.IsEmpty() && wxDirExists(m_standaloneRecordingRoot))
-        return m_standaloneRecordingRoot;
-
-    wxWindow* const parent = RecordingDialogParent(dialogParent ? dialogParent : m_uiAnchor);
-    wxDirDialog dlg(parent,
-                    _("Choose a folder for standalone serial recordings"),
-                    m_standaloneRecordingRoot,
-                    wxDD_DEFAULT_STYLE | wxDD_NEW_DIR_BUTTON);
-    if (dlg.ShowModal() != wxID_OK)
-    {
-        cancelled = true;
-        return wxEmptyString;
-    }
-
-    m_standaloneRecordingRoot = dlg.GetPath();
-    return m_standaloneRecordingRoot;
-}
-
 bool ArduinoSerialMonitorSession::StartRecordingInterval(wxWindow* dialogParent)
 {
     if (m_recordingActive)
         return true;
 
-    bool cancelled = false;
-    const wxString dir = ResolveRecordingDirectory(dialogParent, cancelled);
-    if (cancelled || dir.empty())
+    wxString dir = m_activeRecordingDirectory;
+    if (dir.IsEmpty() || !wxDirExists(dir))
+        dir = ActiveRecordingDirectoryOrDefault();
+
+    if (dir.IsEmpty())
+    {
+        bool userCancelled = false;
+        if (!EnsureRecordingDirectory(dialogParent,
+                                      RecordingDirectoryPromptMode::Always,
+                                      userCancelled))
+            return false;
+        dir = m_activeRecordingDirectory;
+    }
+
+    if (dir.IsEmpty())
         return false;
+
+    if (!wxDirExists(dir))
+    {
+        if (wxMkdir(dir, 0755) != 0 && !wxDirExists(dir))
+        {
+            if (m_ui.onStatusMessage)
+                m_ui.onStatusMessage(_("Failed to create recording folder."));
+            return false;
+        }
+    }
 
     const wxDateTime now = wxDateTime::Now();
     const wxString stamp = now.Format(_T("%Y%m%d-%H%M%S"));
@@ -588,8 +745,9 @@ bool ArduinoSerialMonitorSession::StartRecordingInterval(wxWindow* dialogParent)
 
     if (m_ui.onRecordingChanged)
         m_ui.onRecordingChanged(true);
+    PublishRecordingFolder(dir);
     if (m_ui.onStatusMessage)
-        m_ui.onStatusMessage(_("Recording started: ") + wxFileName(binPath).GetFullName());
+        m_ui.onStatusMessage(_("Recording to: ") + binPath);
     return true;
 }
 

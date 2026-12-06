@@ -15,6 +15,7 @@
 #include <wx/string.h>
 
 class CodeBlocksEvent;
+class cbProject;
 
 class wxEvtHandler;
 class wxWindow;
@@ -47,6 +48,7 @@ public:
         std::function<void(const wxString&)> appendDisplayText;
         std::function<void()> clearDisplay;
         std::function<void(bool recording)> onRecordingChanged;
+        std::function<void(const wxString&)> onRecordingFolder;
         std::function<void(bool canSend)> onSendEnabled;
     };
 
@@ -65,6 +67,10 @@ public:
     void RefreshPortList();
     const std::vector<ArduinoBoardListPortEntry>& GetPortEntries() const { return m_portEntries; }
 
+    /// Choose recording folder when needed; call before Connect when recording is enabled.
+    bool PrepareConnect(wxWindow* dialogParent, bool recordingRequested);
+    void ClearRecordingArm();
+
     bool Connect(const wxString& port, int baudRate);
     void Disconnect();
     /// Upload coordination: finalize recording, terminate monitor, wait for child exit.
@@ -78,17 +84,31 @@ public:
     void Shutdown();
 
 private:
+    enum class RecordingDirectoryPromptMode
+    {
+        IfUnconfirmedProject,
+        Always
+    };
+
     void SetState(ArduinoMonitorConnectionState state);
     void OnProcessChunk(const uint8_t* data, size_t len, bool isStderr);
     void OnProcessTerminated(CodeBlocksEvent& event);
     void AppendRxBytes(const uint8_t* data, size_t len);
     void AppendStderrBytes(const uint8_t* data, size_t len);
     wxString DecodeUtf8Incrementally(const uint8_t* data, size_t len, bool& hadBytes);
-    bool ArmRecording(wxWindow* dialogParent);
+    bool ArmRecording();
     bool StartRecordingInterval(wxWindow* dialogParent);
     void TryStartArmedRecordingAfterConnect();
     wxWindow* RecordingDialogParent(wxWindow* dialogParent) const;
-    wxString ResolveRecordingDirectory(wxWindow* dialogParent, bool& cancelled);
+    cbProject* ActiveProject() const;
+    wxString DefaultProjectRecordingDirectory(const cbProject* project) const;
+    bool IsProjectRecordingLocationConfirmed(const cbProject* project) const;
+    void MarkProjectRecordingLocationConfirmed(const cbProject* project, const wxString& dir);
+    bool EnsureRecordingDirectory(wxWindow* dialogParent,
+                                  RecordingDirectoryPromptMode mode,
+                                  bool& userCancelled);
+    void PublishRecordingFolder(const wxString& dir);
+    wxString ActiveRecordingDirectoryOrDefault() const;
     wxString JsonEscape(const wxString& in) const;
     void WriteSidecarMetadata(bool finalizeEndTime);
     static wxString LineEndingToLabel(ArduinoMonitorLineEnding ending);
@@ -114,7 +134,10 @@ private:
 
     bool m_recordingActive = false;
     bool m_recordingArmed = false;
+    wxString m_activeRecordingDirectory;
     wxString m_standaloneRecordingRoot;
+    wxString m_confirmedProjectRecordingKey;
+    wxString m_confirmedProjectRecordingDir;
     wxString m_recordingFilePath;
     wxString m_sidecarFilePath;
     wxString m_recordingStartIso;

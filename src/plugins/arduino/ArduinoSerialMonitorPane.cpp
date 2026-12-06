@@ -122,6 +122,19 @@ bool ArduinoSerialMonitorPane::ConnectToPort(const wxString& portAddress)
     return ConnectToPortWithRecording(portAddress, false);
 }
 
+bool ArduinoSerialMonitorPane::PrepareAndConnect(const wxString& port, int baud, bool recordingRequested)
+{
+    if (!m_session.PrepareConnect(this, recordingRequested))
+    {
+        if (recordingRequested && m_recordCheck)
+            m_recordCheck->SetValue(false);
+        m_session.ClearRecordingArm();
+        return false;
+    }
+
+    return m_session.Connect(port, baud);
+}
+
 bool ArduinoSerialMonitorPane::ConnectToPortWithRecording(const wxString& portAddress, bool resumeRecording)
 {
     if (portAddress.IsEmpty())
@@ -159,13 +172,10 @@ bool ArduinoSerialMonitorPane::ConnectToPortWithRecording(const wxString& portAd
             m_portChoice->SetSelection(match);
     }
 
-    if (!m_session.Connect(portAddress, SelectedBaudRate()))
-        return false;
+    const bool recordingRequested =
+        resumeRecording || (m_recordCheck && m_recordCheck->GetValue());
 
-    if (resumeRecording && !m_session.IsRecording())
-        return m_session.ToggleRecording(true, this);
-
-    return true;
+    return PrepareAndConnect(portAddress, SelectedBaudRate(), recordingRequested);
 }
 
 void ArduinoSerialMonitorPane::BuildUi()
@@ -193,6 +203,8 @@ void ArduinoSerialMonitorPane::BuildUi()
     top->Add(m_disconnectBtn, 0);
 
     m_statusText = new wxStaticText(this, wxID_ANY, _("Disconnected"));
+    m_recordingFolderText = new wxStaticText(this, wxID_ANY, _("Recordings: —"));
+    m_recordingFolderText->Wrap(600);
     m_receiveText = new wxTextCtrl(this, wxID_ANY, wxEmptyString,
                                    wxDefaultPosition, wxDefaultSize,
                                    wxTE_MULTILINE | wxTE_READONLY | wxTE_RICH2);
@@ -217,6 +229,7 @@ void ArduinoSerialMonitorPane::BuildUi()
 
     root->Add(top, 0, wxEXPAND | wxALL, 6);
     root->Add(m_statusText, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
+    root->Add(m_recordingFolderText, 0, wxEXPAND | wxLEFT | wxRIGHT | wxBOTTOM, 6);
     root->Add(m_receiveText, 1, wxEXPAND | wxLEFT | wxRIGHT, 6);
     root->Add(sendRow, 0, wxEXPAND | wxALL, 6);
     SetSizer(root);
@@ -261,6 +274,7 @@ void ArduinoSerialMonitorPane::BindSessionCallbacks()
         if (m_recordCheck)
             m_recordCheck->SetValue(recording);
     };
+    cb.onRecordingFolder = [this](const wxString& folder) { UpdateRecordingFolderDisplay(folder); };
     cb.onSendEnabled = [this](bool canSend)
     {
         if (m_sendBtn)
@@ -271,6 +285,25 @@ void ArduinoSerialMonitorPane::BindSessionCallbacks()
             m_lineEndingChoice->Enable(canSend);
     };
     m_session.SetUiCallbacks(std::move(cb));
+}
+
+void ArduinoSerialMonitorPane::UpdateRecordingFolderDisplay(const wxString& folder)
+{
+    if (!m_recordingFolderText)
+        return;
+
+    if (folder.IsEmpty())
+    {
+        if (m_session.IsRecordingArmed() || (m_recordCheck && m_recordCheck->GetValue()))
+            m_recordingFolderText->SetLabel(_("Recordings: (choose folder when you connect)"));
+        else
+            m_recordingFolderText->SetLabel(_("Recordings: —"));
+        m_recordingFolderText->UnsetToolTip();
+        return;
+    }
+
+    m_recordingFolderText->SetLabel(_("Recordings: ") + folder);
+    m_recordingFolderText->SetToolTip(folder);
 }
 
 void ArduinoSerialMonitorPane::UpdateConnectionUi()
@@ -359,7 +392,9 @@ void ArduinoSerialMonitorPane::OnConnect(wxCommandEvent& /*event*/)
     if (m_baudChoice && m_baudChoice->GetSelection() != wxNOT_FOUND)
         m_baudChoice->GetStringSelection().ToLong(&baud);
 
-    m_session.Connect(port, static_cast<int>(baud));
+    const bool recordingRequested = m_recordCheck && m_recordCheck->GetValue();
+    if (!PrepareAndConnect(port, static_cast<int>(baud), recordingRequested))
+        return;
 }
 
 void ArduinoSerialMonitorPane::OnDisconnect(wxCommandEvent& /*event*/)
@@ -381,6 +416,8 @@ void ArduinoSerialMonitorPane::OnRecordingToggle(wxCommandEvent& event)
     const bool want = event.IsChecked();
     if (!m_session.ToggleRecording(want, this))
         m_recordCheck->SetValue(m_session.IsRecording() || m_session.IsRecordingArmed());
+    else if (want && !m_session.IsRecording())
+        UpdateRecordingFolderDisplay(wxEmptyString);
 }
 
 void ArduinoSerialMonitorPane::OnIdle(wxIdleEvent& event)

@@ -40,6 +40,8 @@ private:
     void BuildUi();
     void BindSessionCallbacks();
     void UpdateConnectionUi();
+    void UpdateRecordingFolderDisplay(const wxString& folder);
+    bool PrepareAndConnect(const wxString& port, int baud, bool recordingRequested);
     void RefreshPortChoices();
     ArduinoMonitorLineEnding SelectedLineEnding() const;
 
@@ -58,6 +60,7 @@ private:
     wxButton* m_connectBtn = nullptr;
     wxButton* m_disconnectBtn = nullptr;
     wxStaticText* m_statusText = nullptr;
+    wxStaticText* m_recordingFolderText = nullptr;
     wxTextCtrl* m_receiveText = nullptr;
     wxTextCtrl* m_sendText = nullptr;
     wxChoice* m_lineEndingChoice = nullptr;
