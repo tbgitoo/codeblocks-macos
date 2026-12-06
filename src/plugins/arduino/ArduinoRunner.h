@@ -27,6 +27,7 @@ public:
                                ProjectBuildTarget* target,
                                cbRunnerLog* log) override;
     cbRunnerRunResult Run() override;
+    void OnRunnerOwnedBuildAndRunSuppressedAfterFailedBuild() override;
     ~ArduinoRunner() override;
 
 private:

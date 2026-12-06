@@ -205,6 +205,10 @@ class CompilerGCC : public cbCompilerPlugin
         /** PREPARE succeeded → COMMIT Build-and-Run continuation (exactly one pending launch). */
         void ArmRunAfterCompile(ActiveSourceRoute route, const wxString& standalonePath);
         void ClearRunAfterCompileContinuation();
+        void NotifyRunnerOwnedBuildAndRunSuppressedAfterFailedBuild(const cbRunnerId& runnerId);
+        bool BuildSucceededForRunAfterCompile() const;
+        /** Consume Build-and-Run continuation; @return true if caller should continue via DoRunQueue(). */
+        bool FinishRunAfterCompileIfPending(bool buildSucceeded);
         /** Launch using an identity already established by PREPARE (no re-route). */
         int RunPrepared(ActiveSourceRoute route, const wxString& standalonePath);
         int RunActiveProjectAfterPrepare(ProjectBuildTarget* target);

@@ -85,6 +85,12 @@ public:
     ///
     /// The caller-provided Prepare() log is not available here.
     virtual cbRunnerRunResult Run() = 0;
+
+    /// Build-and-Run was armed for this Runner but the compile step failed.
+    ///
+    /// Called once per cancelled continuation so the Runner can record that upload/run
+    /// was intentionally skipped (e.g. in a dedicated log tab). Default is a no-op.
+    virtual void OnRunnerOwnedBuildAndRunSuppressedAfterFailedBuild() {}
 };
 
 /**

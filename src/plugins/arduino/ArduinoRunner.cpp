@@ -833,6 +833,18 @@ cbRunnerRunResult ArduinoRunner::Run()
     return cbRunnerRunResult::Handled;
 }
 
+void ArduinoRunner::OnRunnerOwnedBuildAndRunSuppressedAfterFailedBuild()
+{
+    if (m_uploadLogIndex < 0)
+        return;
+
+    LogManager* const logManager = Manager::Get()->GetLogManager();
+    if (!logManager)
+        return;
+
+    logManager->Log(_("Build failed; upload to Arduino not performed."), m_uploadLogIndex, Logger::error);
+}
+
 ArduinoRunner::~ArduinoRunner()
 {
     // Best-effort cleanup of the pvThis handle used by PipedProcess.
