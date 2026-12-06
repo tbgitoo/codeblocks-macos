@@ -117,3 +117,5 @@ src/tools/ConPtyProof/gdb_attach/gdb_attach_parent.exe
 src/build_m5a_wx33_64.log
 src/build_m5b_wx33_64.log
 src/m5b_wx33_64_build.log
+src/batch_src_build.log
+src/cppcheck_build.log

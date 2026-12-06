@@ -34,6 +34,30 @@ namespace
     long idClear                   = wxNewId();
 
     long idNB                      = wxNewId();
+
+    void EnsureValidNotebookSelection(InfoPane* nb, int removedNotebookIndex)
+    {
+        const int count = nb->GetPageCount();
+        if (count <= 0)
+            return;
+
+        const int sel = nb->GetSelection();
+        if (sel < 0 || sel >= count)
+            nb->SetSelection(wxMax(0, wxMin(removedNotebookIndex, count - 1)));
+    }
+
+    int TabOrderIndexForNotebookPage(InfoPane* nb, int notebookPageIndex)
+    {
+        if (notebookPageIndex == wxNOT_FOUND)
+            return wxNOT_FOUND;
+
+#if wxCHECK_VERSION(3, 3, 0)
+        const int tabOrderIndex = nb->GetTabPositionFromIndex(notebookPageIndex);
+        return tabOrderIndex != wxNOT_FOUND ? tabOrderIndex : notebookPageIndex;
+#else
+        return notebookPageIndex;
+#endif
+    }
 }
 
 BEGIN_EVENT_TABLE(InfoPane, cbAuiNotebook)
@@ -101,23 +125,32 @@ void InfoPane::LoadTabOrder(wxString layout)
     theLayout.Remove(theLayout.Find('|',true));
     wxStringTokenizer strTok(theLayout, ";");
     wxString title;
+    wxArrayInt layoutAssigned;
+    layoutAssigned.SetCount(m_Pages.GetCount());
+    for (size_t k = 0; k < m_Pages.GetCount(); ++k)
+        layoutAssigned[k] = 0;
+
     while (strTok.HasMoreTokens())
     {
         wxString theToken = strTok.GetNextToken();
         title = theToken.BeforeFirst('=');
-        for (size_t j = 0; j < m_Pages.GetCount();++j)
+        long theIndex;
+        if (!theToken.AfterFirst('=').ToLong(&theIndex))
+            continue;
+
+        for (size_t j = 0; j < m_Pages.GetCount(); ++j)
         {
-            if (m_Pages.Item(j)->title == title)
+            if (m_Pages.Item(j)->title == title && layoutAssigned[j] == 0)
             {
-                long theIndex;
-                if (theToken.AfterFirst('=').ToLong(&theIndex))
-                    m_Pages.Item(j)->indexInNB = theIndex;
+                m_Pages.Item(j)->indexInNB = theIndex;
+                layoutAssigned[j] = 1;
                 break;
             }
         }
     }
     ReorderTabs(&CompareIndexes);
-    SetSelection(selectedTab);
+    if (selectedTab >= 0 && selectedTab < static_cast<long>(GetPageCount()))
+        SetSelection(static_cast<int>(selectedTab));
 }
 
 int InfoPane::CompareIndexes(Page **p1, Page **p2)
@@ -125,6 +158,32 @@ int InfoPane::CompareIndexes(Page **p1, Page **p2)
     int index1 = ((*p1)->indexInNB >= 0?(*p1)->indexInNB:~(*p1)->indexInNB);
     int index2 = ((*p2)->indexInNB >= 0?(*p2)->indexInNB:~(*p2)->indexInNB);
     return index1 - index2;
+}
+
+void InfoPane::PruneOrphanNotebookPages()
+{
+    for (int i = GetPageCount() - 1; i >= 0; --i)
+    {
+        wxWindow* const pageWin = GetPage(i);
+        if (!pageWin || GetPageIndexByWindow(pageWin) < 0)
+            RemovePage(static_cast<size_t>(i));
+    }
+
+    for (int i = GetPageCount() - 1; i >= 0; --i)
+    {
+        wxWindow* const pageWin = GetPage(i);
+        if (!pageWin)
+            continue;
+
+        for (int j = i - 1; j >= 0; --j)
+        {
+            if (GetPage(j) == pageWin)
+            {
+                RemovePage(static_cast<size_t>(i));
+                break;
+            }
+        }
+    }
 }
 
 void InfoPane::ReorderTabs(CompareFunction cmp_f)
@@ -136,34 +195,43 @@ void InfoPane::ReorderTabs(CompareFunction cmp_f)
 
     cbAuiNotebook::Hide();
 
-    size_t index = 0;
+    size_t targetOrder = 0;
     for (size_t i = 0 ; i < m_Pages.GetCount(); ++i)
     {
         const Page* page = m_Pages.Item(i);
-        int pageIndex = GetPageIndex(page->window);
-#if wxCHECK_VERSION(3, 3, 0)
-        if (pageIndex != wxNOT_FOUND)
-            pageIndex = GetPagePosition(static_cast <size_t> (pageIndex)).tabIdx;
-#endif
+        if (!page->window)
+            continue;
+
+        int notebookPageIndex = GetPageIndex(page->window);
 
         if (page->indexInNB < 0)
         {
-            if (pageIndex != wxNOT_FOUND)
-                RemovePage(pageIndex);
+            if (notebookPageIndex != wxNOT_FOUND)
+                RemovePage(static_cast<size_t>(notebookPageIndex));
 
-            if (page->window)
-                page->window->Hide();
+            page->window->Hide();
         }
         else
         {
-            if (pageIndex == wxNOT_FOUND)
-                pageIndex = AddPagePrivate(page->window, page->title, page->icon);
+            page->window->Show();
 
-            if (index++ != static_cast <size_t> (pageIndex))
-                if (index < GetPageCount())  // FIXME (wh11204#1#): sometimes index >= GetPageCount() and crashes wx3.3.1, check calculation and remove this line
-                    MovePage(page->window, index);
+            if (notebookPageIndex == wxNOT_FOUND)
+                notebookPageIndex = AddPagePrivate(page->window, page->title, page->icon);
+
+            const int tabOrderIndex = TabOrderIndexForNotebookPage(this, notebookPageIndex);
+            const size_t desiredOrder = targetOrder++;
+
+            if (tabOrderIndex != wxNOT_FOUND
+                && static_cast<size_t>(tabOrderIndex) != desiredOrder
+                && desiredOrder < GetPageCount())
+            {
+                MovePage(page->window, desiredOrder);
+            }
         }
     }
+
+    PruneOrphanNotebookPages();
+    EnsureValidNotebookSelection(this, GetSelection());
 
     cbAuiNotebook::Show();
 }
@@ -174,6 +242,10 @@ int InfoPane::AddPagePrivate(wxWindow* p, const wxString& title, wxBitmapBundle*
 int InfoPane::AddPagePrivate(wxWindow* p, const wxString& title, wxBitmap* icon)
 #endif
 {
+    const int existing = GetPageIndex(p);
+    if (existing != wxNOT_FOUND)
+        return existing;
+
     AddPage(p, title, false, icon ? *icon : m_DefaultBitmap);
     return GetPageCount() - 1;
 }
@@ -258,7 +330,12 @@ void InfoPane::Toggle(size_t i)
         // if we toggle the active logger
         if (m_Pages.Item(i)->window)
             m_Pages.Item(i)->window->Hide();
-        RemovePage(GetPageIndex(m_Pages.Item(i)->window));
+        const int removedNotebookIndex = GetPageIndex(m_Pages.Item(i)->window);
+        if (removedNotebookIndex != wxNOT_FOUND)
+        {
+            RemovePage(removedNotebookIndex);
+            EnsureValidNotebookSelection(this, removedNotebookIndex);
+        }
         m_Pages.Item(i)->indexInNB = ~m_Pages.Item(i)->indexInNB;
     }
 }
@@ -437,8 +514,11 @@ void InfoPane::OnCloseClicked(wxAuiNotebookEvent& event)
     // this avoids an assert-message in debug-build (and wx2.9)
     event.Veto();
     // toggle the notebook, that sends the event
-    if (GetPageIndexByWindow( GetPage(event.GetSelection())) < 0) return;
-    Toggle(GetPageIndexByWindow( GetPage(event.GetSelection())) );
+    wxWindow* const pageWin = GetPage(event.GetSelection());
+    const int pageIdx = GetPageIndexByWindow(pageWin);
+    if (pageIdx < 0)
+        return;
+    Toggle(static_cast<size_t>(pageIdx));
 }
 
 void InfoPane::DoShowContextMenu()
@@ -528,6 +608,17 @@ bool InfoPane::AddLogger(Logger* logger, wxWindow* p, const wxString& title, wxB
 bool InfoPane::AddLogger(Logger* logger, wxWindow* p, const wxString& title, wxBitmap* icon)
 #endif
 {
+    if (!p || !logger)
+        return false;
+
+    for (size_t i = 0; i < m_Pages.GetCount(); ++i)
+    {
+        if (m_Pages.Item(i)->logger == logger || m_Pages.Item(i)->window == p)
+            return true;
+    }
+
+    PruneOrphanNotebookPages();
+
     if (p)
     {
         Page* pg      = new Page();
@@ -540,6 +631,7 @@ bool InfoPane::AddLogger(Logger* logger, wxWindow* p, const wxString& title, wxB
         pg->islogger  = true;
 
         m_Pages.Add(pg);
+        PruneOrphanNotebookPages();
 
         return true;
     }
@@ -552,6 +644,15 @@ bool InfoPane::AddNonLogger(wxWindow* p, const wxString& title, wxBitmapBundle* 
 bool InfoPane::AddNonLogger(wxWindow* p, const wxString& title, wxBitmap* icon)
 #endif
 {
+    if (!p)
+        return false;
+
+    for (size_t i = 0; i < m_Pages.GetCount(); ++i)
+    {
+        if (m_Pages.Item(i)->window == p)
+            return true;
+    }
+
     if (p)
     {
         p->Reparent(this);
@@ -581,15 +682,28 @@ bool InfoPane::DeleteLogger(Logger* l)
     {
         if (m_Pages.Item(i)->logger == l)
         {
-            int index = Manager::Get()->GetLogManager()->FindIndex(l);
-            if (index >= 0)
-                Manager::Get()->GetLogManager()->DeleteLog(index);
+            wxWindow* const win = m_Pages.Item(i)->window;
+            int removedNotebookIndex = wxNOT_FOUND;
 
-            if (m_Pages.Item(i)->indexInNB >= 0)
-                DeletePage(GetPageIndex(m_Pages.Item(i)->window));
+            if (m_Pages.Item(i)->indexInNB >= 0 && win)
+            {
+                removedNotebookIndex = GetPageIndex(win);
+                if (removedNotebookIndex != wxNOT_FOUND)
+                {
+                    DeletePage(removedNotebookIndex);
+                    EnsureValidNotebookSelection(this, removedNotebookIndex);
+                }
+            }
+            else if (win)
+                win->Destroy();
 
             delete(m_Pages.Item(i));
             m_Pages.RemoveAt(i);
+
+            const int logIndex = Manager::Get()->GetLogManager()->FindIndex(l);
+            if (logIndex >= 0)
+                Manager::Get()->GetLogManager()->DeleteLog(logIndex);
+
             return true;
         }
     }

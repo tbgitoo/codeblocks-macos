@@ -45,6 +45,7 @@ class InfoPane : public cbAuiNotebook
     typedef int (*CompareFunction)(Page**, Page**);
     static int  CompareIndexes(Page **p1, Page **p2);
     void        ReorderTabs(CompareFunction cmp_f);
+    void        PruneOrphanNotebookPages();
 
 #if wxCHECK_VERSION(3, 1, 6)
     wxBitmapBundle m_DefaultBitmap;
