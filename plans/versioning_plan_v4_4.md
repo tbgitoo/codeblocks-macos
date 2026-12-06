@@ -2,10 +2,16 @@
 
 ## Status
 
-Core Arduino integration is implemented and principally runtime-verified on Windows.
-Remaining work is release acceptance, regression, cross-platform verification, and packaging.
-Serial Monitor functionality is deferred to v4.4.1.
-Implementation is in progress (v4.4 is not marked released).
+Code::Blocks v4.4 Arduino integration is FEATURE COMPLETE.
+
+The principal Arduino workflows are PRINCIPAL RUNTIME ACCEPTANCE COMPLETE on both
+Windows and Apple Silicon macOS (manually runtime-verified).
+
+RELEASE-CANDIDATE READY.
+
+NOT YET RELEASED.
+
+Serial Monitor functionality remains deferred to v4.4.1.
 
 Implemented and runtime-verified:
 
@@ -93,7 +99,7 @@ Implemented and runtime-verified:
   - Upload execution is implemented in Step 7B (real PipedProcess upload) and Step 7C (plugin-owned stdout/stderr + exit status presentation in the dedicated Arduino Upload log).
  - Successful Upload log presentation is runtime-verified on Windows; stdout/stderr forwarding paths are code-inspected; actual failure-output runtime verification is intentionally deferred.
  
- - Steps 9 and 10 (Runner-owned Build-and-Run) are implemented and successfully verified on Windows:
+ - Steps 9 and 10 (Runner-owned Build-and-Run) are implemented and successfully verified on Windows and Apple Silicon macOS:
    - Runner selection occurs before the conventional zero-source refusal;
    - the build uses the existing async Build-and-Run continuation with stable Runner identity retention;
    - successful Build dispatches the selected Runner for Prepare()/Run() and performs Upload;
@@ -101,13 +107,14 @@ Implemented and runtime-verified:
    - Code::Blocks shutdown after the successful Build-and-Run workflow is runtime-verified.
  - Failure/cancellation and Runner-disappearance runtime verification remains a separate acceptance/regression activity.
 
- - Step 11 Windows acceptance testing (principal workflows) is runtime-verified:
+ - Step 11 Cross-platform acceptance testing (principal workflows) is runtime-verified:
    - Build failure: reversible compilation error produced failed Build and no Arduino Upload (PASS);
    - Successful Build-and-Run: corrected error produced successful Build-and-Run and successful Upload (PASS);
    - Repeated Build-and-Run: repeated operations continued to work with no duplicate Upload and no stale continuation issue observed (PASS);
+   - Build failure suppression message (macOS): the Arduino Upload log explicitly displayed `Build failed; upload to Arduino not performed.` (PASS);
    - Conventional non-Arduino regression: existing FLTK project continued working with no regression in Build-and-Run (PASS);
    - Application shutdown regression: Code::Blocks exited normally after the tested operations; prior `CurrentlyCompilingTarget` shutdown defect did not recur (PASS).
-   (Untested edge cases remain: Build cancellation, Runner disappearance/unregistration during Build, and all macOS acceptance cases.)
+   (Untested edge cases remain: Build cancellation during pending Build-and-Run; Runner disappearance/unregistration during an asynchronous Build; application shutdown while an Arduino Upload is actively running.)
 
  - Generic Runner direct-Run lifecycle defect found and fixed (Windows runtime A/B):
   - minimal A/B: accepting inert Runner (`Accepts() == true`) caused closure failure (currently-compiling state stale) while refusal path (`Accepts() == false`) quit normally.
@@ -142,8 +149,7 @@ Investigated (no code changes; control-flow validation only):
 - No code was modified as part of this investigation.
 - The implementation can proceed incrementally rather than as one large change.
 
-Still to implement:
-- Step 8: Direct Arduino Run acceptance on macOS and Windows.
+Deferred to v4.4.1:
 - Step 12B through Step 12H: standalone Serial Monitor functionality increments are deferred to v4.4.1.
 
 The legacy Arduino wizard retired in v3.5 remains retired. The existing AVR GCC wizard and `avr-gcc` compiler profile remain unchanged.
@@ -1189,9 +1195,19 @@ Two defects were implemented and verified:
 1. Missing Arduino resource Makefile generation in `configure.ac`.
 2. Incorrect one-argument `IO.CreateDirectory` call.
 
-The macOS Upload proof remains historical evidence. The final
-plugin-owned Upload path is implemented and runtime-verified on
-Windows; macOS runtime acceptance of this path remains pending.
+- A. Build: Arduino CLI Build succeeds through Code::Blocks.
+- B. Direct Run: the production Arduino Runner performs the Upload through the normal Run action.
+- C. Build-and-Run: the normal Build-and-Run action successfully builds the sketch and performs the Arduino Upload.
+- D. Repeated Build-and-Run: repeated Build-and-Run operations succeed.
+- E. Build failure suppression: a deliberately failed Build-and-Run does not perform Arduino Upload.
+  The Arduino Upload log explicitly displayed the red message:
+  `Build failed; upload to Arduino not performed.`
+- F. Ordinary project regression: the user regularly builds and runs ordinary non-Arduino projects on macOS.
+  No regression has been observed in normal use.
+- G. Normal application shutdown: the user regularly closes Code::Blocks after development operations.
+  No shutdown regression has been observed.
+
+The macOS Upload proof remains historical evidence (e.g., port movement and firmware execution), and the production plugin-owned Upload path is now runtime-verified on macOS as well as on Windows.
 
 ---
 
@@ -1329,20 +1345,25 @@ Unchanged in intent:
 
 | Milestone | Objective | Status |
 |---|---|---|
-| M1 | Prove compiler profile, custom Build, zero-`ftSource` path, diagnostics, and physical upload mechanics. | Build path complete. Historical Upload proof complete; dispatch mechanism superseded. |
-| M2 | Project-local StepperDriver and dependency behavior. | Passed. BMP280 sibling dependency test also passed. |
-| Change 1 | Generic `AllowBuildWithoutSources`. | Implemented and runtime-verified. |
-| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Direct Runner Run is available, and Arduino Build-and-Run proceeds through the implemented Runner-owned Build-and-Run continuation (Steps 9-10) to reach the upload workflow. |
-| M4 | Detect/install CLI and confirm/install `arduino:avr`. | Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
-| M5 | Creation-time board suggestion and reusable runtime board resolver. | Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
-| M6 | Build with board unplugged and local libraries. | Passed. |
-| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred; principal Step 11 Windows acceptance runtime-verified: build failure suppresses Upload (PASS), corrected Build-and-Run uploads successfully (PASS), repeated Build-and-Run continues working without duplicate Upload or stale continuation issues (PASS), conventional non-Arduino Build-and-Run remains functional (PASS), and Code::Blocks shuts down normally after tested operations (PASS). |
+| M1 | Prove compiler profile, custom Build, zero-`ftSource` path, diagnostics, and physical upload mechanics. | COMPLETE within documented scope. Build path complete. Historical Upload proof complete; dispatch mechanism superseded. |
+| M2 | Project-local StepperDriver and dependency behavior. | COMPLETE. Passed. BMP280 sibling dependency test also passed. |
+| Change 1 | Generic `AllowBuildWithoutSources`. | COMPLETE. Implemented and runtime-verified. |
+| M3 | Final wizard-generated project: `.ino`, `.cbp`, `sketch.yaml`, `libraries/`, Build only, project marker. | COMPLETE within documented scope. Runtime-verified: generated project has Build only (ttCommandsOnly), no Upload target, no `ARDUINO_PORT`, virtual target `All` contains only `Build`, sketch build succeeds, and `.cbp` contains the Arduino-managed `Extensions` marker. Direct Runner Run is available, and Arduino Build-and-Run proceeds through the implemented Runner-owned Build-and-Run continuation (Steps 9-10) to reach the upload workflow. |
+| M4 | Detect/install CLI and confirm/install `arduino:avr`. | COMPLETE within documented macOS wizard scope. Implemented and runtime-verified on Apple Silicon macOS: existing Arduino CLI and `arduino:avr` detected successfully; missing-core detection and reinstall path also verified. |
+| M5 | Creation-time board suggestion and reusable runtime board resolver. | COMPLETE within documented creation-time and runtime board-resolution scope. Creation-time board discovery/selection implemented and runtime-verified on Apple Silicon macOS (connected Mega + disconnected fallback to `arduino:avr:uno`); reusable runtime board resolver implemented and called from `ArduinoRunner::Prepare(...)`; Windows matching-board and mismatching-board paths runtime-verified. |
+| M6 | Build with board unplugged and local libraries. | COMPLETE. Passed. |
+| M7 | Plugin resolves current matching hardware and uploads existing artifact with absolute `--input-dir`. | COMPLETE within principal runtime acceptance scope. Hardware resolution path (Step 6) implemented with Windows matching-board and mismatching-board runtime-verified; Step 7A prepared Upload state implemented; Step 7B real Upload execution via Runner-owned `Prepare()/Run()` + `PipedProcess` implemented and runtime-verified on Windows (including repeated uploads and Busy rejection). Dedicated Arduino Upload log forwarding/presentation (Step 7C) implemented with successful-upload log presentation runtime-verified on Windows; stdout/stderr forwarding paths code-inspected; actual failure-output runtime verification intentionally deferred; principal Step 11 cross-platform acceptance runtime-verified on Windows and Apple Silicon macOS: build failure suppresses Upload (PASS), corrected Build-and-Run uploads successfully (PASS), repeated Build-and-Run continues working without duplicate Upload or stale continuation issues (PASS), conventional non-Arduino Build-and-Run remains functional (PASS), and Code::Blocks shuts down normally after tested operations (PASS). |
 | M8 | Plugin-owned Serial Monitor, recording, upload boundary. | Deferred to v4.4.1. |
 | M9 | Clean preserves `libraries/` and `serial-logs/`; ordinary AVR/GCC behavior remains unaffected. | Deferred to v4.4.1. |
 
-### Next implementation order
+### v4.4 principal workflow completion
 
-1. Step 8 - Direct Arduino Run acceptance on macOS and Windows
+Step 8 (historical engineering criteria) - Direct Arduino Run acceptance on macOS and Windows.
+
+Status: COMPLETE - PRINCIPAL CROSS-PLATFORM RUNTIME ACCEPTANCE.
+
+Verified on both Windows and Apple Silicon macOS: Direct Run performs Upload; Build-and-Run succeeds (including repeated Build-and-Run); and failed Build-and-Run suppresses Upload.
+
    Required proof:
    - real wizard-generated Arduino project is recognized
    - Runner-aware UI enables Run
@@ -1367,7 +1388,7 @@ Unchanged in intent:
    - ordinary non-Arduino projects remain unchanged
    - ArduinoRunner unregisters safely on plugin/application shutdown
 
-2. Step 12B through Step 12H - Standalone Serial Monitor functionality is deferred to v4.4.1.
+Step 12B through Step 12H: DEFERRED TO v4.4.1.
 
 ---
 
@@ -1496,6 +1517,10 @@ Serial Monitor and recording acceptance criteria (Steps 12B through 12H) are own
 
 ## 13. Risks and maintenance boundaries
 
+- Packaging audit (source-level) recorded:
+  - macOS: Autotools integration includes the compiled Arduino plugin, Arduino plugin resource archive, Arduino wizard resources/templates, Arduino CLI compiler XML definitions, and the Runner SDK implementation/headers; the normal `make install` and application-bundle flow includes these components.
+  - Windows: the wx33_64 Code::Blocks project and update scripts include the Arduino plugin DLL, Arduino plugin resource archive, Arduino wizard resources/templates, Arduino CLI compiler XML definitions, and Runner-enabled `codeblocks.dll`.
+  - Packaging limitations: scripts validate only broadly (e.g., core app + plugins dir existence) and do not independently verify every Arduino artifact is present in final release installers/archives; notably Windows `arduino.zip` depends on building the Arduino target before `update.bat`, and macOS optional configure flags can omit required components (e.g., disabling scripted wizard or the compiler plugin). The audit was not a final installer/distribution validation.
 - The compiler profile must not grow normal GCC compile/link templates.
 - Build-path working-directory assumptions remain relevant for relative Build paths.
 - Plugin Upload avoids those assumptions with absolute `--input-dir`.
