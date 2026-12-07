@@ -74,8 +74,8 @@ User: Debug (console target, program_console preference)
 
 **Primary: Strategy B (attach-oriented) with CB-owned ConPTY as the I/O surface**
 
-1. **`BeginDebugSession` on Windows** allocates a **Program Console ConPTY session** (reuse Windows Run transport / coordinator flags: `g_coord.isDebug`, no macOS slave path string).
-2. **Launch the debuggee inside that ConPTY** with **`CREATE_SUSPENDED`** (M0-validated) and working directory/args; narrow session API for **real PID** + primary-thread resume hook.
+1. **`BeginDebugSession` on Windows** (M1) reserves debug-session coordinator state — **same split as Run:** session object without child until launch (M2/M3).
+2. **Launch the debuggee inside ConPTY** with **`CREATE_SUSPENDED`** (M2; M0-validated); **real PID** + primary-thread suspension release (session-owned).
 3. **Obtain a real inferior PID** (today Windows `LaunchOnPty` returns placeholder `1`; Debug **requires** a real PID for attach). Narrow extension to **`TerminalSession` or ProgramConsole** is expected (v2.0.1 M8 item C).
 4. **Queue GDB commands** in **`DebuggerGDB`** for Windows Program Console mode:
    - **Do not** queue `set new-console on`.
@@ -97,11 +97,11 @@ User: Debug (console target, program_console preference)
 
 ```text
 PreferProgramConsole() && console debuggee?
-  yes → ProgramConsole::BeginDebugSession (Windows: ConPTY, no slave path)
+  yes → ProgramConsole::BeginDebugSession (M1: reserve session, isDebug)
       → ActivateDebugSession
-      → launch inferior in ConPTY suspended (real PID; M0-validated)
-      → GDB: prepare WITHOUT new-console
-      → GDB: attach PID; breakpoints; release suspension; continue by stop reason
+      → M2: launch inferior suspended in ConPTY (real PID)
+      → GDB: prepare WITHOUT new-console (M4)
+      → GDB: attach; breakpoints; release suspension; continue by stop reason (M4)
       → m_programConsoleDebug = true
   no  → existing Windows path (new-console / external console)
 ```
@@ -112,54 +112,84 @@ PreferProgramConsole() && console debuggee?
 
 ---
 
-## Implementation map (expected touch points)
+## Implementation roadmap (sequential)
 
-| Component | Change |
-|-----------|--------|
-| `src/sdk/programconsole.cpp` | Implement **`BeginDebugSession` / `EndDebugSession` / debug flags** on Windows; debug session ConPTY lifecycle; **real child PID** surface for attach. |
-| `src/include/programconsole.h` | Only if a **minimal** PID or launch API is required (avoid public churn). |
-| `src/sdk/conpty_session_win.cpp` | **Prefer no Arduino-only logic.** Optional **narrow** PID query if not exposed via ProgramConsole only. |
-| `src/plugins/debuggergdb/debuggergdb.cpp` | Windows **`#else`** branch parallel to macOS Program Console block; set `m_programConsoleDebug`; **no** `AllocConsole` when Program Console debug.active. |
-| `src/plugins/debuggergdb/gdb_driver.cpp` | Suppress **`set new-console on`** when driver knows Program Console debug (new flag or debugger state). |
-| `src/src/programconsolepanel.cpp` | Likely **no** change (Windows Send/output already bound). Verify debug banners (`AnnounceDebugStopped`, focus policies). |
-| `src/src/environmentsettingsdlg.cpp` | Stage 3 (optional): enable Debug focus combo on Windows after Debug works. |
+**Mandatory order:** **M0 → M1 → M2 → M3 → M4 → M5 → M6 → M7.** Do not start a later milestone while an earlier one has unresolved blockers. Each milestone ends with: files changed, build result, runtime evidence (if applicable), limitations, plan status update, explicit next milestone. **Do not** chain multiple milestones in one Cursor task without user direction.
 
-**Forbidden:** generic ConPTY redesign; macOS `PtySession` changes; CompilerGCC Run routing changes except shared preference reads.
+### Layer separation (what each milestone owns)
 
-### Production ownership (Windows Program Console Debug)
+| Layer | Milestone | Delivers |
+|-------|-----------|----------|
+| 1. Debug-session coordination | **M1** | Windows `BeginDebugSession` / `Abort` / `End`; `isDebug` + generation; panel activation — **no inferior, no GDB** |
+| 2. Suspended inferior + ownership | **M2** | `CREATE_SUSPENDED` launch in ConPTY; real PID; primary-thread handle; one-shot suspension release; Run path unchanged |
+| 3. PID / suspension handshake to debugger | **M3** | `DebuggerGDB` routing gate + handoff to M2 APIs; failure cleanup — **no full GDB startup sequence** |
+| 4. DebuggerGDB integration shell | **M3** (continued) | Same milestone: attach boundary, `m_programConsoleDebug`, no app execution before M4 control |
+| 5. GDB startup command sequencing | **M4** | Attach, breakpoints, suspension release timing, stop-reason handling, suppress `new-console` |
+| 6. Project / standalone parity | **M5** | One integration path; `DebuggeeDescription` + project console targets |
+| 7. Production runtime acceptance | **M6** | IDE matrix; output-drain; **not** substituting M0 proof |
+
+### Current tree snapshot (source — do not assume stale plan text)
+
+| API / behavior | Windows today |
+|----------------|---------------|
+| `ProgramConsole::BeginDebugSession` | Returns **`false`** (`programconsole.cpp`; macOS-only) |
+| `ProgramConsole::BeginRunSession` | Creates **`TerminalSession`** + generation; **does not** launch child yet |
+| `ProgramConsole::LaunchOnPty` | `CreateAndLaunch` + placeholder PID **`1`** for Run |
+| `TerminalSession::CreateAndLaunch` | **Atomic:** ConPTY create + `CreateProcessW` (no empty ConPTY-only API) |
+| `conpty_session_win.cpp` | No `CREATE_SUSPENDED`; retains process/thread handles internally only |
+| `DebuggerGDB::DoDebug` | Program Console block **`#ifndef __WXMSW__`**; `AllocConsole` + `set new-console on` on Windows |
+| macOS Debug | `BeginDebugSession` → `tty` → `GDB_driver::Start` (`run`/`start`); **unchanged** |
+
+**M1 implication:** Match Run’s **reserve session → launch later** split: M1 may call `BeginRunSession`-equivalent debug reservation **without** `CreateAndLaunch`. Do **not** force a generic “empty ConPTY” transport redesign; M2 extends launch when Debug requests suspended start.
+
+### Ownership contract (authoritative)
 
 | Component | Owns |
 |-----------|------|
-| **TerminalSession** | Inferior process + ConPTY handles (CB launch path) |
-| **ProgramConsole** | Debug session + `TerminalSession` coordinator |
-| **DebuggerGDB** | GDB process, breakpoints, debugger state (attach/control — **not** a second inferior owner) |
-| **ProgramConsolePanel** | Display + keyboard input to ConPTY |
+| **TerminalSession** (`conpty_session_win`) | ConPTY child process; process and primary-thread handles; ConPTY/pipe handles; reader thread; bounded terminate + `Close` |
+| **ProgramConsole** | Debug-session coordinator (`isDebug`, generation, activation); `TerminalSession` instance lifetime; `Abort` / `End` orchestration |
+| **DebuggerGDB** | GDB process; debugger commands; breakpoint state; inferior **control** via GDB — **not** independent inferior lifetime |
+| **ProgramConsolePanel** | UI presentation; keyboard forwarding; rejects stale generation |
 
-GDB **attach** must not introduce a competing inferior-lifetime owner.
+**Future implementation:** document non-obvious WHY (ownership, caller prerequisites, suspension-release contract, GDB ordering) beside declarations — not in this plan-only edit.
 
-### Required production startup handshake (M1–M4 — not implemented)
+### Conceptual session states (not a required public enum)
 
-When `PreferProgramConsole()` and console debuggee:
+| State | Owner | Preconditions | Success | Failure cleanup |
+|-------|--------|----------------|---------|-----------------|
+| **IDLE** | — | No active `g_winSession` / debug gen | — | — |
+| **SESSION_RESERVED** | ProgramConsole | M1 `BeginDebugSession` OK | Session object + debug gen allocated | `AbortDebugSession` |
+| **INFERIOR_LAUNCHED_SUSPENDED** | TerminalSession | M2 suspended `CreateAndLaunch` | Real PID; child suspended; no app output | `Abort` → terminate child + `Close` |
+| **GDB_ATTACHING** | DebuggerGDB | M3 route selected; PID known | GDB process up | `Stop` / `AbortDebugSession` |
+| **GDB_ATTACHED** | DebuggerGDB | Attach succeeded | Driver has child PID | detach/kill path + session abort |
+| **STARTUP_SUSPENSION_RELEASED** | TerminalSession | M4: attach + BPs staged | One-shot `ResumeThread` (or equivalent) OK | Session abort |
+| **DEBUGGING** | DebuggerGDB + panel | At least one controlled stop | User debugging | `EndDebugSession` / `NotifyDebugConsoleFinished` |
+| **FINISHING** | ProgramConsole | Exit or Stop | Output drained; handles closed | Forced terminate if hung |
+| **IDLE** | ProgramConsole | `End`/`Abort` complete | No stale generation | — |
 
-1. Launch inferior in ConPTY under controlled startup (**`CREATE_SUSPENDED`** or equivalent — per M0 evidence).
-2. Expose **actual inferior PID** to `DebuggerGDB`.
-3. **Attach** GDB before application execution; install entry / user breakpoints per existing machinery.
-4. **Release original Windows suspension** safely (primary-thread handle retained by session — M0: one **`ResumeThread`** when prev count **1**).
-5. Advance execution by **classifying actual GDB stops** (e.g. **SIGTRAP** vs `main` breakpoint) — **not** a fixed continue script.
-6. Preserve **cold-start Step Into**, user breakpoints, and external-console fallback.
+### Stopping conditions (report blocker; do not stack speculative fixes)
 
-### Output-drain and teardown (M1+ — not implemented)
+- M1 requires generic ConPTY redesign or public `HANDLE` in SDK without concrete need.
+- M2 cannot keep single child owner or orphans suspended processes.
+- M3 cannot preserve external-console / GUI / macOS paths.
+- M4 needs fixed multi-`continue` script or cannot classify startup traps vs user breakpoints.
+- M5 requires duplicate debugger engines for project vs standalone.
+- M6 shows orphan inferiors, unsafe shutdown, or macOS regression.
+- Any milestone would change macOS Debug unexpectedly.
 
-On normal inferior exit:
+### Expected touch points (by milestone)
 
-- Do **not** assume process exit implies all ConPTY output has been delivered.
-- Drain or complete reader delivery **before** discarding pending output / invalidating UI generation.
-- Distinguish: process exit → final output → `TerminalSession` teardown → Program Console generation guards.
-- **No** arbitrary production delays (M0’s 5000 ms is proof-only).
+| Component | Milestone |
+|-----------|-----------|
+| `programconsole.cpp` / `programconsole.h` | M1, M2 handshake surface, M6 drain/teardown |
+| `conpty_session_win.cpp` / `terminal_session.h` | M2 minimal suspended launch + PID + release (**Debug-requested only**) |
+| `debuggergdb.cpp` | M3 routing; M4 attach lifecycle; M5 gates |
+| `gdb_driver.cpp` | M4 `Prepare` / attach path; suppress `new-console`; stop-reason aware continue |
+| `programconsolepanel.cpp` | M6 verify banners/generation (likely small) |
 
-### macOS (unchanged)
+**Forbidden (all milestones):** generic ConPTY redesign; macOS `PtySession` changes; CompilerGCC Run routing changes except shared reads; Arduino monitor coupling.
 
-macOS Program Console Debug keeps: PTY slave path, **GDB-owned** `run`/`start`, existing entry-breakpoint / `Start(breakOnEntry)` machinery, and current `DebuggerGDB` lifecycle. **Do not regress.** Windows attach+suspend sequence is **not** identical to macOS.
+**macOS:** PTY slave, GDB `run`/`start`, existing `Start(breakOnEntry)` / breakpoint machinery — **no regression.** Windows attach+suspend ≠ macOS launch path.
 
 ---
 
@@ -168,10 +198,10 @@ macOS Program Console Debug keeps: PTY slave path, **GDB-owned** `run`/`start`, 
 | Milestone | Status |
 |-----------|--------|
 | **M0** — Windows GDB/ConPTY suspended-start feasibility (standalone) | **COMPLETE** — manual runtime **PASS** |
-| **M1** — Windows debug session transport | **PENDING** |
-| **M2** — Inferior PID handshake | **PENDING** |
-| **M3** — DebuggerGDB Windows Program Console branch | **PENDING** |
-| **M4** — GDB driver integration | **PENDING** |
+| **M1** — Windows debug session coordination | **PENDING** |
+| **M2** — Suspended inferior launch + PID handshake | **PENDING** |
+| **M3** — DebuggerGDB routing + integration checkpoint | **PENDING** |
+| **M4** — GDB attach and startup control | **PENDING** |
 | **M5** — Project / standalone parity | **PENDING** |
 | **M6** — Windows runtime acceptance | **PENDING** |
 | **M7** — Plan bookkeeping | **PENDING** |
@@ -250,52 +280,169 @@ User-supplied GDB transcript confirms breakpoint-at-`main` hit. **Together:** **
 
 **M0 gate for M1+:** **satisfied.** Production integration remains **out of scope** for M0.
 
-### M1 — Windows debug session transport
+### M1 — Windows debug session coordination
 
-- `BeginDebugSession` succeeds on Windows when `PreferProgramConsole()`.
-- Allocates ConPTY + coordinator `isDebug` without clearing macOS-only assumptions in callers.
-- `EndDebugSession` / `AbortDebugSession` deterministic (reuse Run teardown lessons / M5C).
+**Objective:** Windows Program Console **debug-session reservation**, activation, abort, and teardown — **lifecycle boundary only**.
 
-### M2 — Inferior PID handshake
+**Scope:**
 
-- After launching debuggee in ConPTY, Code::Blocks exposes **stable inferior PID** to DebuggerGDB.
-- Document failure modes (launch fail → abort debug session, no attach).
+- Implement **`BeginDebugSession`** on Windows (mirror macOS coordinator flags: `isDebug`, generation) **without** launching an inferior.
+- **`ActivateDebugSession`**, **`AbortDebugSession`**, **`EndDebugSession`** on Windows (idempotent, M5C lessons).
+- Program Console panel activation / generation hooks (`g_winCurrentGeneration`, `g_winActive`).
+- **Does not** call `CreateAndLaunch`, **does not** start GDB, **does not** change `gdb_driver` or `DebuggerGDB`.
 
-### M3 — DebuggerGDB Windows Program Console branch
+**Allowed:** `programconsole.cpp` (+ minimal internal hooks if already used for Run on Windows).
 
-- Mirror macOS structure under `#ifdef __WXMSW__` (or unified `if (PreferProgramConsole())`).
-- `m_programConsoleDebug` lifecycle matches macOS (stop/finish/announce).
+**Forbidden:** `debuggergdb.cpp`, `gdb_driver.cpp`, `compilergcc`, ConPTY redesign, macOS behavior changes.
 
-### M4 — GDB driver coupling
+**Acceptance (bounded — not GDB):**
 
-- **Omit** `set new-console on` for Program Console debug.
-- Attach-based start path; preserve existing Windows **Break** / `DebugBreakProcess` behavior where possible.
+- Windows targets build/link.
+- `BeginDebugSession` → reserved state; `Abort` → **IDLE**; repeated `Begin`/`End` safe.
+- **No child process** created in M1.
+- No stale panel generation after `End`/`Abort`.
+- Program Console **Run** unchanged (smoke).
+- Verification via existing SDK/proof consumer **or** narrow test hook — **not** a hidden IDE menu solely for M1.
 
-### M5 — Project + standalone parity
+**Completion:** implementation + bounded lifecycle verification — **not** debugger functionality.
 
-- Console **project** target debug.
-- v2.1 **standalone** console `.cpp` debug.
-- Non-console / GUI targets unchanged.
+---
 
-### M6 — Runtime acceptance (Windows)
+### M2 — Suspended inferior launch and PID handshake
 
-Manual matrix (minimum):
+**Objective:** Launch **one** console inferior inside ConPTY under **`CREATE_SUSPENDED`** (M0-validated); expose PID and controlled suspension release.
 
-| Case | Expected |
-|------|----------|
-| A. Project console, `program_console` | Debug; I/O in pane; breakpoints; continue; exit |
-| B. Standalone console file | Same |
-| C. Preference `terminal_app` | External / legacy console debug (regression) |
-| D. Run after Debug / Debug after Run | No stale ConPTY / no orphan inferior |
-| E. Stop debugging / IDE shutdown | `EndDebugSession`; no hang |
-| F. Program Console **Run** | Unchanged (smoke) |
+**Scope:**
 
-Record IDE/runtime gaps not covered by M0 (e.g. duplicate echo in early `gdb_attach` proof — not automatic fail unless reproduced in product).
+- Extend **`conpty_session_win`** / **`TerminalSession`** with **Debug-only** suspended launch (explicit flag or separate entry point — **not** default for Run).
+- Retain process + primary-thread handles inside **TerminalSession** (do not export raw `HANDLE` in public cross-platform API unless unavoidable — prefer `ProgramConsole` debug-only facade).
+- **Real child PID** (replace placeholder `1` on Debug path only).
+- **One-shot** suspension release: idempotent guard against double release; safe on exited child.
+- M0 observed `ResumeThread` prev **1** — report actual prev; do not assume all configs return **1**.
+- Deterministic **`Close`** / abort: suspended child never orphaned.
+
+**Preserve Run:** existing unsuspended `CreateAndLaunch` path unchanged (`SendInput`, `Resize`, `WaitForExit`, `Close` semantics for Run).
+
+**Not in M2:** GDB attach, `DebuggerGDB` changes.
+
+**Failure matrix (must handle):** ConPTY fail; `CreateProcessW` fail; missing exe; bad cwd; PID fail; release fail; abort before release; close while suspended; repeated session create.
+
+**Acceptance (runtime required — not build-only):**
+
+- Suspended child created; PID valid; **no application output** before release.
+- Release → child runs → normal exit observable.
+- Abort before release terminates child; `Close` cleans up.
+- Run regression smoke PASS.
+- Bounded SDK proof or `gdb_suspended_start`-style consumer — **no GDB in M2**.
+
+---
+
+### M3 — DebuggerGDB Windows Program Console routing (integration checkpoint)
+
+**Objective:** Select Windows Program Console Debug path only when **`console debuggee && ProgramConsole::PreferProgramConsole()`**.
+
+**Gate preserves:**
+
+- `terminal_app` / unset preference → **existing** external-console Windows Debug.
+- GUI (non-console) targets → unchanged.
+- macOS → existing `#ifndef __WXMSW__` path only.
+- CDB → unchanged.
+
+**Scope:**
+
+- Wire **`BeginDebugSession`** → M2 suspended launch → **actual PID** to driver boundary.
+- Set **`m_programConsoleDebug`**; activate session; Windows **`NotifyDebugConsoleFinished` / `KillConsole` → `EndDebugSession`** (mirror macOS).
+- **Do not** complete automated GDB startup (that is **M4**).
+- **Do not** allow application code to run before M4 establishes debugger control — if routing cannot stop safely, **keep path disabled** for ordinary users.
+
+**Not in M3:** Full attach sequencing, `set new-console` suppression (M4), Step Into parity (M4/M5).
+
+**Acceptance:**
+
+- Routing conditions correct in source + manual smoke.
+- New path does not allocate external console for inferior I/O.
+- Inferior launched **suspended**; real PID plumbed to integration point.
+- Failure aborts session without orphan.
+- External-console fallback manual regression.
+
+**Completion:** integration checkpoint — **not** source-level debugging acceptance.
+
+---
+
+### M4 — GDB attach and startup control
+
+**Objective:** Automate M0 startup through existing **`DebuggerGDB` / `GDB_driver`** (MI queue, not a parallel engine).
+
+**Required behavior:**
+
+- **`attach <pid>`** after `Prepare` **without** `set new-console on`; skip **`AllocConsole`** when `m_programConsoleDebug`.
+- Install entry / user breakpoints via existing **`ApplyBreakpoints`** + **`GDB_driver::Start(breakOnEntry)`** semantics adapted for **attach** (reuse `start`/`tbreak`/pending-BP machinery where applicable — **do not duplicate** without demonstrated gap).
+- Release Windows suspension **after** attach + breakpoint staging (M0: session-owned **`ResumeThread`**).
+- **Interpret stop reasons:** intermediate **SIGTRAP** (M0 observed one; cause **unverified**) vs user breakpoints vs entry — **no** blind two-`continue` script.
+- Cold-start **Step Into** reaches intended initial stop; **Continue** / **Stop** / inferior exit teardown work; I/O remains on ConPTY panel.
+
+**Inspect and document in implementation task:** ordering among `Prepare`, `Attach`, `ApplyBreakpoints`, suspension release, and first continue — based on **`gdb_driver.cpp`** / **`debuggergdb.cpp`** capabilities.
+
+**Acceptance (production DebuggerGDB — M0 does not substitute):**
+
+- Attach, entry control, stop at intended source location, Step Into, Continue, pane I/O, normal exit + explicit Stop cleanup.
+
+---
+
+### M5 — Project and standalone parity
+
+**Objective:** Single Windows Program Console Debug integration for both entry paths.
+
+| Path | Inputs |
+|------|--------|
+| **Project** | `ttConsoleOnly` / `GetUseConsoleRunner()`; target cwd/args |
+| **Standalone** | `DebuggeeDescription.isConsole` (v2.1) |
+
+Preserve build-before-debug, breakpoint persistence, debugger config, external-console fallback.
+
+**Forbidden:** separate Windows debugger engines per path.
+
+**Acceptance:** project console Debug; standalone console Debug; GUI unchanged; `terminal_app` Debug unchanged.
+
+---
+
+### M6 — Windows production runtime acceptance
+
+**Use IDE Debug entry points only** — **do not** substitute M0 standalone proof for M6.
+
+| ID | Case | Expected |
+|----|------|----------|
+| A | Project console, `program_console` | Debug; pane I/O; breakpoints; continue; exit |
+| B | Standalone console | Same as A |
+| C | Cold-start Step Into | Initial stop at intended source |
+| D | Break at `main` / entry | Before user code runs |
+| E | User breakpoint beyond `main` | Hit and continue |
+| F | Continue + watches / stack | Usable |
+| G | Inferior stdin/stdout | Program Console pane |
+| H | Normal inferior exit | Correct code; **final output not lost** |
+| I | Explicit debugger Stop | Clean teardown |
+| J | Stop during startup | No hang; no orphan |
+| K | Attach failure recovery | Session abort safe |
+| L | Repeated Debug sessions | No stale ConPTY |
+| M | Run after Debug / Debug after Run | No cross-talk |
+| N | `terminal_app` Debug | External-console regression |
+| O | GUI-target Debug | Unchanged (no forced pane) |
+| P | IDE shutdown during Debug | Bounded completion |
+| Q | macOS Program Console Debug | **No regression** |
+
+**Output-drain (M6):** verify exit vs final ConPTY bytes (M0 lesson); teardown bounded; generation guards; **no** required multi-second sleep.
+
+**Not claimed:** leak freedom from a few sessions only.
+
+---
 
 ### M7 — Plan bookkeeping
 
-- Update [versioning_plan.md](versioning_plan.md) status when milestones complete.
-- Cross-link v2.0.1 M8–M10 (Debug investigation → implementation superseded by v2.0.2).
+- Update [versioning_plan.md](versioning_plan.md) as milestones complete.
+- Cross-link v2.0.1 M8–M10 (superseded by v2.0.2 implementation).
+- Record per-milestone artifacts (files, build, evidence, limitations).
+
+**Status:** **PENDING** until M1–M6 complete.
 
 ---
 
