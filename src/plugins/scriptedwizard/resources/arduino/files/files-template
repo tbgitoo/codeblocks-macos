@@ -1,7 +1,91 @@
+#include <string.h>
+
+char buffer[32];
+size_t pos = 0;
+
+// LED state
+bool blinkEnabled = true;
+bool ledState = false;
+
+unsigned long lastBlink = 0;
+unsigned long lastPrint = 0;
+
 void setup()
 {
+    Serial.begin(9600);
+
+    pinMode(LED_BUILTIN, OUTPUT);
+    digitalWrite(LED_BUILTIN, LOW);
 }
 
 void loop()
 {
+    // Process incoming serial bytes.
+    while (Serial.available() > 0)
+    {
+        char c = Serial.read();
+
+        if (c == '\r' || c == '\n')
+        {
+            if (pos > 0)
+            {
+                buffer[pos] = '\0';
+
+                if (strcmp(buffer, "PING") == 0)
+                {
+                    Serial.println("PONG");
+                }
+                else if (strcmp(buffer, "LED ON") == 0)
+                {
+                    blinkEnabled = false;
+                    ledState = true;
+                    digitalWrite(LED_BUILTIN, HIGH);
+                    Serial.println("LED ON");
+                }
+                else if (strcmp(buffer, "LED OFF") == 0)
+                {
+                    blinkEnabled = false;
+                    ledState = false;
+                    digitalWrite(LED_BUILTIN, LOW);
+                    Serial.println("LED OFF");
+                }
+                else if (strcmp(buffer, "BLINK") == 0)
+                {
+                    blinkEnabled = true;
+                    lastBlink = millis();
+                    Serial.println("BLINK enabled");
+                }
+                else
+                {
+                    Serial.println("Unknown command");
+                }
+
+                pos = 0;
+            }
+        }
+        else if (pos < sizeof(buffer) - 1)
+        {
+            buffer[pos++] = c;
+        }
+        else
+        {
+            // Discard an overlong command.
+            pos = 0;
+        }
+    }
+
+    // Blink LED every 500 ms.
+    if (blinkEnabled && millis() - lastBlink >= 500)
+    {
+        lastBlink = millis();
+        ledState = !ledState;
+        digitalWrite(LED_BUILTIN, ledState ? HIGH : LOW);
+    }
+
+    // Periodic Hello World output.
+    if (millis() - lastPrint >= 1000)
+    {
+        lastPrint = millis();
+        Serial.println("Hello World");
+    }
 }
