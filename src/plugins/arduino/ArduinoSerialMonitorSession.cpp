@@ -517,29 +517,15 @@ void ArduinoSerialMonitorSession::ClearRecordingArm()
 
 bool ArduinoSerialMonitorSession::PrepareConnect(wxWindow* dialogParent, bool recordingRequested)
 {
-    bool userCancelled = false;
-
-    if (recordingRequested)
-    {
-        m_recordingArmed = true;
-        if (!EnsureRecordingDirectory(dialogParent,
-                                      RecordingDirectoryPromptMode::Always,
-                                      userCancelled))
-            return false;
+    if (!recordingRequested)
         return true;
-    }
 
-    if (cbProject* prj = ActiveProject())
-    {
-        if (!IsProjectRecordingLocationConfirmed(prj))
-        {
-            if (!EnsureRecordingDirectory(dialogParent,
-                                          RecordingDirectoryPromptMode::IfUnconfirmedProject,
-                                          userCancelled))
-                return false;
-        }
-    }
-
+    bool userCancelled = false;
+    m_recordingArmed = true;
+    if (!EnsureRecordingDirectory(dialogParent,
+                                  RecordingDirectoryPromptMode::Always,
+                                  userCancelled))
+        return false;
     return true;
 }
 
