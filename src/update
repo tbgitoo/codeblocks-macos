@@ -255,6 +255,10 @@ fi
 cp -f ${CB_DEVEL}/*.${LIBEXT} ${CB_OUTPUT} > /dev/null
 cp -f ${CB_DEVEL}/lib*.a ${CB_OUTPUT} > /dev/null
 cp -f ${CB_DEVEL_RESDIR}/plugins/*.${LIBEXT} ${CB_OUTPUT_RESDIR}/plugins > /dev/null
+if [ -f "${CB_DEVEL_RESDIR}/plugins/arduino/arduino_monitor_noecho_helper.exe" ]; then
+    mkdir -p "${CB_OUTPUT_RESDIR}/plugins/arduino"
+    cp -f "${CB_DEVEL_RESDIR}/plugins/arduino/arduino_monitor_noecho_helper.exe" "${CB_OUTPUT_RESDIR}/plugins/arduino/" > /dev/null
+fi
 
 echo Stripping debug info from output tree
 strip ${CB_OUTPUT}/codeblocks${EXEEXT} > /dev/null

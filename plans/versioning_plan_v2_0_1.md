@@ -12,10 +12,14 @@ M4 is complete within its bounded SDK-consumer acceptance scope.
 
 M5A: BUILD VERIFIED.
 M5B: IMPLEMENTED AND BUILD VERIFIED; MANUAL GUI SMOKE TEST PASS (panel creation + basic docking/interaction + normal IDE shutdown).
-M5C: IN PROGRESS (partial manual runtime evidence; normal child-exit cleanup + consecutive Runs failing under production Windows Program Console Run path).
-M5C1: COMPLETE - architectural investigation and agreed Run completion / explicit-Stop architecture.
-M6: IMPLEMENTED AND BUILD VERIFIED; MANUAL RUN DESTINATION ROUTING PASS (routing-only).
-M7 and later: PENDING.
+M5C: PRODUCTION WINDOWS RUN LIFECYCLE DEFECT RESOLVED (user-reported runtime pass on production Program Console Run path).
+M5C1: COMPLETE — ARCHITECTURAL INVESTIGATION.
+M5C2: IMPLEMENTED — LIFECYCLE CORRECTION (`WinRunProcessTracker` + explicit Stop integration; user confirms defect resolved).
+M6: IMPLEMENTED AND RUNTIME-VERIFIED FOR PREFERENCE ROUTING.
+M7: PENDING FORMAL WINDOWS RUN ACCEPTANCE (no longer blocked by M5C lifecycle defect).
+M8–M12: PENDING OR PARTIALLY VERIFIED AS ALREADY DOCUMENTED.
+
+v2.0.1 remains **not released**.
 
 ## Architectural decision
 
@@ -898,7 +902,7 @@ Windows linkage constraint:
    - Shutdown is safe.
 10. Explicit completion condition
    - Build verification completed AND manual GUI smoke test passed for Program Console panel availability and basic docking/interaction (including normal IDE shutdown without active terminal session).
-   - Terminal I/O correctness under Windows Program Console mode, keyboard-to-child delivery, generation-based stale-output behavior, and Windows Run/Debug routing remain pending for M5C (deferred until M6 enables the real CompilerGCC ProgramConsole Run path).
+   - Terminal I/O correctness, generation-based stale-output behavior, and formal Run acceptance remain **M7** scope; M5C lifecycle defect resolved per M5C2 (user-reported).
 
 ---
 
@@ -916,31 +920,44 @@ Windows linkage constraint:
    - M5C MUST use the real production **CompilerGCC Run** dispatch (enabled by M6 preference routing).
    - M5C MUST NOT require any hidden Windows-only test entry point, GUI startup hook, temporary GUI launcher, or any alternative ProgramConsole session creation path.
 
-3. Required runtime behavior (all validated by user manual GUI observations)
-   - Session creation and activation
-   - Incremental output delivery to the actual Program Console pane
-   - Keyboard input forwarding to the child (including Enter submission)
-   - Terminal resizing (no freeze/crash)
-   - Normal child exit and session cleanup (FAILED: after normal child termination, a subsequent Run fails to allocate a Program Console PTY/session; IDE also warns that an application is still running until the user presses the red Stop button)
-   - Repeated sessions (FAILED: consecutive normal Runs do not reliably allow a fresh Program Console session allocation)
-   - Generation-based stale-output rejection
-   - Launch failure handling (controlled failure; no stuck session)
-   - Safe application shutdown with an active session
+3. Required runtime behavior
+   - Session creation and activation — **USER-REPORTED RUNTIME PASS** (partial M5C evidence).
+   - Incremental output delivery to the actual Program Console pane — **USER-REPORTED RUNTIME PASS**.
+   - Keyboard input forwarding to the child (including Enter submission) — **USER-REPORTED RUNTIME PASS**.
+   - Terminal resizing (no freeze/crash) — **NOT YET TESTED** under formal M7 acceptance.
+   - Normal child exit and session cleanup — **HISTORICAL DEFECT — RESOLVED** (see §5; user confirms subsequent behavior works).
+   - Repeated sessions / consecutive Runs — **HISTORICAL DEFECT — RESOLVED** (user confirms; formal M7 still pending).
+   - Generation-based stale-output rejection — pending M7.
+   - Launch failure handling — partial evidence; formal M7 pending.
+   - Safe application shutdown with an active session — pending formal M7.
 
-4. Completion rule (deferred acceptance)
-   - M5C runtime acceptance is now partially validated end-to-end (session creation + output/input + console program execution through the production Windows Program Console Run path).
-   - M5C must not be marked complete: normal child-exit cleanup and consecutive normal Runs remain failing (as observed by the user).
-   - Remaining M5C completion is blocked pending M5C1’s investigation of Windows Run completion tracker lifecycle safety and safe teardown ordering for normal exit and explicit Stop (without introducing a separate session cleanup lifecycle).
+4. M5C lifecycle defect status
 
-5. Runtime findings update (Windows production; not root-cause proven)
-   - Observed behavior:
-     - First production Run: child launches successfully; output appears in `ProgramConsolePanel`; keyboard input works.
-     - After normal termination: second Run fails with `Program Console: failed to allocate PTY (previous output kept)`.
-     - IDE still warns that an application is still compiling/running when exiting after normal child termination; pressing the red Stop clears the warning.
-   - Reverted failed tracker experiment (explicitly not part of the current baseline):
-     - A Windows `WinTerminalRunProcessTracker` attempt used `TerminalSession::WaitForExit(0, exitCode)` inside `HasInput()`, invoked completion via `PipedProcess::OnTerminate()`, and excluded ProgramConsole runs from `CompilerGCC`’s `BeginTrackedRun()` discovery.
-     - The change compiled, but manual runtime testing showed no improvement (second Run failed identically).
-     - Both modified files were reverted using `git restore`.
+**M5C LIFECYCLE DEFECT: RESOLVED.**
+
+The user confirms the previously failing Windows Program Console production Run lifecycle now works: normal child completion clears active-Run bookkeeping, `ProgramConsole::EndRunSession()` runs on the completion path, and consecutive Runs no longer fail with `Program Console: failed to allocate PTY (previous output kept)` without an explicit Stop.
+
+**Source-inspected mechanism (M5C2, not a claim that every M7 scenario was individually re-tested):**
+
+- `ProgramConsole::CreateRunProcessTracker()` returns `WinRunProcessTracker` (`programconsole.cpp`): `wxTimer` (~100 ms) polls `TerminalSession::WaitForExit(0, exitCode)`; on exit, stops timer and calls `PipedProcess::OnTerminate()` → `cbEVT_PIPEDPROCESS_TERMINATED`.
+- `CompilerGCC::OnGCCTerminated` → `OnJobEnd`; for Run jobs, `ProgramConsole::EndRunSession()` releases `g_winSession` (`compilergcc.cpp`).
+- Program Console Runs skip `BeginTrackedRun()` (`runViaProgramConsole` path only).
+- Explicit Stop: `KillProcess` detects Program Console runs (dummy PID / active session), **does not** call `wxProcess::Kill(1, …)`, calls `ProgramConsole::EndRunSession()` then `delete tracker` (`compilergcc.cpp`).
+
+5. **HISTORICAL DEFECT — RESOLVED** (preserve engineering context)
+
+Prior observed failures (user runtime, pre-M5C2 fix):
+
+- After normal child termination, Code::Blocks retained stale Program Console Run state.
+- A subsequent Run failed with `Program Console: failed to allocate PTY (previous output kept)`.
+- The IDE could warn that an application was still running until the user pressed red Stop.
+- First production Run otherwise succeeded (output/input in `ProgramConsolePanel`).
+
+**HISTORICAL FAILED IMPLEMENTATION (reverted; do not recreate):**
+
+- A `WinTerminalRunProcessTracker` attempt polled `WaitForExit` from `HasInput()` without a dedicated timer; excluded Program Console from `BeginTrackedRun()`; compiled but did not fix the defect; reverted with `git restore`.
+
+M5C1 investigation conclusions (normal completion vs explicit Stop ordering, dummy PID safety, ownership boundaries) remain valid design context for the implemented M5C2 approach.
 
 ### M5C1 — WINDOWS RUN COMPLETION TRACKER LIFECYCLE SAFETY (architectural investigation; COMPLETE)
 
@@ -970,7 +987,7 @@ while preserving ownership boundaries (TerminalSession remains ProgramConsole-ow
 
 3. DUMMY PID SAFETY (settled decision)
    - Windows `ProgramConsole::LaunchOnPty()` currently returns placeholder PID `1`.
-   - Windows `ProgramConsole::CreateRunProcessTracker()` currently returns `nullptr`, so today the Stop loop skips the `wxProcess::Kill()` call for ProgramConsole runs.
+   - **Historical note (pre-M5C2):** `CreateRunProcessTracker()` once returned `nullptr` on Windows, so Stop did not reach Program Console-specific handling. **Current source:** returns `WinRunProcessTracker`; Stop uses the dedicated Program Console branch (no `wxProcess::Kill(dummy PID)`).
    - Once a non-null `PipedProcess` tracker exists, the existing Stop loop can become reachable and may attempt:
      - `wxProcess::Kill(1, wxSIGKILL, wxKILL_CHILDREN)`
    - wxWidgets does not automatically treat PID 1 as a placeholder/special “safe no-op”.
@@ -1033,7 +1050,7 @@ while preserving ownership boundaries (TerminalSession remains ProgramConsole-ow
    - The tracker observes child exit but does not own or terminate the child.
    - ProgramConsolePanel remains application-owned.
 
-### M5C2 — WINDOWS RUN COMPLETION AND EXPLICIT STOP INTEGRATION (implementation bounded; NOT STARTED)
+### M5C2 — WINDOWS RUN COMPLETION AND EXPLICIT STOP INTEGRATION (IMPLEMENTED — lifecycle defect resolved)
 
 1. Objective
    - Implement the agreed Windows ProgramConsole completion and explicit Stop integration so that:
@@ -1070,9 +1087,19 @@ while preserving ownership boundaries (TerminalSession remains ProgramConsole-ow
    - No changes to macOS behavior.
 
 4. Build verification
-   - Build and link Windows targets using the existing `wx33_64` configuration.
+   - Build and link Windows targets using the existing `wx33_64` configuration (consistent with M5B/M6 evidence; no separate M5C2 build log recorded in plan).
 
-5. Runtime acceptance (manual; M5C2)
+5. Implementation outcome (source-inspected)
+   - `WinRunProcessTracker` implemented per M5C1 timer-driven design (not the reverted `HasInput()` polling attempt).
+   - `HasInput()` returns `false` so `PipedProcess::OnTerminate()` does not touch ConPTY streams during cleanup.
+   - Generation guard: tracker ignores stale `TerminalSession` after `EndRunSession()` clears `g_winCurrentGeneration`.
+   - Explicit Stop path integrated in `CompilerGCC::KillProcess` without `wxProcess::Kill(dummy PID)`.
+
+6. User-reported runtime (lifecycle defect)
+   - **USER-REPORTED RUNTIME PASS:** Windows Program Console production Run lifecycle defect resolved (normal completion, consecutive Runs, no stale active-Run warning requiring Stop — per user confirmation).
+   - This is **not** formal M7 acceptance and does not certify every row in §6 runtime matrix individually.
+
+7. Runtime acceptance matrix (manual; M5C2 / partial — superseded for full sign-off by M7)
    - A. Normal completion
      - Run a console program and let it finish.
      - Expected:
@@ -1106,7 +1133,7 @@ while preserving ownership boundaries (TerminalSession remains ProgramConsole-ow
      - Expected:
        - No regressions in macOS Run completion and Stop behavior.
 
-6. FAILED IMPLEMENTATION HISTORY (must NOT be recreated)
+8. FAILED IMPLEMENTATION HISTORY (must NOT be recreated)
    - M5C2 must not recreate the earlier reverted attempt that:
      - polled exit from `HasInput()` (no dedicated timer),
      - delivered completion via `PipedProcess::OnTerminate()`,
@@ -1182,18 +1209,21 @@ while preserving ownership boundaries (TerminalSession remains ProgramConsole-ow
    - None (validation only).
 6. Dependencies
    - M6 completed (preference-controlled routing selection via real Run command).
-   - M5C runtime-accepted (production Run path end-to-end terminal integration via the real Program Console panel/coordinator/ConPTY backend).
+   - M5C production Run **lifecycle defect resolved** (M5C2; user-reported). M7 is **no longer blocked** by the unresolved M5C lifecycle issue.
+   - M5C/M5C2 did **not** substitute for full M7 formal acceptance.
 7. Build verification
    - Use the existing build artifact produced for M6.
-8. Runtime acceptance
-   - stdout/stderr correctness
+8. Runtime acceptance (formal M7 scope — **PENDING**; next bounded activity)
+   - stdout/stderr correctness (ConPTY combined stream semantics)
    - stdin forwarding
    - exit code correctness
-   - Stop handling
-   - repeated Run sessions
+   - Stop handling (explicit Stop beyond lifecycle fix)
+   - repeated Run sessions (beyond user-confirmed consecutive Runs after lifecycle fix)
+   - terminal resize
    - launch failure behavior accuracy
    - project closure + app shutdown correctness
    - conventional external-console fallback regression check
+   - Repeating already-convincing user lifecycle evidence alone is **not** required if M7 exercises the above holistically.
 9. Failure/shutdown acceptance
    - No stale `CurrentlyCompilingTarget` / no stuck reader shutdown.
 10. Explicit completion condition
@@ -1379,7 +1409,8 @@ Legend:
 | Independent consumer | pending | pending | pending | pending | pending |
 | SDK consumer runtime probe (M4C) | pending | pending | pending | runtime-verified | runtime-verified (manual: 5/5 sequential sessions; timing issue resolved in test harness) |
 | ProgramConsole pane integration | pending | implemented | build-verified | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction) | runtime-verified (manual GUI smoke test: panel creation + basic docking/interaction; terminal I/O pending) |
-| Windows Run integration | pending | implemented | build-verified | runtime-verified (routing-only + session creation/output/input/console execution; normal completion + consecutive Runs cleanup pending M5C/M5C1) | runtime-verified (routing-only + session creation/output/input/console execution; normal completion + consecutive Runs cleanup pending M5C/M5C1) |
+| Windows Run integration | pending | implemented | build-verified | user-reported runtime pass (lifecycle defect resolved M5C/M5C2); formal M7 pending | partial — production path + lifecycle fix; full M7 acceptance pending |
+| Windows Run normal completion / consecutive Runs | pending | implemented (M5C2 tracker) | source-inspected | user-reported runtime pass (lifecycle defect resolved) | **HISTORICAL DEFECT — RESOLVED** (not full M7 sign-off) |
 | Windows Debug integration | pending | pending | pending | pending | pending (after M8) |
 | Windows GDB attach to ConPTY-hosted inferior (Strategy B standalone proof) | pending | pending | pending | runtime-verified | runtime-verified (manual attach/breakpoint/continue/normal termination; not full DebuggerGDB integration) |
 | External console fallback regression | pending | pending | pending | pending | pending |

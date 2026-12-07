@@ -246,6 +246,10 @@ echo Transferring LIB files from devel to output folder
 xcopy /D /y "%CB_DEVEL_DIR%\*.a" "%CB_OUTPUT_DIR%" > nul
 echo Transferring DLL plugin files from devel to output folder
 xcopy /D /y "%CB_DEVEL_RESDIR%\plugins\*.dll" "%CB_OUTPUT_RESDIR%\plugins" > nul
+if exist "%CB_DEVEL_RESDIR%\plugins\arduino\arduino_monitor_noecho_helper.exe" (
+    call:mkdirSilent "%CB_OUTPUT_RESDIR%\plugins\arduino"
+    copy /Y "%CB_DEVEL_RESDIR%\plugins\arduino\arduino_monitor_noecho_helper.exe" "%CB_OUTPUT_RESDIR%\plugins\arduino\" > nul
+)
 
 echo Stripping debug info from output tree
 rem Recent unix-like utilities in Msys2 no more support wildcards (see https://www.msys2.org/news/#2024-11-03-disabling-mingw-w64-wildcard-support-by-default)

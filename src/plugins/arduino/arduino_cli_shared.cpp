@@ -8,6 +8,7 @@
 #include "arduino_cli_shared.h"
 
 #include "compilerfactory.h"
+#include "configmanager.h"
 #include "manager.h"
 #include "macrosmanager.h"
 
@@ -234,6 +235,40 @@ ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
     out.error = _("Configured Arduino CLI executable was not found.");
     return out;
 }
+
+#if defined(__WXMSW__)
+ArduinoCliResolveResult ResolveArduinoMonitorNoEchoHelperExecutable()
+{
+    ArduinoCliResolveResult out;
+    static const wxString kHelperFile = wxT("arduino_monitor_noecho_helper.exe");
+    const wxString pluginsDir = ConfigManager::GetPluginsFolder(true);
+    if (pluginsDir.IsEmpty())
+    {
+        out.error = _("Arduino Serial Monitor helper: plugins folder is unavailable.");
+        return out;
+    }
+
+    wxArrayString candidates;
+    candidates.Add(pluginsDir + wxFILE_SEP_PATH + wxT("arduino") + wxFILE_SEP_PATH + kHelperFile);
+    candidates.Add(pluginsDir + wxFILE_SEP_PATH + kHelperFile);
+
+    for (size_t i = 0; i < candidates.GetCount(); ++i)
+    {
+        const wxString& path = candidates[i];
+        if (path.IsEmpty() || !wxFileExists(path))
+            continue;
+        wxFileName fn(path);
+        if (!fn.IsAbsolute())
+            continue;
+        out.ok = true;
+        out.exePath = fn.GetFullPath();
+        return out;
+    }
+
+    out.error = _("Arduino Serial Monitor helper (arduino_monitor_noecho_helper.exe) was not found in the plugins folder.");
+    return out;
+}
+#endif // __WXMSW__
 
 bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut)
 {

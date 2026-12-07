@@ -27,8 +27,10 @@ IMPLEMENTED - MACOS UPLOAD COORDINATION RUNTIME PASS.
 
 M8:
 MACOS PRINCIPAL ACCEPTANCE COMPLETE.
-WINDOWS PIPE-BASED MONITOR IMPLEMENTATION COMPLETE (SHARED CODE + WIN I/O FIXES).
-WINDOWS RUNTIME ACCEPTANCE PENDING.
+WINDOWS CONPTY MONITOR IMPLEMENTED (PLUGIN + SDK).
+WINDOWS NO-ECHO + JOB OBJECT CHILD OWNERSHIP: STANDALONE RUNTIME FEASIBILITY PASS (USER; NOT PRODUCTION INTEGRATION).
+WINDOWS PRODUCTION NO-ECHO RECORDING PENDING.
+WINDOWS SERIAL MONITOR FULL ACCEPTANCE PENDING.
 
 Overall:
 v4.4.1 is functionally implemented and principally runtime-verified on Apple Silicon macOS.
@@ -374,31 +376,54 @@ Do not mark them as passed.
 
 ## Windows status (principal cross-platform acceptance gap)
 
-Windows remains the principal **runtime acceptance** gap; **source implementation** uses the same pipe-based architecture as macOS.
+Windows remains the principal **runtime acceptance** gap.
+
+**Implemented transport (source):** On Windows, `ArduinoMonitorProcess` hosts the monitor through SDK
+`TerminalSession` / `ConPtyTerminalSessionWin` because the tested Arduino CLI build rejects pure pipe
+redirection (“not running in a terminal”). macOS continues to use independent stdin/stdout/stderr pipes.
 
 Cross-platform components (shared):
 - `ArduinoSerialMonitorPane` / `ArduinoSerialMonitorSession` (M2–M7 UI + session logic).
-- `ArduinoMonitorProcess` (`wxProcess` + stdin/stdout/stderr pipes, not ConPTY).
 
-Windows-specific integration (presentation/transport hosting only):
-- `ArduinoMonitorProcess::PollStreams()` uses `wxProcess::IsInputAvailable()` / `IsErrorAvailable()` (same pattern as `PipedProcess` on Windows).
-- `wxEXEC_HIDE` for the monitor child (no extra console window).
-- `arduino-cli` resolution tries `*.exe` under the configured master path.
+Windows-specific integration (transport + presentation):
+- `ArduinoMonitorProcess` + `TerminalSession::CreateAndLaunch()` (ConPTY child attached to pseudoconsole).
+- ConPTY master output is a **combined** stream (not separated stdout/stderr); `TerminalOutputCleaner` strips ANSI/OSC for display.
+- `arduino-cli` resolution via `ResolveConfiguredArduinoCliExecutable()` (`arduino_cli_shared.cpp`).
 - COM port sort rank in `board list` JSON parsing.
 
-- WINDOWS PIPE-BASED MONITOR:
-  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED on Windows hardware.
+**Accepted Windows limitation (until no-echo helper is integrated and accepted):**
+- Locally transmitted Send text can appear in the ConPTY output stream and can contaminate incoming-only
+  recordings. Feasibility of child-side `ENABLE_ECHO_INPUT` suppression is recorded; production integration
+  is **not** done (see **Windows Arduino Serial Monitor no-echo helper** below).
+
+- WINDOWS CONPTY MONITOR:
+  - IMPLEMENTED (plugin + SDK); PARTIAL RUNTIME EVIDENCE (ConPTY compatibility + no-echo feasibility); FULL SERIAL MONITOR ACCEPTANCE PENDING.
 - WINDOWS SERIAL MONITOR GUI:
-  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED.
+  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED end-to-end.
 - WINDOWS UPLOAD COORDINATION:
-  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED.
+  - IMPLEMENTED (shared); NOT RUNTIME-VERIFIED on Windows hardware.
+- WINDOWS RECORDING PURITY (NO LOCAL TX ECHO):
+  - NOT COMPLETE — **private long-lived helper architecture selected**; implementation and acceptance pending.
+  - Permanent local TX echo in recordings is **not** an acceptable shipping behavior for v4.4.1.
+
+**Windows no-echo implementation status (accurate):**
+
+| Item | Status |
+|------|--------|
+| WINDOWS CONPTY MONITOR | IMPLEMENTED |
+| WINDOWS NO-ECHO MECHANISM (standalone) | FEASIBILITY PASS — USER (`ArduinoMonitorNoEchoProbe`, EchoCon proof) |
+| SEQUENTIAL SETUP + DIRECT CLI | NOT SELECTED — negative runtime (`ConPtyProof/sequential_mode_persist/`) |
+| PRIVATE LONG-LIVED HELPER | ARCHITECTURE SELECTED — NOT IMPLEMENTED |
+| JOB OBJECT CHILD OWNERSHIP | STANDALONE RUNTIME FEASIBILITY PASS — USER (`ConPtyProof/job_object_lifecycle/`; harmless test child, not `arduino-cli`) |
+| WINDOWS PRODUCTION NO-ECHO RECORDING | PENDING IMPLEMENTATION AND ACCEPTANCE |
+| WINDOWS SERIAL MONITOR FULL ACCEPTANCE | PENDING |
 
 Preserve the historical Windows EchoCon/ConPTY Arduino CLI compatibility proof.
 Preserve the separate **local-echo suppression** feasibility proof under
 `src/tools/ConPtyProof/noecho/` (see **Windows ConPTY local-echo suppression feasibility** below).
-Do not confuse either proof with production Serial Monitor acceptance.
-Do not integrate the no-echo launcher into `ArduinoMonitorProcess`, Program Console, or SDK `TerminalSession`.
-Do not introduce ConPTY as a mandatory dependency.
+Do not confuse proofs with production Serial Monitor acceptance.
+Do **not** ship the disposable `arduino_monitor_noecho_probe.exe` as production; implement the separate private helper per **architecture decision** below.
+Do not modify Program Console, generic `TerminalSession`, or macOS pipe transport for this feature.
 
 ## Windows cross-platform acceptance gate
 
@@ -771,8 +796,10 @@ Strategy B:
 - Arduino CLI monitor hosted in independent PTY/ConPTY terminal sessions.
 
 Status:
-- Existing Windows ConPTY compatibility established, but combined terminal output is not suitable as an unclassified recording stream.
-- User feasibility pass recorded for **ConPTY local-echo suppression** via disposable launcher (`RUNTIME_EVIDENCE.md`); integration blockers (job object / grandchild teardown, VT noise, `--raw` absence) remain.
+- **Windows production transport:** independent ConPTY `TerminalSession` (implemented); **private long-lived no-echo helper** selected to address local TX echo and grandchild lifecycle (not implemented).
+- Combined ConPTY output is not suitable as an unclassified recording stream without echo mitigation and recording contract discipline.
+- Standalone long-lived launcher feasibility pass recorded (`RUNTIME_EVIDENCE.md`); sequential setup approach **rejected** after negative `sequential_mode_persist` runtime.
+- Job Object ownership in helper: **standalone runtime feasibility PASS** under ConPTY (`job_object_lifecycle/`); production `arduino-cli` ownership **not** verified.
 
 Strategy C:
 - Native serial transport.
@@ -783,9 +810,9 @@ Status:
 Do not implement native serial infrastructure now.
 Do not implement a macOS PTY backend now.
 
-FINAL ARCHITECTURAL DECISION:
-- Strategy A (independent stdin/stdout/stderr pipes) adopted in source for **both** macOS and Windows.
-- PENDING WINDOWS **RUNTIME** PIPE COMPATIBILITY VERIFICATION (hardware acceptance).
+FINAL ARCHITECTURAL DECISION (cross-platform, as implemented / selected):
+- **macOS:** Strategy A — independent stdin/stdout/stderr pipes (principal runtime acceptance complete).
+- **Windows:** Strategy B for monitor transport — ConPTY `TerminalSession` (implemented); local TX echo mitigation via **selected private long-lived helper** (not implemented). Independent pipe monitor on Windows hardware remains an evaluation gate (see **Windows cross-platform acceptance gate**), not the current shipped monitor path.
 
 ### 14. RECORDING REQUIREMENTS (preserved contract; updated feasibility notes)
 
@@ -838,10 +865,18 @@ The Windows experiment remains pending until the machine is available.
 Add or update a feasibility milestone equivalent to:
 - MACOS ARDUINO CLI PIPE MONITOR FEASIBILITY:
   - COMPLETE - MANUALLY RUNTIME-VERIFIED (macOS only).
-- WINDOWS CONPTY LOCAL-ECHO SUPPRESSION:
-  - FEASIBILITY PASS — USER (disposable proof only; not production).
+- WINDOWS CONPTY LOCAL-ECHO SUPPRESSION (long-lived launcher):
+  - STANDALONE FEASIBILITY PASS — USER (not production integration).
+- WINDOWS SEQUENTIAL CONPTY SETUP (mode persistence):
+  - NOT SELECTED — negative user runtime (`sequential_mode_persist`).
+- WINDOWS PRIVATE LONG-LIVED NO-ECHO HELPER:
+  - ARCHITECTURE SELECTED — NOT IMPLEMENTED.
+- WINDOWS CONPTY JOB OBJECT LIFECYCLE (disposable helper + test child):
+  - STANDALONE RUNTIME PASS — USER (`src/tools/ConPtyProof/job_object_lifecycle/`; `RESULT: PASS`; report on disk).
+- WINDOWS JOB OBJECT CHILD OWNERSHIP (production `arduino-cli`):
+  - Feasibility mechanism proven standalone; **production assignment and teardown not verified**.
 - CROSS-PLATFORM TRANSPORT SELECTION:
-  - IN PROGRESS - WINDOWS PIPE TEST PENDING.
+  - macOS pipes accepted; Windows ConPTY monitor implemented; Windows pipe hardware gate still pending.
 - SERIAL MONITOR IMPLEMENTATION:
   - INTEGRATED AND MANUALLY RUNTIME-VERIFIED (macOS):
     - M2–M7 principal outcomes completed.
@@ -973,10 +1008,10 @@ Full narrative and interpretation limits: `RUNTIME_EVIDENCE.md`.
 Do **not** wire `arduino_monitor_noecho_probe` into `ArduinoMonitorProcess`, `ArduinoSerialMonitorSession`,
 Program Console, or `TerminalSession` based on this experiment alone.
 
-Known integration risks if pursued later:
+Known integration risks if pursued later (contract + architecture: sections **Windows Arduino Serial Monitor no-echo helper**):
 
 - `TerminalSession::Close()` terminates only the direct child; probe → `arduino-cli` grandchild needs job
-  object or chain-wait policy.
+  object or chain-wait policy (helper-owned job + `CREATE_SUSPENDED` assign — **standalone feasibility PASS** in `job_object_lifecycle/`; production CLI **not verified**).
 - ConPTY presents a **single combined** output stream; quiet mode and display cleaners do not replace
   RX-only recording semantics.
 - Arduino CLI 0.31.0 has no `monitor --raw`; child-side echo suppression was the tested mitigation.
@@ -992,4 +1027,430 @@ output capture** for one user session, not cross-platform transport selection.
 - Feasibility milestone: **WINDOWS CONPTY LOCAL-ECHO SUPPRESSION: FEASIBILITY PASS — USER**
 - Does not change v4.4.1 completion status.
 - Does not mark Windows Serial Monitor acceptance complete.
+
+## Windows ConPTY Job Object lifecycle feasibility (completed, plan-only evidence)
+
+Disposable proof only — **not** production integration, **not** `arduino-cli`, **no** serial hardware, **no** Code::Blocks changes.
+
+**Location:** `src/tools/ConPtyProof/job_object_lifecycle/` (`job_object_parent.exe`, `job_object_helper.exe`, `cb_job_object_grandchild.exe`; sources + `build.bat` + `README.md`).
+
+**Environment (recorded):**
+
+| Item | Value |
+|------|--------|
+| Platform | Windows x64 |
+| Toolchain | MinGW-w64 (repository `build.bat`; proof compiled successfully) |
+| Proof type | Standalone ConPTY parent + private test helper + harmless long-running test child |
+
+**Tested hierarchy:**
+
+```text
+job_object_parent.exe (ConPTY host)
+    → job_object_helper.exe (direct ConPTY child)
+        → cb_job_object_grandchild.exe (job-owned test child)
+```
+
+**Ownership sequence (helper; source-inspected + runtime report):**
+
+1. `CreateJobObjectW`
+2. `SetInformationJobObject` with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+3. `CreateProcessW` with `CREATE_SUSPENDED` (no new console; `bInheritHandles=FALSE`)
+4. `AssignProcessToJobObject` before resume
+5. `ResumeThread`
+6. Helper retains the Job Object handle until terminated
+
+**Decisive lifecycle test:** parent called `TerminateProcess(helper, …)` after observing grandchild `JOB_GRANDCHILD_READY`, then independently waited on the **grandchild PID** handle (not inferred from helper exit or ConPTY EOF alone).
+
+**User runtime (manual):**
+
+```text
+RESULT: PASS
+```
+
+(`job_object_lifecycle_report.txt`, same directory: `verdict=PASS`.)
+
+**Report-backed observations (`[job_test]`):**
+
+| Check | Report |
+|-------|--------|
+| ConPTY created | `conpty_created=1` |
+| Helper launched | `helper_launched=1` |
+| Child READY | `child_ready=1` |
+| Helper forcibly terminated | `helper_forced_terminate=1` |
+| Child termination independently observed | `child_observed_terminated=1`, `child_wait_result=0` |
+| Failure | `fail=0` |
+
+(Job creation, assignment, and resume success are implied by `fail=0` + overall `PASS`; helper stdout markers `JOB_OBJECT_CREATE=OK`, `CHILD_ASSIGN=OK`, etc. are defined in `job_object_helper.cpp`.)
+
+**Control (`--no-job`, `[control_no_job]`):** same ConPTY setup without Job Object assignment. Overall proof `PASS` requires the grandchild to **survive** helper `TerminateProcess` for a bounded probe, then explicit parent terminate/reap (`README.md`). Report: `fail=0`; grandchild eventually reaped (`child_observed_terminated=1`). Supports distinguishing job-mediated cleanup from incidental parent/child exit correlation in the job scenario.
+
+**Status:** **WINDOWS CONPTY JOB OBJECT LIFECYCLE: STANDALONE RUNTIME PASS — USER.**
+
+**Qualification:** Test child only — **not** `arduino-cli monitor`. Nested-job / ConPTY edge cases for the real CLI tree remain **production** verification items.
+
+**Relationship to no-echo evidence:** Echo suppression (`ArduinoMonitorNoEchoProbe`, EchoCon) and Job Object lifecycle are **separate** standalone passes. The **combined** private production helper has **not** been runtime-tested in the IDE.
+
+### Next bounded implementation step (plan only; not executed in this task)
+
+Implement the private Windows Arduino Monitor no-echo helper by combining:
+
+- **A.** Console input-mode configuration (existing standalone no-echo evidence).
+- **B.** Job Object child-process ownership (this proof).
+
+Integrate into the existing Windows Arduino Serial Monitor ConPTY launch path (`ArduinoMonitorProcess` / `CreateAndLaunch`), passing the **absolute** `arduino-cli` path from `ResolveConfiguredArduinoCliExecutable()`.
+
+Preserve: generic `TerminalSession`, Serial Monitor UI, Send/Receive, recording, disconnect/reconnect, upload coordination, macOS pipe monitor, ordinary Program Console.
+
+**Production verification still required (not passed):** job assignment with real `arduino-cli`; echo suppression in IDE; Send/RX/recording purity; disconnect/upload/shutdown teardown; no orphan helper or CLI; no Program Console regression.
+
+## Windows Arduino no-echo helper — architecture decision (v4.4.1 selected)
+
+**Selected production hierarchy (Windows Arduino Serial Monitor only):**
+
+```text
+Code::Blocks Arduino plugin
+    → Independent ConPTY TerminalSession (ArduinoMonitorProcess)
+        → Private Arduino Monitor helper (long-lived direct child)
+            → arduino-cli monitor
+```
+
+The helper remains alive while `arduino-cli monitor` runs. `TerminalSession` owns the **helper** as its direct child. The helper owns **Arduino CLI** through a Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) so CLI cannot outlive forced helper teardown when assignment succeeds. **Standalone** ConPTY + job lifecycle: **runtime feasibility PASS** (`job_object_lifecycle/`). **Production** helper + real `arduino-cli`: **not implemented or verified**.
+
+**Rejected for v4.4.1:** sequential ConPTY setup (temporary child clears echo → exits → attach `arduino-cli` as direct `TerminalSession` child). Standalone proof: `src/tools/ConPtyProof/sequential_mode_persist/`. User retest after recognition fix observed:
+
+- Setup child exited successfully; second child attached to same `HPCON`.
+- Second child reported console input mode `0x000001f7` (`ENABLE_ECHO_INPUT` enabled again).
+- Input marker appeared in raw ConPTY output; expected acknowledgment not observed.
+
+**Conclusion:** Sequential attachment did **not** preserve required no-echo behavior in the tested environment. This records **console-mode persistence failure for that experiment**, not a claim that Windows forbids sequential ConPTY attachment in general.
+
+**Preserved standalone feasibility (long-lived launcher pattern):** modes `0x1f7` → `0x1f3`, readback `0x1f3`, `SetConsoleMode` success, Arduino RX continued, transmitted test marker absent from inspected raw capture (`noecho/RUNTIME_EVIDENCE.md`, `ArduinoMonitorNoEchoProbe`). Status: **NO-ECHO MECHANISM: STANDALONE FEASIBILITY PASS** — not production integration pass.
+
+**Arduino CLI executable resolution (plugin-owned):** `ArduinoSerialMonitorSession::Connect` calls `ResolveConfiguredArduinoCliExecutable()` in `arduino_cli_shared.cpp` (compiler profile `arduino-cli`, `masterPath` + `programC`, macro replacement, ordered file-existence candidates including Windows `.exe` and `extraPaths`). Today Windows launches ConPTY with a quoted command built from `m_cliExe`; future Windows connect will resolve CLI in the plugin and pass the **absolute path** into the helper (helper must not PATH-discover or duplicate resolver logic).
+
+**Implementation status:** private helper **selected, not implemented**. Job Object child ownership **standalone runtime feasibility PASS** (disposable proof); **production** helper + `arduino-cli` **not verified**. Do not mark v4.4.1 released until mandatory Windows incoming-only recording behavior (no permanent local TX echo) is implemented and accepted.
+
+## Windows Arduino Serial Monitor no-echo helper — production contract (selected; not integrated)
+
+This section defines the **bounded security and lifecycle contract** for the selected private Windows helper
+executable used only by the Arduino Serial Monitor ConPTY path. Production code is **not yet implemented**.
+Disposable references: `src/tools/ArduinoMonitorNoEchoProbe/`, `src/tools/ConPtyProof/noecho/`.
+
+Lifecycle detail and investigation history: **Windows no-echo helper — process lifecycle architecture** (below).
+
+### 1. PURPOSE AND SCOPE
+
+The helper is **private** to the Code::Blocks Arduino Serial Monitor. It is **not** a general-purpose
+launcher and must **not** be used for Program Console Run/Debug (`programconsole.cpp` / v2.0.1 console flows).
+
+Sole responsibilities:
+
+1. Configure the ConPTY-attached child console input mode (clear `ENABLE_ECHO_INPUT` only).
+2. Launch the configured `arduino-cli monitor` instance with validated parameters.
+3. Own the monitor child process lifecycle inside the ConPTY session (wait, propagate exit status, ensure teardown).
+4. Restore the original console input mode on **normal** helper exit when readback-verified mode change succeeded.
+
+Out of scope: PATH management, shell hosting, downloads, Arduino CLI installation changes, elevation, services,
+network listeners, or generic “run any program” APIs.
+
+**Production status:** Architecture **selected**; standalone no-echo mechanism **pass**; standalone Job Object lifecycle **pass**; combined production helper **not implemented**. Windows echo/recording limitation remains until production implementation and runtime acceptance.
+
+**Recording policy:** Prevent local TX echo at source (child console mode). Do **not** implement TX-matching filters, pending-echo queues, or time-window heuristics (risk discarding legitimate Arduino RX). Echo suppression does not by itself guarantee RX-only recording purity (CLI/VT noise remains a separate concern).
+
+### 2. PERMITTED COMMAND (FIXED SURFACE)
+
+The helper may start **only**:
+
+```text
+arduino-cli monitor -p <port> -c baudrate=<baud> -q
+```
+
+Inputs (no arbitrary tail arguments):
+
+| Input | Source |
+|-------|--------|
+| Arduino CLI executable | **Absolute path** already resolved in plugin via `ResolveConfiguredArduinoCliExecutable()` — passed explicitly; helper must not rediscover |
+| Serial port | Current user-selected port string (e.g. `COM3`); not hardcoded |
+| Baud rate | Current user-selected positive integer baud |
+
+The helper accepts **only** these three inputs (plus fixed internal monitor flags). It constructs `arduino-cli monitor -p … -c baudrate=… -q` via `CreateProcessW` without shell interpretation. Implementation may fix quiet-mode flag `-q` and baudrate shape as in current `Connect()` formatting.
+
+**Forbidden:** `helper.exe <program> [arguments…]`, shell metacharacters as executable choice, `cmd.exe` /
+`powershell.exe` indirection, or user-supplied additional CLI subcommands/flags beyond the fixed monitor line.
+
+Restricting the command line reduces accidental misuse; it does **not** make an untrusted `arduino-cli.exe` safe.
+
+### 3. EXECUTABLE PATH HANDLING
+
+Requirements (helper implementation, future):
+
+- Require an **absolute** path to `arduino-cli` (reject relative paths).
+- Verify `wxFileExists` / `GetFileAttributesW` equivalent before launch (resolver already requires existence).
+- Do **not** search `PATH` for a caller-supplied name.
+- Launch with `CreateProcessW` using explicit application or command line **without** `cmd.exe` / PowerShell.
+- Quote paths with Windows argument-quoting rules (probe reference: `QuoteWinArg` in `ArduinoMonitorNoEchoProbe/main.cpp`).
+- Run at **current user** privilege; never request elevation (`UAC`).
+
+Configured Arduino CLI is **trusted application configuration** (same trust model as today’s monitor launch).
+The helper is **not** a sandbox.
+
+### 4. PARAMETER VALIDATION
+
+**Serial port:**
+
+- Accept the resolved port address from the session (non-empty).
+- Reject empty, obviously malformed, or out-of-contract values per plugin validation rules.
+- Do not interpret port strings as shell syntax.
+- Do not persist port into `.cbp` or `sketch.yaml` (unchanged product rule).
+
+**Baud:**
+
+- Accept only validated positive baud rates from the UI/session.
+- Reject non-numeric, zero, negative, or out-of-range values.
+- Do not silently default to `9600` when the user selected another rate.
+
+No unrelated configuration surface on the helper command line.
+
+### 5. SECURITY BOUNDARY
+
+The helper must never:
+
+- Run elevated or trigger UAC.
+- Start a shell or script interpreter for execution.
+- Download or install software.
+- Modify Arduino CLI installation or system-wide configuration.
+- Alter unrelated console sessions outside its attached ConPTY console.
+- Modify the user `PATH` or register file associations / services.
+- Expose a network or IPC “launch anything” interface.
+
+Proportionate mitigations (deployment):
+
+- Ship the helper only beside the IDE/plugin private runtime; no `PATH` registration.
+- Resolve helper path from the application/plugin install location (not the process current directory).
+- Prefer a fixed helper file name known to the plugin; detect missing helper before connect.
+- Document that replacing `arduino-cli.exe` or the helper in a writable directory is equivalent to existing “trusted toolchain path” risk.
+
+### 6. CONSOLE INPUT MODE BEHAVIOR
+
+On startup (ConPTY child only):
+
+1. `GetStdHandle(STD_INPUT_HANDLE)` → `GetConsoleMode` (record original).
+2. Clear **only** `ENABLE_ECHO_INPUT` (`0x00000004`); preserve `ENABLE_LINE_INPUT`, `ENABLE_PROCESSED_INPUT`,
+   `ENABLE_VIRTUAL_TERMINAL_INPUT`, and other untouched bits (feasibility observed `0x1f7` → `0x1f3`).
+3. `SetConsoleMode` then **readback** verify echo bit clear (probe behavior in `DisableEchoInput`).
+
+If any step fails: log/report failure, **do not** claim echo suppression, **do not** launch the monitor under a false assumption.
+
+On normal exit after the monitor child returns: restore original mode via `SetConsoleMode` (probe: `RestoreConsoleMode`).
+
+**Shared console state:** The pseudoconsole input mode is shared by processes attached to that ConPTY console.
+In the **selected** architecture, the helper stays alive concurrently with `arduino-cli` inside the same ConPTY session (not setup-then-exit sequencing).
+
+**No guarantee after forced termination:** `TerminalSession::Close()` uses `TerminateProcess` on the direct child
+(see investigation below). Mode restoration and child cleanup are **not** guaranteed after forced kill—design
+must not rely on C++ destructors running in a terminated helper.
+
+### 7. PACKAGING (DEFERRED IMPLEMENTATION)
+
+Private Windows distribution component:
+
+- Built with the existing Windows toolchain; included in the Windows Code::Blocks distribution.
+- Located via a controlled application/plugin runtime path (no `PATH` registration).
+- No administrator privileges, Windows service, or public arbitrary-command API.
+- Exact helper filename and install-relative path are **implementation details** (no hardcoded plan path).
+
+Suggested internal name (non-binding): `arduino_monitor_noecho_helper.exe` (distinct from disposable `arduino_monitor_noecho_probe.exe`).
+
+**Licensing:** Microsoft EchoCon proof remains MIT with notices under `src/tools/ConPtyProof/` (`LICENSE`, `PROVENANCE.md`). Production helper should use the **minimum** required logic (probe-derived console mode + `CreateProcessW`), not ship EchoCon itself.
+
+### 8. RELATIONSHIP TO RECORDING AND ACCEPTANCE
+
+- Do **not** mark Windows recording purity complete without runtime verification with the integrated helper.
+- Do **not** mark v4.4.1 released on the basis of feasibility-only evidence.
+- ConPTY combined output + VT noise remains distinct from macOS stdout recording semantics; echo suppression addresses **local TX echo on the ConPTY stream**, not full CLI status/VT elimination.
+
+---
+
+## Windows no-echo helper — process lifecycle architecture (investigation; plan only)
+
+Read-only source and Windows API review (2025 plan pass). **No code changes** in this task.
+
+### 9. TERMINALSESSION OWNERSHIP (SDK)
+
+| Topic | Finding | Source |
+|-------|---------|--------|
+| Direct child creation | `CreateProcessW` with `EXTENDED_STARTUPINFO_PRESENT` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` | `conpty_session_win.cpp` (`CreateAndLaunch`) |
+| Retained handle | `m_childProcess` / `m_childThread` from `PROCESS_INFORMATION` | `conpty_session_win.cpp` |
+| Wait | `WaitForExit` → `WaitForSingleObject(m_childProcess, timeoutMs)` + `GetExitCodeProcess` | `conpty_session_win.cpp` |
+| Close / stop | Sets `m_closed`, `TerminateProcess(hChildProc, 2)` if exit not yet observed, bounded wait 5s, cancel I/O on pipe, join reader thread, `ClosePseudoConsole`, close handles | `Close()` in `conpty_session_win.cpp` |
+| Descendant tracking | **None** in production SDK — only the direct child PID/handle | Disposable `job_object_lifecycle/` proof uses Job Object in helper only (not in `conpty_session_win.cpp`) |
+| Reader shutdown | `CancelIoEx` on `m_pipeRead`, join `ReaderLoop` thread; callbacks skipped when `m_closed` | `Close()`, `ReaderLoop` |
+| Exit vs ConPTY | Child terminate/wait is attempted **before** pipe cancel/join and pseudoconsole close (same `Close()` sequence) | `conpty_session_win.cpp` |
+
+Plugin layer (`ArduinoMonitorProcess`):
+
+- Creates **its own** `TerminalSession` instance (separate from Program Console `g_winSession`).
+- `LaunchCommand` passes a single quoted command string to `CreateAndLaunch` (today: direct `arduino-cli`; future: helper + fixed args).
+- `OnExitPollTimer` polls `WaitForExit(0)` on the **direct** ConPTY child; exit code forwarded to `OnProcessTerminated`.
+- `TerminateChild` → `m_terminalSession->Close()` then `WaitForExit(5000)` → posts `OnTerminate`.
+- macOS `TerminateChild` uses `wxProcess::Kill(..., wxKILL_CHILDREN)` — **no parallel on Windows**.
+
+Program Console uses the same `TerminalSession` class on Windows but a **different session instance**; Arduino-specific helper logic must remain in the Arduino plugin, not in generic `conpty_session_win.cpp`.
+
+### 10. DISPOSABLE PROOF LAUNCHER BEHAVIOR
+
+`ArduinoMonitorNoEchoProbe/main.cpp`:
+
+- Console mode change on `STD_INPUT_HANDLE` before `CreateProcessW` for monitor command line.
+- `CreateProcessW(nullptr, cmdLine, …)` — child inherits the pseudoconsole; shares console for mode purposes (feasibility PASS).
+- Waits `INFINITE` on **arduino-cli** process handle; returns child exit code from `wmain`.
+- Restores console mode on paths: build failure, create failure, and after normal child exit.
+- **No** job object, **no** `CREATE_SUSPENDED`, **no** descendant tracking.
+
+If `TerminalSession::Close()` `TerminateProcess` kills only the probe: **arduino-cli can remain running** (orphan) and hold the serial port—this is the production blocker.
+
+### 11. WINDOWS JOB OBJECTS (API REVIEW)
+
+Production Code::Blocks: **no** `CreateJobObjectW` / `AssignProcessToJobObject` usage in shipped sources. Disposable proof: `src/tools/ConPtyProof/job_object_lifecycle/job_object_helper.cpp` (**standalone runtime PASS** — user).
+
+Documented Windows behavior (MinGW/SDK headers not present in this workspace; API names are standard):
+
+| Mechanism | Relevance |
+|-----------|-----------|
+| `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` | When the **last handle** to the job is closed, all processes still in the job are terminated. |
+| Assignment race | Best practice: `CREATE_SUSPENDED` → `AssignProcessToJobObject` → `ResumeThread` so the child cannot spawn outside the job before assignment. |
+| Descendant processes | Processes created by a job member **inherit** job membership unless `CREATE_BREAKAWAY_FROM_JOB` (and job allows breakaway). |
+| Nested jobs | If the ConPTY/runtime already assigned the process to a job, `AssignProcessToJobObject` may fail (`ERROR_ACCESS_DENIED` / nesting rules). Standalone proof **passed** on user Windows x64 with test helper as ConPTY child; **production** `arduino-cli` assignment remains to verify. |
+| `TerminateJobObject` | Alternative kill path when job handle is retained by parent IDE—requires ownership of job handle outside the helper. |
+
+Job objects **do not** replace the need for correct handle ownership; they narrow the orphan window when the direct child is killed.
+
+### 12. TERMINATION SCENARIOS (CURRENT + PROPOSED HELPER)
+
+Legend: **TS** = `TerminalSession`, **H** = no-echo helper (direct child), **CLI** = `arduino-cli monitor`.
+
+| Case | Initiator | Today (direct CLI child) | With helper **without** job | With helper **+ job (KILL_ON_JOB_CLOSE)** |
+|------|-----------|--------------------------|-----------------------------|-------------------------------------------|
+| A. CLI exits normally | CLI | TS `WaitForExit` / poll observes exit; `DestroyTerminalSession` in timer path | H waits CLI, exits with CLI code; TS observes H exit | Same |
+| B. User Disconnect | `TerminateChild` → TS `Close` | `TerminateProcess(CLI)`; reader stops | `TerminateProcess(H)`; **CLI may survive** | Job handle closed when H dies → **CLI killed** (if assignment succeeded) |
+| C. Upload same port | `DisconnectForUpload` → `TerminateChild` | Same as B; upload gated on `IsConnectedToPort` false after ≤10s poll | Orphan CLI risks **port still busy** | Job kill intended to release port |
+| D. IDE shutdown | `Shutdown` → `Disconnect` | Same as B | Orphan risk | Job kill |
+| E. Helper crashes | OS | CLI may survive | CLI orphan | Job may kill CLI when job handle closes on crash cleanup **if** handle lifetime correct |
+| F. CLI crashes | CLI | Exit poll → error state | H gets exit code, exits | H exits; job ends |
+| G. ConPTY/session destroyed | TS `Close` | Terminate direct child first | Terminate H | Job should take CLI |
+| H. `TerminateProcess(H)` while CLI running | TS `Close` | N/A (single process) | **Failure mode** without job | Intended mitigation |
+
+**Stale callbacks:** TS sets `m_closed` before join; reader stops invoking callback. Plugin sets `m_stopping` and drains queues on terminate. Forced paths may still deliver one partial chunk—existing behavior.
+
+**Serial port release:** Depends on **CLI process exit** and USB stack timing—not on echo suppression. Upload coordination (`arduino.cpp`) requires `DisconnectForUpload` then `!IsConnectedToPort`; bounded wait loop (~10s) assumes process teardown completes.
+
+### 13. JOB OWNERSHIP OPTIONS
+
+| Option | Owner | Assessment |
+|--------|-------|------------|
+| **A. Helper owns job** | Helper creates job, assigns suspended CLI, holds job handle until exit | **Preferred** and **selected.** Keeps `TerminalSession` unchanged; matches direct-child model (TS still kills H). Kill-on-close targets CLI when H is terminated. Standalone ConPTY + test child assignment **PASS** (`job_object_lifecycle/`); real `arduino-cli` still to verify. |
+| B. Plugin owns job | Plugin creates job before `CreateAndLaunch` | Cannot assign **grandchild** CLI without helper cooperation or suspended launch hooks—**not viable alone**. |
+| C. `TerminalSession` owns job | Generic backend | Would affect Program Console sessions sharing SDK code—**rejected** per scope (Arduino-specific only). |
+| D. `wxKILL_CHILDREN` equivalent | Plugin | **Not available** on Windows monitor path today. |
+
+### 14. EXIT CODE PROPAGATION
+
+- Proof launcher returns **arduino-cli** exit code from `wmain` after waiting on CLI.
+- TS / `OnExitPollTimer` observe **direct child** exit code only.
+- `Close()` uses `TerminateProcess(..., 2)` → exit code `2` for forced stop; plugin treats disconnect as `Disconnecting` state (not always distinguished from CLI failure).
+- **Requirement:** Helper should wait on CLI and exit with CLI’s code on normal paths; forced TS kill reports non-CLI code—session layer should continue to treat user disconnect separately from `OnProcessTerminated` error path (existing `Disconnecting` branch).
+
+### 15. CONSOLE MODE RESTORATION
+
+| Path | Restoration |
+|------|-------------|
+| Normal CLI exit → helper exit | Probe restores mode; reasonable to require in production helper |
+| User disconnect / TS `TerminateProcess(H)` | **Not guaranteed** (no user-mode destructor) |
+| ConPTY `ClosePseudoConsole` | Destroys pseudoconsole; restoration on host IDE console **not** applicable—mode was on **child** console attached to pseudoconsole |
+| Shared session | Only helper + CLI use child console; no second unrelated child |
+
+Do not claim guaranteed mode restoration after `TerminateProcess`.
+
+### 16. UPLOAD COORDINATION (UNCHANGED CODE; DESIGN CONSTRAINT)
+
+Flow: `ArduinoPlugin::PrepareUploadMonitorCoordination` → `DisconnectForUpload` → must clear `IsConnectedToPort`.
+
+Helper+job design **must** ensure CLI termination (or documented failure) within the existing poll window so upload is not blocked by an orphan monitor.
+
+Post-upload reconnect uses a **fresh** `Connect()` / new process tree—no session reuse.
+
+### 17. DEPLOYMENT AND TRUST (SUMMARY)
+
+| Risk | Mitigation (plan) |
+|------|-------------------|
+| Writable install dir / binary swap | Same as toolchain trust; optional integrity check deferred |
+| Helper path via CWD | Resolve from module/plugin directory |
+| DLL search order | Use full paths; avoid loading from untrusted CWD (implementation detail) |
+| Command injection | Fixed monitor template; quoted paths; no shell |
+| Inherited handles | `CreateProcessW` `bInheritHandles=FALSE` (TS already uses FALSE) |
+| Environment inheritance | Use null env or sanitized env only if needed—default inherit is acceptable for monitor today |
+
+### 18. SELECTED PRODUCTION ARCHITECTURE (LONG-LIVED HELPER)
+
+**Selected for v4.4.1:** Option **A** — private **long-lived** helper as **direct** ConPTY child (unchanged `TerminalSession` API). **Not selected:** sequential setup child then direct `arduino-cli` (failed no-echo persistence in `sequential_mode_persist` user runtime).
+
+1. Plugin resolves absolute `arduino-cli` path (existing resolver) and validates port/baud in session.
+2. Plugin builds a **fixed** `CreateAndLaunch` command line invoking the helper with **structured fixed arity** (not generic argv passthrough)—e.g. helper receives only validated paths/port/baud via a narrow contract (implementation may use explicit arguments or a single validated command template).
+3. Helper: console mode change with readback; on failure report and **do not** spawn CLI or claim echo suppression.
+4. Helper: `CreateJobObjectW` + `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` (**mechanism: standalone runtime feasibility PASS** in disposable proof; **production helper not implemented**).
+5. Helper: `CreateProcessW` for `arduino-cli monitor …` with **`CREATE_SUSPENDED`**, `AssignProcessToJobObject`, `ResumeThread` (same sequence as `job_object_lifecycle/`; **not verified** with real CLI).
+6. If job assignment or ownership setup fails: terminate any suspended child, fail launch (**fail closed**); no unsafe fallback launch.
+7. Helper: wait for CLI, propagate CLI exit code on normal exit, restore console mode on normal paths, close job handle appropriately.
+8. Plugin / TS: unchanged—`TerminateChild` → `Close()` terminates **helper**; **do not rely on `TerminateProcess(helper)` alone** — job kill-on-close must end CLI when helper is forced down (**if** assignment succeeded).
+
+**Mandatory invariant:** After Disconnect, upload-triggered release, plugin shutdown, or app shutdown: **CLI terminated**, serial port released, helper terminated, ConPTY closed, no stale monitor callbacks.
+
+**Do not modify** generic `ConPtyTerminalSessionWin` for Arduino-only job policy. Helper is **Arduino Serial Monitor only** — not Program Console Run/Debug or GDB.
+
+**Assumptions requiring runtime verification (production):**
+
+1. `AssignProcessToJobObject` succeeds for **real** `arduino-cli monitor` launched by the production helper under the IDE ConPTY path. (**Standalone:** assignment + forced helper kill + grandchild reap **PASS** with harmless test child — user report + `job_object_lifecycle_report.txt`.)
+2. `KILL_ON_JOB_CLOSE` reliably releases the serial device when H is `TerminateProcess`’d during disconnect/upload (**not** proven with hardware or CLI).
+3. Integrated helper still achieves echo suppression in full IDE ConPTY path (feasibility was EchoCon/probe, not `ArduinoMonitorProcess`).
+4. Arduino CLI does not spawn breakaway grandchildren that must remain alive (expected: none for monitor).
+
+### 19. BOUNDED LIFECYCLE EXPERIMENTS
+
+**Sequential mode persistence (`ConPtyProof/sequential_mode_persist/`):** **EXECUTED — NOT SELECTED.** Second attached process observed `ENABLE_ECHO_INPUT` restored; echo marker in raw output. Does not support v4.4.1 production architecture.
+
+**Job Object under ConPTY (disposable experiment — EXECUTED):** `src/tools/ConPtyProof/job_object_lifecycle/`
+
+1. Standalone ConPTY parent launches test helper (direct child) — mirrors `TerminalSession` force-kill target without IDE changes.
+2. Helper: job object + `CREATE_SUSPENDED` assign + resume; test grandchild prints READY.
+3. Parent `TerminateProcess(helper)` without graceful exit (simulates `TerminalSession::Close()` on direct child).
+4. Parent independently confirms grandchild termination; `--no-job` control distinguishes job-mediated cleanup.
+
+**Result:** **STANDALONE RUNTIME PASS** — user console `RESULT: PASS`; `job_object_lifecycle_report.txt` `verdict=PASS`. **Did not** use `arduino-cli` or serial ports.
+
+**Remaining disposable gap (optional, not blocking architecture):** link-probe path using production `TerminalSession::CreateAndLaunch` with helper command line — not required after successful standalone host proof.
+
+**Production follow-up:** integrated helper + real CLI + hardware disconnect/upload/shutdown acceptance.
+
+### 20. STOPPING CONDITIONS CHECK
+
+| Condition | Result |
+|-----------|--------|
+| Requires generic `TerminalSession` redesign | **No** — direct-child model preserved; job lives in helper |
+| Job ownership unsafe without races | **Mitigated** by suspended create + assign; standalone proof **PASS**; production CLI **unverified** |
+| Cannot guarantee serial-port release | **Not proven** with real `arduino-cli` / hardware (disposable proof used harmless child only) |
+| Requires elevation | **No** |
+| Arbitrary command execution | **No** — fixed contract forbids |
+| Affects Program Console Run/Debug | **No** — separate session instance + no SDK change |
+| General-purpose process manager required | **No** — single-purpose helper + one job |
+
+**Conclusion:** Disposable Job Object lifecycle experiment **completed (PASS)**. **Next:** implement the **selected long-lived helper** (no-echo + job ownership) and integrate via existing ConPTY launch path; **do not** mark v4.4.1 released until **production** integrated echo + lifecycle + recording purity pass on Windows hardware.
+
+### 21. PLAN BOOKKEEPING (HELPER CONTRACT PASS)
+
+- Added: **Windows Arduino Serial Monitor no-echo helper — production contract**
+- Added: **Windows no-echo helper — process lifecycle architecture**
+- Added: **Windows Arduino no-echo helper — architecture decision (v4.4.1 selected)**
+- Updated: **Windows status** to reflect ConPTY monitor implementation and echo limitation
+- Recorded: sequential setup **rejected**; long-lived helper **selected**; Job Object disposable proof **standalone runtime PASS** (user); production helper **not started**
+- v4.4.1: **still IN PROGRESS, NOT RELEASED** (Windows recording purity mandatory, unresolved)
 

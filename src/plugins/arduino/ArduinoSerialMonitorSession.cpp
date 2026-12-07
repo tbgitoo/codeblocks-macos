@@ -141,11 +141,38 @@ bool ArduinoSerialMonitorSession::Connect(const wxString& port, int baudRate)
         m_ptyOutputCleaner->Reset();
 #endif
 
-    const wxString cmd = wxString::Format(
+    wxString cmd;
+#if defined(__WXMSW__)
+    const ArduinoCliResolveResult helperRr = ResolveArduinoMonitorNoEchoHelperExecutable();
+    if (!helperRr.ok)
+    {
+        SetState(ArduinoMonitorConnectionState::Error);
+        if (m_ui.onStatusMessage)
+            m_ui.onStatusMessage(helperRr.error);
+        return false;
+    }
+
+    wxFileName cliFn(m_cliExe);
+    if (!cliFn.IsAbsolute())
+    {
+        SetState(ArduinoMonitorConnectionState::Error);
+        if (m_ui.onStatusMessage)
+            m_ui.onStatusMessage(_("Arduino CLI path must be absolute for the Serial Monitor helper."));
+        return false;
+    }
+
+    cmd = wxString::Format(_T("\"%s\" \"%s\" \"%s\" %d"),
+                           helperRr.exePath,
+                           cliFn.GetFullPath(),
+                           m_connectedPort,
+                           m_connectedBaud);
+#else
+    cmd = wxString::Format(
         _T("\"%s\" monitor -p \"%s\" -c baudrate=%d -q"),
         m_cliExe,
         m_connectedPort,
         m_connectedBaud);
+#endif
 
     SetState(ArduinoMonitorConnectionState::Connecting);
     if (m_ui.onStatusMessage)

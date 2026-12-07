@@ -19,6 +19,11 @@ struct ArduinoCliResolveResult
 /// Resolve the configured arduino-cli executable (arduino-cli compiler profile).
 ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable();
 
+#if defined(__WXMSW__)
+/// Resolve the private Arduino Serial Monitor no-echo helper beside the arduino plugin.
+ArduinoCliResolveResult ResolveArduinoMonitorNoEchoHelperExecutable();
+#endif
+
 /// Run `arduino-cli board list --format json` and return combined stdout.
 bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut);
 

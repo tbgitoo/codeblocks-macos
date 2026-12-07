@@ -45,6 +45,22 @@
 					<Add option="$(#CB_CPP_STD)" />
 				</Compiler>
 			</Target>
+			<Target title="ArduinoMonitorNoEchoHelper">
+				<Option output="devel33_64/share/CodeBlocks/plugins/arduino/arduino_monitor_noecho_helper" prefix_auto="1" extension_auto="1" />
+				<Option working_dir="tools/ArduinoMonitorNoEchoHelper" />
+				<Option object_output=".objs33_64" />
+				<Option type="1" />
+				<Option compiler="gcc" />
+				<Option projectLinkerOptionsRelation="1" />
+				<Compiler>
+					<Add option="-Os" />
+					<Add option="$(#CB_CPP_STD)" />
+					<Add option="-municode" />
+				</Compiler>
+				<Linker>
+					<Add option="-municode" />
+				</Linker>
+			</Target>
 			<Target title="Squirrel">
 				<Option output="devel33_64/squirrel" prefix_auto="1" extension_auto="1" />
 				<Option working_dir="" />
@@ -718,7 +734,7 @@
 		<VirtualTargets>
 			<Add alias="All" targets="tinyXML;AutoRevision;ConsoleRunner;Squirrel;scintilla;sdk;src;Abbreviations;Arduino;AStyle;Autosave;Compiler depslib;Compiler;Debugger;Code-completion;Class wizard;Default MIME handler;Occurrences Highlighting;Open files list;Projects-workspaces importer;Scripted wizard;To-do;XP look &amp; feel;OGRE Tools;" />
 			<Add alias="Core app &amp; plugins" targets="sdk;src;Abbreviations;Arduino;AStyle;Autosave;Compiler depslib;Compiler;Debugger;Code-completion;Class wizard;Default MIME handler;Occurrences Highlighting;Open files list;Projects-workspaces importer;Scripted wizard;To-do;XP look &amp; feel;OGRE Tools;" />
-			<Add alias="Third-party libs" targets="tinyXML;AutoRevision;ConsoleRunner;Squirrel;scintilla;Compiler depslib;" />
+			<Add alias="Third-party libs" targets="tinyXML;AutoRevision;ConsoleRunner;ArduinoMonitorNoEchoHelper;Squirrel;scintilla;Compiler depslib;" />
 		</VirtualTargets>
 		<Compiler>
 			<Add option="-Wall" />
@@ -4511,6 +4527,9 @@
 		</Unit>
 		<Unit filename="tools/ConsoleRunner/main.cpp">
 			<Option target="ConsoleRunner" />
+		</Unit>
+		<Unit filename="tools/ArduinoMonitorNoEchoHelper/main.cpp">
+			<Option target="ArduinoMonitorNoEchoHelper" />
 		</Unit>
 		<Unit filename="wxsmith/BuildTargetPanel.wxs">
 			<Option target="src" />
