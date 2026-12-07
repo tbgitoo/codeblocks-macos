@@ -21,7 +21,8 @@
 
 namespace
 {
-constexpr DWORD kEchoInput = ENABLE_ECHO_INPUT;
+// Suppress local echo of typed characters and of line-submit newlines on the ConPTY stream.
+constexpr DWORD kConsoleInputModeClear = ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT;
 constexpr DWORD kTerminateWaitMs = 8000;
 
 void WriteStderrLine(const wchar_t* text)
@@ -124,7 +125,7 @@ bool FileExists(const std::wstring& path)
     return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
 }
 
-bool DisableEchoInput(DWORD& outOriginal)
+bool ConfigureMonitorConsoleInput(DWORD& outOriginal)
 {
     outOriginal = 0;
     const HANDLE hIn = GetStdHandle(STD_INPUT_HANDLE);
@@ -136,14 +137,14 @@ bool DisableEchoInput(DWORD& outOriginal)
         return false;
     outOriginal = mode;
 
-    const DWORD newMode = mode & ~kEchoInput;
+    const DWORD newMode = mode & ~kConsoleInputModeClear;
     if (!SetConsoleMode(hIn, newMode))
         return false;
 
     DWORD verify = 0;
     if (!GetConsoleMode(hIn, &verify))
         return false;
-  return (verify & kEchoInput) == 0;
+    return (verify & kConsoleInputModeClear) == 0;
 }
 
 void RestoreConsoleMode(DWORD originalMode)
@@ -212,9 +213,9 @@ int wmain(int argc, wchar_t* argv[])
     }
 
     DWORD originalConsoleMode = 0;
-    if (!DisableEchoInput(originalConsoleMode))
+    if (!ConfigureMonitorConsoleInput(originalConsoleMode))
     {
-        WriteStderrLine(L"arduino_monitor_noecho_helper: failed to clear ENABLE_ECHO_INPUT on console input.");
+        WriteStderrLine(L"arduino_monitor_noecho_helper: failed to configure console input mode (no local echo).");
         return 3;
     }
 
