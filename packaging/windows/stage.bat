@@ -37,6 +37,7 @@ set "FAIL=0"
 call :require "%STAGE%\codeblocks.exe"
 call :require "%STAGE%\codeblocks.dll"
 call :require "%STAGE%\cb_console_runner.exe"
+call :require "%STAGE%\share\CodeBlocks\plugins\arduino\arduino_monitor_noecho_helper.exe"
 call :require "%STAGE%\wxmsw334u_gcc_custom.dll"
 call :require "%STAGE%\share\CodeBlocks\plugins\debugger.dll"
 if not "%FAIL%"=="0" exit /b 1
