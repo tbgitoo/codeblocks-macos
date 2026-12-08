@@ -23,6 +23,19 @@ DLLIMPORT bool ResizeSession(unsigned rows, unsigned cols);
 unsigned char GetVIntrByte();
 unsigned char GetVEofByte();
 #endif
+#if defined(__WXMSW__)
+/** Windows coordinator snapshot (M1+ lifecycle proofs and tests). */
+struct SessionCoordinatorState
+{
+    bool sessionReserved = false;
+    bool active = false;
+    bool isDebug = false;
+    std::uint64_t currentGeneration = 0;
+};
+DLLIMPORT void QuerySessionCoordinatorState(SessionCoordinatorState& out);
+/** Bounded M1 lifecycle check; returns 0 on PASS, non-zero on failure. */
+DLLIMPORT int RunCoordinatorLifecycleSelfTest();
+#endif
 }
 #endif
 

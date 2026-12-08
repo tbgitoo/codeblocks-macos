@@ -34,6 +34,32 @@ public:
                                    TerminalSessionOutputCallback outputCallback,
                                    void* callbackContext) = 0;
 
+#if defined(__WXMSW__)
+    /** Debug only: ConPTY + CREATE_SUSPENDED (Run uses CreateAndLaunch). */
+    virtual bool CreateAndLaunchSuspended(const wxString& commandLine,
+                                          const wxString& workingDirectory,
+                                          TerminalSessionOutputCallback outputCallback,
+                                          void* callbackContext)
+    {
+        wxUnusedVar(commandLine);
+        wxUnusedVar(workingDirectory);
+        wxUnusedVar(outputCallback);
+        wxUnusedVar(callbackContext);
+        return false;
+    }
+    /** One-shot ResumeThread on primary thread; idempotent after success. */
+    virtual bool ReleaseSuspendedStartup(uint32_t* outPrevSuspendCount = nullptr)
+    {
+        wxUnusedVar(outPrevSuspendCount);
+        return false;
+    }
+    virtual bool GetChildProcessId(uint32_t& outPid) const
+    {
+        wxUnusedVar(outPid);
+        return false;
+    }
+#endif
+
     // Write raw input bytes to the session.
     virtual bool SendInput(const void* data, size_t len) = 0;
 

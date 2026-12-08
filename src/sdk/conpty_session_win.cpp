@@ -60,6 +60,52 @@ public:
                            TerminalSessionOutputCallback outputCallback,
                            void* callbackContext) override
     {
+        return LaunchCore(commandLine, workingDirectory, outputCallback, callbackContext, 0);
+    }
+
+    bool CreateAndLaunchSuspended(const wxString& commandLine,
+                                  const wxString& workingDirectory,
+                                  TerminalSessionOutputCallback outputCallback,
+                                  void* callbackContext) override
+    {
+        return LaunchCore(commandLine, workingDirectory, outputCallback, callbackContext,
+                          CREATE_SUSPENDED);
+    }
+
+    bool ReleaseSuspendedStartup(uint32_t* outPrevSuspendCount) override
+    {
+        std::lock_guard<std::mutex> lk(m_mu);
+        if (m_closed || !m_launched || !m_suspendedLaunch || m_startupReleased)
+            return false;
+        if (m_childThread == INVALID_HANDLE_VALUE)
+            return false;
+
+        const DWORD prev = ResumeThread(m_childThread);
+        if (prev == static_cast<DWORD>(-1))
+            return false;
+
+        m_startupReleased = true;
+        if (outPrevSuspendCount)
+            *outPrevSuspendCount = prev;
+        return true;
+    }
+
+    bool GetChildProcessId(uint32_t& outPid) const override
+    {
+        std::lock_guard<std::mutex> lk(m_mu);
+        if (m_closed || !m_launched || m_childPid == 0)
+            return false;
+        outPid = m_childPid;
+        return true;
+    }
+
+private:
+    bool LaunchCore(const wxString& commandLine,
+                    const wxString& workingDirectory,
+                    TerminalSessionOutputCallback outputCallback,
+                    void* callbackContext,
+                    DWORD extraCreateFlags)
+    {
         std::lock_guard<std::mutex> lk(m_mu);
         if (m_closed || m_launched)
             return false;
@@ -71,6 +117,9 @@ public:
         m_exitCode = 0;
         m_closed = false;
         m_launched = false;
+        m_suspendedLaunch = (extraCreateFlags & CREATE_SUSPENDED) != 0;
+        m_startupReleased = false;
+        m_childPid = 0;
 
         // Reset handles in case of partial reuse (defensive; also makes cleanup
         // paths simpler).
@@ -196,12 +245,13 @@ public:
         PROCESS_INFORMATION pi{};
         ZeroMemory(&pi, sizeof(pi));
 
+        const DWORD createFlags = EXTENDED_STARTUPINFO_PRESENT | extraCreateFlags;
         const BOOL created = CreateProcessW(
             NULL,                       // application name
             cmdBuf.data(),             // command line (writable)
             NULL, NULL,                // security
             FALSE,                     // inherit handles
-            EXTENDED_STARTUPINFO_PRESENT,
+            createFlags,
             NULL,                      // environment
             workingDirectory.empty() ? NULL : const_cast<wchar_t*>(workingDirectory.wc_str()),
             reinterpret_cast<LPSTARTUPINFOW>(&startupInfo),
@@ -214,6 +264,7 @@ public:
 
         hChildProcess = pi.hProcess;
         hChildThread = pi.hThread;
+        m_childPid = static_cast<DWORD>(pi.dwProcessId);
 
         // Reader thread starts after successful process launch.
         // Important: store final handles only after reader setup succeeds.
@@ -254,6 +305,7 @@ public:
         return true;
     }
 
+public:
     bool SendInput(const void* data, size_t len) override
     {
         if (!data || len == 0)
@@ -455,9 +507,12 @@ private:
     }
 
 private:
-    std::mutex m_mu;
+    mutable std::mutex m_mu;
     bool m_closed{false};
     bool m_launched{false};
+    bool m_suspendedLaunch{false};
+    bool m_startupReleased{false};
+    DWORD m_childPid{0};
 
     TerminalSessionOutputCallback m_outputCallback{nullptr};
     void* m_callbackContext{nullptr};

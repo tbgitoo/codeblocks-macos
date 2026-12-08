@@ -152,6 +152,8 @@ class DebuggerGDB : public cbDebuggerPlugin
             (detach / signal / unknown). */
         void NotifyDebugConsoleFinished(bool announceExitCode = false, int exitCode = 0);
 
+        bool IsProgramConsoleDebug() const { return m_programConsoleDebug; }
+
     protected:
         cbProject* GetProject() override { return m_pProject; }
         void ResetProject() override { m_pProcess = NULL; }

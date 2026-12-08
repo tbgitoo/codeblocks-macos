@@ -111,6 +111,17 @@ namespace ProgramConsole
      */
     DLLIMPORT long LaunchOnPty(const wxString& command, const wxString& workingDir);
 
+#if defined(__WXMSW__)
+    /**
+     * Debug session only: launch console inferior CREATE_SUSPENDED in ConPTY.
+     * Requires BeginDebugSession. Returns real child PID, or 0 on failure.
+     */
+    DLLIMPORT long LaunchDebugInferiorSuspended(const wxString& command,
+                                                const wxString& workingDir);
+    /** After GDB attach + breakpoint staging: resume primary thread once. */
+    DLLIMPORT bool ReleaseDebugInferiorSuspendedStartup();
+#endif
+
     /**
      * Create a wxProcess-compatible tracker that waitpid-polls @a pid and
      * posts cbEVT_PIPEDPROCESS_TERMINATED to @a parent (same as PipedProcess).

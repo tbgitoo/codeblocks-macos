@@ -67,6 +67,7 @@ class DebuggerDriver
 
         /** Set the execution arguments. */
         virtual void SetArguments(const wxString& args);
+        const wxString& GetArguments() const { return m_Args; }
 
         /** Get the command-line to launch the debugger. */
         virtual wxString GetCommandLine(const wxString& debugger,
@@ -186,6 +187,10 @@ class DebuggerDriver
         DebuggerCmd* CurrentCommand(); ///< returns the currently executing command
         void RunQueue(); ///< runs the next command in the queue, if it is idle
         void RemoveTopCommand(bool deleteIt = true); ///< removes the top command (it has finished)
+        /** Remove queued GDB continue commands (startup SIGTRAP stray cont). */
+        void DropQueuedContinueCommands();
+        /** When true, RunQueue discards queued continue/run/start commands. */
+        virtual bool BlockAutomatedContinue() const { return false; }
 
         const StackFrameContainer & GetStackFrames() const; ///< returns the container with the current backtrace
         StackFrameContainer & GetStackFrames(); ///< returns the container with the current backtrace

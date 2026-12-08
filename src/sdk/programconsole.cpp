@@ -327,6 +327,8 @@ static WinTerminalSessionCtx* g_winSessionCtx = nullptr;
 static std::uint64_t g_winNextGeneration = 1;
 static std::uint64_t g_winCurrentGeneration = 0;
 static bool g_winActive = false;
+static bool g_winIsDebug = false;
+static bool g_winDebugInferiorRunning = false;
 
 class WinRunProcessTracker final : public PipedProcess
 {
@@ -446,6 +448,13 @@ wxString GetFocusPolicyRun()
     if (v == cfgFocusNever || v == cfgFocusOnSilence)
         return v;
     return cfgFocusOnLaunch;
+#elif defined(__WXMSW__)
+    if (!Manager::Get())
+        return cfgFocusNever;
+    const wxString v = Manager::Get()->GetConfigManager("app")->Read(cfgFocusRun, cfgFocusOnLaunch);
+    if (v == cfgFocusNever || v == cfgFocusOnSilence)
+        return v;
+    return cfgFocusOnLaunch;
 #else
     return wxString();
 #endif
@@ -453,7 +462,9 @@ wxString GetFocusPolicyRun()
 
 wxString GetFocusPolicyDebug()
 {
-#if defined(__WXMAC__)
+#if defined(__WXMAC__) || defined(__WXMSW__)
+    if (!Manager::Get())
+        return cfgFocusNever;
     const wxString v = Manager::Get()->GetConfigManager("app")->Read(cfgFocusDebug, cfgFocusNever);
     if (v == cfgFocusOnLaunch || v == cfgFocusOnStepSilence)
         return v;
@@ -528,6 +539,8 @@ bool BeginRunSession()
 
     g_winCurrentGeneration = gen;
     g_winActive = false;
+    g_winIsDebug = false;
+    g_winDebugInferiorRunning = false;
     return true;
 #else
     return false;
@@ -559,6 +572,11 @@ void ActivateRunSession()
         g_clearScrollback();
     if (g_setActiveGen)
         g_setActiveGen(g_winCurrentGeneration);
+    if (g_showPanel)
+        g_showPanel();
+    const wxString policy = g_winIsDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
+    if (policy == cfgFocusOnLaunch && g_focusNow)
+        g_focusNow();
 #endif
 }
 
@@ -584,6 +602,8 @@ void AbortRunSession()
         g_winSessionCtx = nullptr;
     }
     g_winCurrentGeneration = 0;
+    g_winIsDebug = false;
+    g_winDebugInferiorRunning = false;
 #endif
 }
 
@@ -610,6 +630,8 @@ void EndRunSession()
         g_winSessionCtx = nullptr;
     }
     g_winCurrentGeneration = 0;
+    g_winIsDebug = false;
+    g_winDebugInferiorRunning = false;
 #endif
 }
 
@@ -647,6 +669,13 @@ void AnnounceDebugStopped(const wxString& location)
         ? wxString("Debugger stopped.\n")
         : wxString::Format("Debugger stopped at %s\n", location);
     g_appendOutput(g_coord.currentGeneration, line);
+#elif defined(__WXMSW__)
+    if (!g_winIsDebug || !g_appendOutput || g_winCurrentGeneration == 0)
+        return;
+    const wxString line = location.empty()
+        ? wxString("Debugger stopped.\n")
+        : wxString::Format("Debugger stopped at %s\n", location);
+    g_appendOutput(g_winCurrentGeneration, line);
 #else
     wxUnusedVar(location);
 #endif
@@ -663,6 +692,14 @@ void AnnounceDebugFinished(int exitCode)
         "\nProcess returned %d (0x%X)\n",
         exitCode, exitCode);
     g_appendOutput(g_coord.currentGeneration, line);
+#elif defined(__WXMSW__)
+    g_winActive = false;
+    if (!g_appendOutput || g_winCurrentGeneration == 0)
+        return;
+    const wxString line = wxString::Format(
+        "\nProcess returned %d (0x%X)\n",
+        exitCode, exitCode);
+    g_appendOutput(g_winCurrentGeneration, line);
 #else
     wxUnusedVar(exitCode);
 #endif
@@ -692,6 +729,15 @@ bool AllowInputFocusSteal()
     }
     /* Run: silence-after-output heuristic. */
     return GetFocusPolicyRun() == cfgFocusOnSilence;
+#elif defined(__WXMSW__)
+    if (!g_winActive || !g_winSession)
+        return false;
+    if (g_winIsDebug) {
+        if (GetFocusPolicyDebug() != cfgFocusOnStepSilence)
+            return false;
+        return g_winDebugInferiorRunning;
+    }
+    return GetFocusPolicyRun() == cfgFocusOnSilence;
 #else
     return false;
 #endif
@@ -703,6 +749,21 @@ void NotifyDebugInferiorState(bool running)
     if (!g_coord.isDebug || !g_coord.active)
         return;
     g_coord.debugInferiorRunning = running;
+    if (GetFocusPolicyDebug() != cfgFocusOnStepSilence) {
+        if (!running && g_cancelInputFocus)
+            g_cancelInputFocus();
+        return;
+    }
+    if (running) {
+        if (g_armInputFocus)
+            g_armInputFocus();
+    } else if (g_cancelInputFocus) {
+        g_cancelInputFocus();
+    }
+#elif defined(__WXMSW__)
+    if (!g_winIsDebug || !g_winActive)
+        return;
+    g_winDebugInferiorRunning = running;
     if (GetFocusPolicyDebug() != cfgFocusOnStepSilence) {
         if (!running && g_cancelInputFocus)
             g_cancelInputFocus();
@@ -729,6 +790,13 @@ bool BeginDebugSession(wxString& outSlavePath)
     g_coord.debugInferiorRunning = false;
     outSlavePath = g_session->SlaveName();
     return !outSlavePath.empty();
+#elif defined(__WXMSW__)
+    if (!BeginRunSession())
+        return false;
+    g_winIsDebug = true;
+    g_winDebugInferiorRunning = false;
+    /* Windows Strategy B: no GDB tty slave path; reservation only in M1. */
+    return g_winSession != nullptr && g_winCurrentGeneration != 0;
 #else
     return false;
 #endif
@@ -790,6 +858,34 @@ long LaunchOnPty(const wxString& command, const wxString& workingDir)
 #endif
 #endif
 }
+
+#if defined(__WXMSW__)
+long LaunchDebugInferiorSuspended(const wxString& command, const wxString& workingDir)
+{
+    if (!g_winSession || !g_winSessionCtx || !g_winIsDebug)
+        return 0;
+
+    const bool ok = g_winSession->CreateAndLaunchSuspended(
+        command,
+        workingDir,
+        WinTerminalOutputCallback,
+        g_winSessionCtx);
+    if (!ok)
+        return 0;
+
+    uint32_t pid = 0;
+    if (!g_winSession->GetChildProcessId(pid) || pid == 0)
+        return 0;
+    return static_cast<long>(pid);
+}
+
+bool ReleaseDebugInferiorSuspendedStartup()
+{
+    if (!g_winSession || !g_winIsDebug)
+        return false;
+    return g_winSession->ReleaseSuspendedStartup(nullptr);
+}
+#endif
 
 wxProcess* CreateRunProcessTracker(wxProcess** pvThis, wxEvtHandler* parent,
                                    int id, int index, long pid)
@@ -881,5 +977,131 @@ unsigned char GetVEofByte()
 #endif // __WXMAC__
 
 #endif
+
+#if defined(__WXMSW__)
+void QuerySessionCoordinatorState(SessionCoordinatorState& out)
+{
+    out.sessionReserved = (g_winSession != nullptr);
+    out.active = g_winActive;
+    out.isDebug = g_winIsDebug;
+    out.currentGeneration = g_winCurrentGeneration;
+}
+
+namespace
+{
+int ExpectState(const SessionCoordinatorState& st,
+                bool reserved,
+                bool active,
+                bool isDebug,
+                std::uint64_t generation)
+{
+    if (st.sessionReserved != reserved)
+        return 10;
+    if (st.active != active)
+        return 11;
+    if (st.isDebug != isDebug)
+        return 12;
+    if (st.currentGeneration != generation)
+        return 13;
+    return 0;
+}
+
+int FailUnlessNoChildTransport()
+{
+    uint32_t exitCode = 0;
+    if (!g_winSession)
+        return 20;
+    if (g_winSession->WaitForExit(0, exitCode))
+        return 21;
+    const char probe = 'x';
+    if (SendPanelInput(&probe, 1))
+        return 22;
+    return 0;
+}
+} // namespace
+
+int RunCoordinatorLifecycleSelfTest()
+{
+    SessionCoordinatorState st{};
+    wxString tty;
+
+    AbortDebugSession();
+    EndDebugSession();
+    AbortRunSession();
+    EndRunSession();
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, false, false, false, 0))
+        return rc;
+
+    if (!BeginDebugSession(tty))
+        return 1;
+    if (!tty.empty())
+        return 2;
+
+    const std::uint64_t gen1 = g_winCurrentGeneration;
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, true, false, true, gen1))
+        return rc;
+
+    /* Inactive reservation is superseded (orphan recovery), not rejected. */
+    if (!BeginDebugSession(tty))
+        return 3;
+    const std::uint64_t gen2 = g_winCurrentGeneration;
+    if (gen2 != gen1 + 1)
+        return 31;
+
+    ActivateDebugSession();
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, true, true, true, gen2))
+        return rc;
+
+    if (int rc = FailUnlessNoChildTransport())
+        return rc;
+
+    if (!IsRunSessionActive())
+        return 4;
+
+    EndDebugSession();
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, false, false, false, 0))
+        return rc;
+
+  {
+    AbortDebugSession();
+    EndDebugSession();
+  }
+
+    if (!BeginDebugSession(tty))
+        return 5;
+    const std::uint64_t gen3 = g_winCurrentGeneration;
+    if (gen3 != gen2 + 1)
+        return 6;
+
+    AbortDebugSession();
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, false, false, false, 0))
+        return rc;
+
+    if (!BeginRunSession())
+        return 7;
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, true, false, false, gen3 + 1))
+        return rc;
+
+    EndRunSession();
+
+    QuerySessionCoordinatorState(st);
+    if (int rc = ExpectState(st, false, false, false, 0))
+        return rc;
+
+    return 0;
+}
+#endif // __WXMSW__
 
 } // namespace ProgramConsole

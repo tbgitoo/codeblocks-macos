@@ -42,6 +42,14 @@ class GDB_driver : public DebuggerDriver
         void MemoryDump() override;
         void Attach(int pid) override;
         void Detach() override;
+#if defined(__WXMSW__)
+        void QueueWindowsProgramConsoleAttachSession(int pid,
+                                                     bool breakOnEntry,
+                                                     const wxString& symbolExecutable);
+        void EnableWindowsProgramConsoleStartupTrapContinue();
+        void ClearWindowsProgramConsoleStartupTrapContinue();
+        bool BlockAutomatedContinue() const override;
+#endif
         void RunningThreads() override;
 
         void InfoFrame() override;
@@ -105,6 +113,10 @@ class GDB_driver : public DebuggerDriver
         wxString flavour;
 
         bool m_attachedToProcess;
+#if defined(__WXMSW__)
+        int m_windowsPcStartupTrapContinuesLeft = 0;
+        bool m_windowsPcHoldingAtEntry = false;
+#endif
 
         // for remote debugging usage (mainly)
         ProjectBuildTarget* m_pTarget;

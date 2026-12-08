@@ -65,6 +65,11 @@ static wxRegEx rePendingFound1("^Breakpoint[[:blank:]]+([0-9]+),.*");
 
 // Temporary breakpoint 2, main () at /path/projects/tests/main.cpp:136
 static wxRegEx reTempBreakFound("^[Tt]emporary[[:blank:]]breakpoint[[:blank:]]([0-9]+),.*");
+// GDB attach + break main: "Thread 1 hit Breakpoint 1, main () at path:line"
+// or "Breakpoint 1, main () at path:line"
+static wxRegEx reThreadHitBreakpointAt(
+    "(?:[Tt]hread[[:blank:]]+[0-9]+[[:blank:]]+hit[[:blank:]]+)?(?:[Tt]emporary[[:blank:]]+)?"
+    "[Bb]reakpoint[[:blank:]]+[0-9]+,.*[[:blank:]]at[[:blank:]](.+):([0-9]+)");
 
 
 // [Switching to Thread -1234655568 (LWP 18590)]
@@ -180,7 +185,7 @@ void GDB_driver::Prepare(bool isConsole, int printElements, const RemoteDebuggin
     // Disable ANSI escape sequences, new in GDB 8.2
     QueueCommand(new DebuggerCmd(this, "set style enabled off"));
 
-    if (platform::windows && isConsole)
+    if (platform::windows && isConsole && !m_pDBG->IsProgramConsoleDebug())
         QueueCommand(new DebuggerCmd(this, "set new-console on"));
 
     flavour = m_pDBG->GetActiveConfigEx().GetDisassemblyFlavorCommand();
@@ -327,6 +332,10 @@ void GDB_driver::Start(bool breakOnEntry)
 void GDB_driver::Stop()
 {
     ResetCursor();
+#if defined(__WXMSW__)
+    ClearWindowsProgramConsoleStartupTrapContinue();
+    m_windowsPcHoldingAtEntry = false;
+#endif
     if (m_pDBG->IsAttachedToProcess())
         QueueCommand(new DebuggerCmd(this, "kill"));
     QueueCommand(new DebuggerCmd(this, "quit"));
@@ -336,6 +345,9 @@ void GDB_driver::Stop()
 
 void GDB_driver::Continue()
 {
+#if defined(__WXMSW__)
+    m_windowsPcHoldingAtEntry = false;
+#endif
     ResetCursor();
     if (m_IsStarted)
         QueueCommand(new GdbCmd_Continue(this));
@@ -665,6 +677,60 @@ void GDB_driver::Attach(int pid)
     QueueCommand(new GdbCmd_AttachToProcess(this, pid));
 }
 
+#if defined(__WXMSW__)
+void GDB_driver::EnableWindowsProgramConsoleStartupTrapContinue()
+{
+    m_windowsPcStartupTrapContinuesLeft = 1;
+}
+
+void GDB_driver::ClearWindowsProgramConsoleStartupTrapContinue()
+{
+    m_windowsPcStartupTrapContinuesLeft = 0;
+}
+
+bool GDB_driver::BlockAutomatedContinue() const
+{
+    return m_windowsPcHoldingAtEntry;
+}
+
+void GDB_driver::QueueWindowsProgramConsoleAttachSession(int pid,
+                                                         bool breakOnEntry,
+                                                         const wxString& symbolExecutable)
+{
+    m_BreakOnEntry = breakOnEntry && !m_isRemoteDebugging;
+    m_ManualBreakOnEntry = false;
+    m_windowsPcHoldingAtEntry = false;
+    m_IsStarted = true;
+    m_attachedToProcess = true;
+    SetChildPID(pid);
+
+    /* GDB was started without -args; load symbols before break/attach. */
+    if (!symbolExecutable.empty())
+    {
+        wxString sym = symbolExecutable;
+        DebuggerGDB::ConvertToGDBFriendly(sym);
+        QueueCommand(new DebuggerCmd(this, wxString("file ") + sym));
+    }
+
+    QueueCommand(new GdbCmd_WindowsProgramConsoleAttachToProcess(this, pid));
+
+    if (breakOnEntry)
+    {
+        const wxString compilerId = m_pTarget ? m_pTarget->GetCompilerID() : wxString();
+        const bool dMain = compilerId.StartsWith(wxT("ldc"))
+                        || compilerId.StartsWith(wxT("dmd"))
+                        || compilerId.StartsWith(wxT("gdc"));
+        if (!m_isRemoteDebugging && dMain)
+            QueueCommand(new DebuggerCmd(this, "break D main"));
+        else
+            QueueCommand(new DebuggerCmd(this, "break main"));
+    }
+
+    QueueCommand(new GdbCmd_WindowsProgramConsoleReleaseSuspend(this));
+    QueueCommand(new GdbCmd_Continue(this));
+}
+#endif // __WXMSW__
+
 void GDB_driver::Detach()
 {
     QueueCommand(new GdbCmd_Detach(this));
@@ -775,6 +841,10 @@ void GDB_driver::ParseOutput(const wxString& output)
     // break them up in lines
 
     const wxArrayString lines = GetArrayFromString(buffer, _T('\n'));
+#if defined(__WXMSW__)
+    bool winPcSawStartupSigtrap = false;
+    bool winPcSawEntryBreakpoint = false;
+#endif
     for (unsigned int i = 0; i < lines.GetCount(); ++i)
     {
         // v2.3 M2: macOS signing / task-port session evidence (no repair).
@@ -864,6 +934,17 @@ void GDB_driver::ParseOutput(const wxString& output)
         else if (lines[i].StartsWith("Program received signal SIG")
                  || reThreadSignal.Matches(lines[i]))
         {
+            if (   platform::windows
+                && m_windowsPcStartupTrapContinuesLeft > 0
+                && lines[i].Contains("received signal SIGTRAP"))
+            {
+                /* Loader trap before entry BP — defer continue until full batch parsed. */
+                winPcSawStartupSigtrap = true;
+                m_QueueBusy = false;
+                Log(lines[i]);
+                continue;
+            }
+
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
 
@@ -991,6 +1072,47 @@ void GDB_driver::ParseOutput(const wxString& output)
             }
         }
 
+        else if (reThreadHitBreakpointAt.Matches(lines[i]))
+        {
+            m_ProgramIsStopped = true;
+            m_QueueBusy = false;
+#if defined(__WXMSW__)
+            winPcSawEntryBreakpoint = true;
+            ClearWindowsProgramConsoleStartupTrapContinue();
+            DropQueuedContinueCommands();
+            if (m_BreakOnEntry && m_pDBG->IsProgramConsoleDebug())
+                m_windowsPcHoldingAtEntry = true;
+#endif
+            m_ManualBreakOnEntry = false;
+
+            wxString file = reThreadHitBreakpointAt.GetMatch(lines[i], 1);
+            wxString lineStr = reThreadHitBreakpointAt.GetMatch(lines[i], 2);
+            if (platform::windows && m_CygwinPresent)
+                cbGetWindowsPathFromCygwinPath(file);
+            else
+                file = UnixFilename(file);
+            m_Cursor.file = file;
+            lineStr.ToLong(&m_Cursor.line);
+            m_Cursor.changed = true;
+            m_needsUpdate = true;
+            Log(lines[i]);
+
+            if (lines[i].Contains("Temporary breakpoint"))
+            {
+                long index = -1;
+                static wxRegEx reTempBreakAnywhere(
+                    "[Tt]emporary[[:blank:]]breakpoint[[:blank:]]([0-9]+),");
+                if (reTempBreakAnywhere.Matches(lines[i]))
+                {
+                    reTempBreakAnywhere.GetMatch(lines[i], 1).ToLong(&index);
+                    DebuggerState& state = m_pDBG->GetState();
+                    cb::shared_ptr<DebuggerBreakpoint> bp = state.GetBreakpointByNumber(index);
+                    if (bp)
+                        state.RemoveBreakpoint(bp, false);
+                }
+            }
+        }
+
         else if (lines[i].Contains("Temporary breakpoint"))
         {
             // GDB may print "Temporary breakpoint N, ..." or a modern
@@ -1097,6 +1219,14 @@ void GDB_driver::ParseOutput(const wxString& output)
             else if (reBreak3.Matches(lines[i]) )
             {
                 const wxString function = reBreak3.GetMatch(lines[i], 2);
+#if defined(__WXMSW__)
+                if (m_pDBG->IsProgramConsoleDebug()
+                    && m_windowsPcStartupTrapContinuesLeft > 0
+                    && function.Contains("??"))
+                {
+                    continue;
+                }
+#endif
                 if (LeavingDUserCode(function, wxEmptyString))
                 {
                     m_pDBG->Log(_("Returned from the program; running to exit."));
@@ -1168,6 +1298,18 @@ void GDB_driver::ParseOutput(const wxString& output)
             NotifyCursorChanged();
     }
 
+#if defined(__WXMSW__)
+    if (winPcSawEntryBreakpoint)
+        DropQueuedContinueCommands();
+    else if (m_windowsPcStartupTrapContinuesLeft > 0
+             && winPcSawStartupSigtrap
+             && !winPcSawEntryBreakpoint)
+    {
+        --m_windowsPcStartupTrapContinuesLeft;
+        QueueCommand(new GdbCmd_Continue(this));
+    }
+#endif
+
     if (m_ProgramIsStopped)
         RunQueue();
 }
@@ -1185,6 +1327,12 @@ void GDB_driver::HandleMainBreakPoint(const wxRegEx& reBreak_in, wxString line)
         else
         {
             m_ManualBreakOnEntry = false;
+#if defined(__WXMSW__)
+            ClearWindowsProgramConsoleStartupTrapContinue();
+            DropQueuedContinueCommands();
+            if (m_BreakOnEntry && m_pDBG->IsProgramConsoleDebug())
+                m_windowsPcHoldingAtEntry = true;
+#endif
             wxString lineStr;
             wxString file;
 

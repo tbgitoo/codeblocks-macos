@@ -54,6 +54,7 @@
 #include "debuggeedescription.h"
 #include "programconsole.h"
 #include "debuggerdriver.h"
+#include "gdb_driver.h"
 #include "debuggergdb.h"
 #if defined(__WXMAC__)
 #include "gdbmacprovision.h"
@@ -949,6 +950,8 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
     m_bIsConsole = false;
     m_nConsolePid = 0;
     m_programConsoleDebug = false;
+    long windowsPcInferiorPid = 0;
+    wxString windowsPcSymbolExe;
     ResetMacGdbSigningDiagnosis();
     ProjectManager* prjMan = Manager::Get()->GetProjectManager();
 
@@ -1136,7 +1139,60 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
         if (!m_UseStandaloneDebuggee && target && !target->GetExecutionParameters().IsEmpty())
             m_State.GetDriver()->SetArguments(target->GetExecutionParameters());
 
-        cmdline = m_State.GetDriver()->GetCommandLine(cmdexe, debuggee, GetActiveConfigEx().GetUserArguments());
+#if defined(__WXMSW__)
+        const bool consoleProgramConsole = m_UseStandaloneDebuggee
+                                           ? m_StandaloneDebuggee.isConsole
+                                           : (target && target->GetUseConsoleRunner());
+        if (consoleProgramConsole && ProgramConsole::PreferProgramConsole())
+        {
+            wxString consoleTty;
+            if (ProgramConsole::BeginDebugSession(consoleTty))
+            {
+                wxString inferiorCmd = debuggee;
+                const wxString& runArgs = m_State.GetDriver()->GetArguments();
+                if (!runArgs.empty())
+                    inferiorCmd << " " << runArgs;
+
+                const wxString workDir = path.empty() ? wxString(".") : path;
+                const long pid = ProgramConsole::LaunchDebugInferiorSuspended(inferiorCmd, workDir);
+                if (pid > 0)
+                {
+                    windowsPcInferiorPid = pid;
+                    windowsPcSymbolExe = debuggee;
+                    m_programConsoleDebug = true;
+                    m_bIsConsole = true;
+                    m_nConsolePid = 0;
+                    m_stopDebuggerConsoleClosed = false;
+                    ProgramConsole::ActivateDebugSession();
+                    cmdline = m_State.GetDriver()->GetCommandLine(
+                        cmdexe,
+                        static_cast<int>(pid),
+                        GetActiveConfigEx().GetUserArguments());
+                    DebugLog(wxString::Format(
+                        _("Windows Program Console Debug: inferior pid %ld (suspended)"),
+                        pid));
+                }
+                else
+                {
+                    ProgramConsole::AbortDebugSession();
+                    Log(_("Program Console: failed to launch suspended inferior for Debug."),
+                        Logger::error);
+                    m_Canceled = true;
+                    return -3;
+                }
+            }
+            else
+            {
+                Log(_("Program Console: failed to reserve debug session "
+                      "(previous output kept)."), Logger::error);
+                m_Canceled = true;
+                return -3;
+            }
+        }
+#endif
+        if (windowsPcInferiorPid == 0)
+            cmdline = m_State.GetDriver()->GetCommandLine(cmdexe, debuggee,
+                                                          GetActiveConfigEx().GetUserArguments());
     }
     else // m_PidToAttach != 0
         cmdline = m_State.GetDriver()->GetCommandLine(cmdexe, m_PidToAttach, GetActiveConfigEx().GetUserArguments());
@@ -1187,7 +1243,7 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
     }
 
     #ifdef __WXMSW__
-    if (!m_State.GetDriver()->UseDebugBreakProcess())
+    if (!m_programConsoleDebug && !m_State.GetDriver()->UseDebugBreakProcess())
     {
         AllocConsole();
         // c_str() is needed when wxUSE_STL = 1
@@ -1224,6 +1280,11 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
 
     if (ret != 0)
     {
+        if (m_programConsoleDebug)
+        {
+            ProgramConsole::AbortDebugSession();
+            m_programConsoleDebug = false;
+        }
         m_Canceled = true;
         return ret;
     }
@@ -1245,9 +1306,10 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
     if (!m_State.HasDriver())
         return -1;
 
-    bool isConsole = m_UseStandaloneDebuggee
-                     ? m_StandaloneDebuggee.isConsole
-                     : (target && target->GetTargetType() == ttConsoleOnly);
+    bool isConsole = m_programConsoleDebug
+                     || (m_UseStandaloneDebuggee
+                         ? m_StandaloneDebuggee.isConsole
+                         : (target && target->GetTargetType() == ttConsoleOnly));
     m_State.GetDriver()->Prepare(isConsole, m_printElements, rd);
     m_State.ApplyBreakpoints();
 
@@ -1333,6 +1395,26 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
    #endif//ndef __WXMSW__
 
     // Don't issue 'run' if attaching to a process (Bug #1391904)
+#if defined(__WXMSW__)
+    if (windowsPcInferiorPid > 0 && m_programConsoleDebug)
+    {
+        if (GDB_driver* gdb = dynamic_cast<GDB_driver*>(m_State.GetDriver()))
+        {
+            gdb->QueueWindowsProgramConsoleAttachSession(
+                static_cast<int>(windowsPcInferiorPid),
+                breakOnEntry,
+                windowsPcSymbolExe);
+        }
+        else
+        {
+            ProgramConsole::AbortDebugSession();
+            m_programConsoleDebug = false;
+            m_Canceled = true;
+            return -1;
+        }
+    }
+    else
+#endif
 #ifndef __WXMSW__
     if (!deferStartForMacOSTty)
 #endif
@@ -2107,10 +2189,12 @@ void DebuggerGDB::DoBreak(bool temporary)
         // Prefer the debuggee over whichever child was enumerated last.
         // That last child is often conhost.exe, and breaking it only
         // closes the console.
-        if (pid <= 0)
+        if (pid <= 0 && !m_programConsoleDebug)
             pid = FindWindowsDebuggeePid(m_Pid, m_DebuggeeFileName);
         if (pid > 0 && childPid <= 0 && m_State.HasDriver())
             m_State.GetDriver()->SetChildPID(pid);
+        if (m_programConsoleDebug && childPid > 0)
+            pid = childPid;
 
         if (m_State.GetDriver()->UseDebugBreakProcess())
         {
@@ -2177,8 +2261,10 @@ void DebuggerGDB::Stop()
         m_macStopGdbPid = m_Pid;
         m_macStopChildPid = m_State.HasDriver() ? m_State.GetDriver()->GetChildPID() : 0;
 #ifdef __WXMSW__
-        if (m_macStopChildPid <= 0)
+        if (m_macStopChildPid <= 0 && !m_programConsoleDebug)
             m_macStopChildPid = FindWindowsDebuggeePid(m_Pid, m_DebuggeeFileName);
+        if (m_programConsoleDebug && m_State.HasDriver())
+            m_macStopChildPid = m_State.GetDriver()->GetChildPID();
 #endif
         m_MacStopWatchdog.StartOnce(2000);
 #endif
@@ -2756,6 +2842,15 @@ void DebuggerGDB::OnGDBTerminated(wxCommandEvent& event)
 
 void DebuggerGDB::KillConsole()
 {
+    if (m_programConsoleDebug)
+    {
+        ProgramConsole::EndDebugSession();
+        m_programConsoleDebug = false;
+        m_bIsConsole = false;
+        m_stopDebuggerConsoleClosed = false;
+        m_nConsolePid = 0;
+        return;
+    }
 #ifdef __WXMSW__
     if (m_bIsConsole)
     {
@@ -2765,16 +2860,6 @@ void DebuggerGDB::KillConsole()
         m_bIsConsole = false;
     }
 #else
-    if (m_programConsoleDebug)
-    {
-        /* Explicit PtySession Close — do not rely on master EOF (held slave). */
-        ProgramConsole::EndDebugSession();
-        m_programConsoleDebug = false;
-        m_bIsConsole = false;
-        m_stopDebuggerConsoleClosed = false;
-        m_nConsolePid = 0;
-        return;
-    }
     // Forced cleanup: SIGTERM → cb_debug_console_hold exits immediately (no key wait).
     // wxKill does not wait for the process; it only delivers the signal.
     if ( m_bIsConsole && (m_nConsolePid > 0) )
@@ -2789,7 +2874,6 @@ void DebuggerGDB::KillConsole()
 
 void DebuggerGDB::NotifyDebugConsoleFinished(bool announceExitCode, int exitCode)
 {
-#ifndef __WXMSW__
     if (m_programConsoleDebug)
     {
         if (announceExitCode)
@@ -2801,6 +2885,7 @@ void DebuggerGDB::NotifyDebugConsoleFinished(bool announceExitCode, int exitCode
         m_nConsolePid = 0;
         return;
     }
+#ifndef __WXMSW__
     wxUnusedVar(announceExitCode);
     wxUnusedVar(exitCode);
     // Soft finish: SIGUSR1 → holder may show "Press any key to close...".
@@ -2820,6 +2905,9 @@ void DebuggerGDB::NotifyDebugConsoleFinished(bool announceExitCode, int exitCode
                 pid, wxSysErrorMsg()));
         }
     }
+#else
+    wxUnusedVar(announceExitCode);
+    wxUnusedVar(exitCode);
 #endif
 }
 

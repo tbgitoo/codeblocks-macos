@@ -132,6 +132,18 @@ void DebuggerDriver::RunQueue()
 
     DebuggerCmd *command = CurrentCommand();
 
+    if (BlockAutomatedContinue() && command->IsContinueCommand())
+    {
+        const wxString& cmd = command->m_Cmd;
+        if (cmd == wxT("cont") || cmd == wxT("c") || cmd == wxT("continue")
+            || cmd == wxT("run") || cmd == wxT("start"))
+        {
+            RemoveTopCommand(true);
+            RunQueue();
+            return;
+        }
+    }
+
 //    Log("Running command: " + CurrentCommand()->m_Cmd);
     // don't send a command if empty; most debuggers repeat the last command this way...
     if (!command->m_Cmd.IsEmpty())
@@ -164,6 +176,22 @@ void DebuggerDriver::RemoveTopCommand(bool deleteIt)
     if (deleteIt)
         delete m_DCmds[0];
     m_DCmds.RemoveAt(0);
+}
+
+void DebuggerDriver::DropQueuedContinueCommands()
+{
+    const size_t start = (m_QueueBusy && m_DCmds.GetCount() > 0) ? 1u : 0u;
+    for (size_t i = start; i < m_DCmds.GetCount(); )
+    {
+        DebuggerCmd* cmd = m_DCmds[i];
+        if (cmd && cmd->IsContinueCommand() && cmd->m_Cmd == wxT("cont"))
+        {
+            delete cmd;
+            m_DCmds.RemoveAt(i);
+        }
+        else
+            ++i;
+    }
 }
 
 DebuggerDriver::StackFrameContainer const & DebuggerDriver::GetStackFrames() const

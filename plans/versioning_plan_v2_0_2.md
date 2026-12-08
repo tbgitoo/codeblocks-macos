@@ -4,7 +4,7 @@ Detail plan for this version. Overview: [versioning_plan.md](versioning_plan.md)
 
 **Depends on:** v2.0.1 Windows Program Console **Run** path (ConPTY transport, preference routing, M5C lifecycle). v2.1 standalone Debug (same `DebuggerGDB::Debug()` entry for project and single-file). macOS Program Console Debug remains the behavioral reference; **do not regress macOS**.
 
-**Status:** PLANNING / **IN PROGRESS** — not released. **M0** standalone feasibility **complete**; **M1–M6** implementation **pending**.
+**Status:** PLANNING / **IN PROGRESS** — not released. **M0–M5** implementation **complete** in tree; **M6** user acceptance **pending**.
 
 **Goal:** When Environment → **Program Console** is selected on Windows, **Debug** (and cold-start **Step Into**) for **console** programs must use the **Program Console** pane for inferior stdin/stdout, same product intent as macOS. **Run** already respects this preference; **Debug today does not** and still forces an external / GDB-owned console (`set new-console on`).
 
@@ -132,7 +132,7 @@ PreferProgramConsole() && console debuggee?
 
 | API / behavior | Windows today |
 |----------------|---------------|
-| `ProgramConsole::BeginDebugSession` | Returns **`false`** (`programconsole.cpp`; macOS-only) |
+| `ProgramConsole::BeginDebugSession` | Windows: reserves session + **`LaunchDebugInferiorSuspended`** (M2+) |
 | `ProgramConsole::BeginRunSession` | Creates **`TerminalSession`** + generation; **does not** launch child yet |
 | `ProgramConsole::LaunchOnPty` | `CreateAndLaunch` + placeholder PID **`1`** for Run |
 | `TerminalSession::CreateAndLaunch` | **Atomic:** ConPTY create + `CreateProcessW` (no empty ConPTY-only API) |
@@ -198,12 +198,12 @@ PreferProgramConsole() && console debuggee?
 | Milestone | Status |
 |-----------|--------|
 | **M0** — Windows GDB/ConPTY suspended-start feasibility (standalone) | **COMPLETE** — manual runtime **PASS** |
-| **M1** — Windows debug session coordination | **PENDING** |
-| **M2** — Suspended inferior launch + PID handshake | **PENDING** |
-| **M3** — DebuggerGDB routing + integration checkpoint | **PENDING** |
-| **M4** — GDB attach and startup control | **PENDING** |
-| **M5** — Project / standalone parity | **PENDING** |
-| **M6** — Windows runtime acceptance | **PENDING** |
+| **M1** — Windows debug session coordination | **IMPLEMENTATION COMPLETE** (runtime: `RunCoordinatorLifecycleSelfTest` — user verify) |
+| **M2** — Suspended inferior launch + PID handshake | **IMPLEMENTATION COMPLETE** (user runtime verify) |
+| **M3** — DebuggerGDB routing + integration checkpoint | **IMPLEMENTATION COMPLETE** (user runtime verify) |
+| **M4** — GDB attach and startup control | **IMPLEMENTATION COMPLETE** (user runtime verify) |
+| **M5** — Project / standalone parity | **IMPLEMENTATION COMPLETE** (shared `DoDebug` path) |
+| **M6** — Windows runtime acceptance | **PENDING** (user IDE matrix) |
 | **M7** — Plan bookkeeping | **PENDING** |
 
 ---

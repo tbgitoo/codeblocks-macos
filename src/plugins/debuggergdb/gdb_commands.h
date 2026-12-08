@@ -34,6 +34,9 @@
 #include "debuggergdb.h"
 #include "gdb_driver.h"
 #include "remotedebugging.h"
+#if defined(__WXMSW__)
+#include "programconsole.h"
+#endif
 #include "parsewatchvalue.h"
 #include "nativewatchsummary.h"
 
@@ -351,6 +354,37 @@ class GdbCmd_AttachToProcess : public DebuggerCmd
 
         bool IsContinueCommand() const override { return true; }
 };
+
+#if defined(__WXMSW__)
+/** Attach without treating as continue — OS-suspended inferior, startup commands follow. */
+class GdbCmd_WindowsProgramConsoleAttachToProcess : public GdbCmd_AttachToProcess
+{
+    public:
+        GdbCmd_WindowsProgramConsoleAttachToProcess(DebuggerDriver* driver, int pid)
+            : GdbCmd_AttachToProcess(driver, pid)
+        {
+        }
+        bool IsContinueCommand() const override { return false; }
+};
+
+/** Resume CREATE_SUSPENDED ConPTY inferior after attach + breakpoint staging. */
+class GdbCmd_WindowsProgramConsoleReleaseSuspend : public DebuggerCmd
+{
+    public:
+        explicit GdbCmd_WindowsProgramConsoleReleaseSuspend(DebuggerDriver* driver)
+            : DebuggerCmd(driver)
+        {
+        }
+
+        void Action() override
+        {
+            if (!ProgramConsole::ReleaseDebugInferiorSuspendedStartup())
+                m_pDriver->Log(_("Program Console: failed to release suspended inferior."));
+            else if (GDB_driver* gdb = dynamic_cast<GDB_driver*>(m_pDriver))
+                gdb->EnableWindowsProgramConsoleStartupTrapContinue();
+        }
+};
+#endif
 
 /**
   * Command to the detach from the process.
