@@ -25,6 +25,37 @@
 
 namespace
 {
+#if defined(__WXMSW__)
+/** ConPTY often paints an empty 25-row buffer as leading newlines before user output. */
+wxString StripLeadingBlankLines(wxString text)
+{
+    while (!text.empty())
+    {
+        const wxChar ch = text[0];
+        if (ch == '\n')
+        {
+            text = text.Mid(1);
+            continue;
+        }
+        if (ch == '\r')
+        {
+            if (text.length() > 1 && text[1] == '\n')
+                text = text.Mid(2);
+            else
+                text = text.Mid(1);
+            continue;
+        }
+        if (ch == ' ' || ch == '\t')
+        {
+            text = text.Mid(1);
+            continue;
+        }
+        break;
+    }
+    return text;
+}
+#endif
+
 ProgramConsolePanel* g_panel = nullptr;
 
 void HookClear()
@@ -191,6 +222,8 @@ void ProgramConsolePanel::AppendBytes(std::uint64_t generation, const wxString& 
         return;
 #if defined(__WXMSW__)
     m_pending += CleanTerminalOutputForDisplay(text);
+    if (m_stc && m_stc->GetLength() == 0)
+        m_pending = StripLeadingBlankLines(m_pending);
 #else
     m_pending += text;
 #endif
