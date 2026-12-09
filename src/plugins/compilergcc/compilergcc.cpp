@@ -1713,6 +1713,8 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
         const long pid = ProgramConsole::LaunchOnPty(cmd->command, dir);
         if (!pid)
         {
+            Manager::Get()->GetLogManager()->DebugLog(
+                "[PC-DIAG] CLOSE_REQUEST reason=CompilerGCC::DoRunQueue_launch_failed");
             ProgramConsole::AbortRunSession(); /* retain prior scrollback */
             wxString err = wxString::Format(_("Execution of '%s' in '%s' failed."),
                                             cmd->command, dir);
@@ -4440,6 +4442,8 @@ int CompilerGCC::KillProcess()
 
             if (!programConsoleEnded)
             {
+                Manager::Get()->GetLogManager()->DebugLog(
+                    "[PC-DIAG] CLOSE_REQUEST reason=CompilerGCC::KillProcess_program_console");
                 ProgramConsole::EndRunSession();
                 programConsoleEnded = true;
             }
@@ -4451,6 +4455,8 @@ int CompilerGCC::KillProcess()
             // We are running a target, so just kill it to prevent any SIGTERM handlers to prevent
             // the termination.
             ret = wxProcess::Kill(p.PID, wxSIGKILL, wxKILL_CHILDREN);
+            Manager::Get()->GetLogManager()->DebugLog(
+                "[PC-DIAG] CLOSE_REQUEST reason=CompilerGCC::KillProcess_is_running_slot");
             ProgramConsole::EndRunSession();
         }
         else
@@ -5744,6 +5750,8 @@ void CompilerGCC::OnJobEnd(size_t procIndex, int exitCode)
         else
         {
             // last command was "Run"
+            Manager::Get()->GetLogManager()->DebugLog(
+                "[PC-DIAG] CLOSE_REQUEST reason=CompilerGCC::OnJobEnd_run_completion");
             ProgramConsole::EndRunSession();
             // force exit code to zero (0) or else debugger will think build failed if last run returned non-zero...
 // TODO (mandrav##): Maybe create and use GetLastRunExitCode()? Is it needed?
