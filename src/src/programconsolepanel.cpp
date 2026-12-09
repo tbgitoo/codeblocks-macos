@@ -66,8 +66,15 @@ void HookClear()
 
 void HookAppend(std::uint64_t gen, const wxString& text)
 {
-    if (g_panel)
-        g_panel->AppendBytes(gen, text);
+    ProgramConsolePanel* panel = g_panel;
+    if (!panel)
+        return;
+    const wxString copy = text;
+    /* ConPTY (and macOS PTY) reader threads must not touch panel output state. */
+    panel->CallAfter([gen, copy]() {
+        if (g_panel)
+            g_panel->AppendBytes(gen, copy);
+    });
 }
 
 void HookShow()
