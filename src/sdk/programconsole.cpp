@@ -19,37 +19,6 @@
 
 #if defined(__WXMSW__)
 #include "terminal_session.h"
-
-#include <chrono>
-#include <cstdio>
-
-#ifndef CB_PRECOMP
-    #include "logmanager.h"
-#endif
-
-namespace
-{
-double PcDiagMonotonicMs()
-{
-    using Clock = std::chrono::steady_clock;
-    static const Clock::time_point t0 = Clock::now();
-    return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-}
-
-void PcDiagLogCloseRequest(const char* reason, std::uint64_t generation)
-{
-    if (!reason)
-        reason = "?";
-    char buf[256];
-    std::snprintf(buf, sizeof(buf),
-                  "[PC-DIAG] %.3f CLOSE_REQUEST reason=%s generation=%llu",
-                  PcDiagMonotonicMs(),
-                  reason,
-                  static_cast<unsigned long long>(generation));
-    if (Manager::Get() && Manager::Get()->GetLogManager())
-        Manager::Get()->GetLogManager()->DebugLog(wxString(buf));
-}
-} // namespace
 #endif
 
 #if defined(__WXMAC__)
@@ -553,11 +522,8 @@ bool BeginRunSession()
     // routing should only call this entry point when explicitly configured.
     if (g_winSession) {
         // Recover an orphaned session left after Stop without full teardown.
-        if (!g_winActive) {
-            PcDiagLogCloseRequest("BeginRunSession_supersede_inactive",
-                                  g_winSessionCtx ? g_winSessionCtx->generation : 0);
+        if (!g_winActive)
             AbortRunSession();
-        }
         else
             return false; // active session still owns the transport
     }
@@ -626,8 +592,6 @@ void AbortRunSession()
 #elif defined(__WXMSW__)
     g_winActive = false;
     if (g_winSession) {
-        PcDiagLogCloseRequest("AbortRunSession",
-                              g_winSessionCtx ? g_winSessionCtx->generation : 0);
         // Close is synchronous for the Windows backend and joins the reader.
         g_winSession->Close();
         TerminalSessionFactory::DestroyTerminalSession(g_winSession);
@@ -657,8 +621,6 @@ void EndRunSession()
     // close first (synchronous), then destroy callback context.
     g_winActive = false;
     if (g_winSession) {
-        PcDiagLogCloseRequest("EndRunSession",
-                              g_winSessionCtx ? g_winSessionCtx->generation : 0);
         g_winSession->Close();
         TerminalSessionFactory::DestroyTerminalSession(g_winSession);
         g_winSession = nullptr;

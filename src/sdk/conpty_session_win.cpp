@@ -21,37 +21,17 @@
 #include <wincon.h>
 
 #include <atomic>
-#include <chrono>
 #include <condition_variable>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <thread>
 #include <vector>
 
-#ifndef CB_PRECOMP
-    #include "manager.h"
-    #include "logmanager.h"
-#endif
+
 
 namespace
 {
-
-static double ConPtyDiagMonotonicMs()
-{
-    using Clock = std::chrono::steady_clock;
-    static const Clock::time_point t0 = Clock::now();
-    return std::chrono::duration<double, std::milli>(Clock::now() - t0).count();
-}
-
-static void ConPtyDiagLog(const char* line)
-{
-    if (!line || !line[0])
-        return;
-    if (Manager::Get() && Manager::Get()->GetLogManager())
-        Manager::Get()->GetLogManager()->DebugLog(wxString(line));
-}
 
 static std::vector<wchar_t> MakeWritableCommandLine(const wxString& commandLine)
 {
@@ -322,15 +302,6 @@ private:
         }
 
         m_launched = true;
-        {
-            char buf[256];
-            std::snprintf(buf, sizeof(buf),
-                          "[PC-DIAG] %.3f CHILD_LAUNCHED PID=%lu suspended=%d",
-                          ConPtyDiagMonotonicMs(),
-                          static_cast<unsigned long>(m_childPid),
-                          m_suspendedLaunch ? 1 : 0);
-            ConPtyDiagLog(buf);
-        }
         return true;
     }
 
@@ -402,23 +373,11 @@ public:
         if (!GetExitCodeProcess(hProc, &ec))
             return false;
 
-        DWORD pidLog = 0;
         {
             std::lock_guard<std::mutex> lk(m_mu);
             m_exitCode = static_cast<uint32_t>(ec);
             m_exitObserved = true;
             outExitCode = m_exitCode;
-            pidLog = m_childPid;
-        }
-        {
-            char buf[256];
-            std::snprintf(buf, sizeof(buf),
-                          "[PC-DIAG] %.3f CHILD_EXIT_OBSERVED PID=%lu wait=%lu exit=%lu",
-                          ConPtyDiagMonotonicMs(),
-                          static_cast<unsigned long>(pidLog),
-                          static_cast<unsigned long>(wait),
-                          static_cast<unsigned long>(ec));
-            ConPtyDiagLog(buf);
         }
         return true;
     }
@@ -458,46 +417,8 @@ public:
             shouldTerminate = (m_launched && hChildProc != INVALID_HANDLE_VALUE && !m_exitObserved);
         }
 
-        {
-            DWORD pidLog = 0;
-            bool exitObserved = false;
-            {
-                std::lock_guard<std::mutex> lk(m_mu);
-                pidLog = m_childPid;
-                exitObserved = m_exitObserved;
-            }
-            int childAlive = -1;
-            if (hChildProc != INVALID_HANDLE_VALUE) {
-                const DWORD probe = WaitForSingleObject(hChildProc, 0);
-                if (probe == WAIT_TIMEOUT)
-                    childAlive = 1;
-                else if (probe == WAIT_OBJECT_0)
-                    childAlive = 0;
-            }
-            char buf[320];
-            std::snprintf(buf, sizeof(buf),
-                          "[PC-DIAG] %.3f CONPTY_CLOSE_BEGIN PID=%lu child_alive=%d exit_observed=%d will_terminate=%d",
-                          ConPtyDiagMonotonicMs(),
-                          static_cast<unsigned long>(pidLog),
-                          childAlive,
-                          exitObserved ? 1 : 0,
-                          shouldTerminate ? 1 : 0);
-            ConPtyDiagLog(buf);
-        }
-
         // If the child is still running, request termination and confirm.
         if (shouldTerminate && hChildProc != INVALID_HANDLE_VALUE) {
-            DWORD pidLog = 0;
-            {
-                std::lock_guard<std::mutex> lk(m_mu);
-                pidLog = m_childPid;
-            }
-            char buf[160];
-            std::snprintf(buf, sizeof(buf),
-                          "[PC-DIAG] %.3f TERMINATE_PROCESS PID=%lu",
-                          ConPtyDiagMonotonicMs(),
-                          static_cast<unsigned long>(pidLog));
-            ConPtyDiagLog(buf);
             (void)TerminateProcess(hChildProc, 2);
             (void)WaitForSingleObject(hChildProc, MaxWaitMsForCloseTermination());
         }
