@@ -4,13 +4,15 @@ Detail plan for this version. Overview: [versioning_plan.md](versioning_plan.md)
 
 **Depends on:** v2.0.1 Windows Program Console **Run** path (ConPTY transport, preference routing, M5C lifecycle). v2.1 standalone Debug (same `DebuggerGDB::Debug()` entry for project and single-file). macOS Program Console Debug remains the behavioral reference; **do not regress macOS**.
 
-**Status:** PLANNING / **IN PROGRESS** — not released. **M0–M5** implementation **complete** in tree; **M6** user acceptance **pending**.
+**Status:** **DEVELOPMENT COMPLETE.** **Windows principal runtime acceptance PASS** (M6). **Release version assigned: v4.5** — see [versioning_plan_v4_5.md](versioning_plan_v4_5.md). **macOS regression verification deferred.** No Git tag, installer, or distribution publication is implied by this status.
 
-**Goal:** When Environment → **Program Console** is selected on Windows, **Debug** (and cold-start **Step Into**) for **console** programs must use the **Program Console** pane for inferior stdin/stdout, same product intent as macOS. **Run** already respects this preference; **Debug today does not** and still forces an external / GDB-owned console (`set new-console on`).
+**Technical development version:** v2.0.2 (this document — authoritative engineering history). **Actual Code::Blocks release version:** **v4.5** (monotonic versioning; publication **pending** until explicitly performed).
+
+**Goal (achieved on Windows):** When Environment → **Program Console** is selected, **Debug** (and cold-start **Step Into**) for **console** programs use the **Program Console** pane for inferior stdin/stdout, same product intent as macOS. **Run** and **Debug** both honor the preference; **external-console Debug** remains available when the preference is not Program Console.
 
 ---
 
-## Problem statement (current tree — verified)
+## Problem statement (historical — pre-implementation)
 
 | Area | macOS (Program Console) | Windows (Program Console preference) |
 |------|-------------------------|--------------------------------------|
@@ -26,7 +28,19 @@ Detail plan for this version. Overview: [versioning_plan.md](versioning_plan.md)
 3. **`GDB_driver::Prepare`** queues **`set new-console on`** when `platform::windows && isConsole` (`gdb_driver.cpp` ~183–184), spawning a **separate** console for the inferior.
 4. Windows also uses **`AllocConsole`** / hidden console host in some configurations (`debuggergdb.cpp` ~1189–1201).
 
-**User-visible symptom:** Program Console selected in settings, Run uses the pane, **Debug opens an external console** (or GDB `new-console` window) instead.
+**User-visible symptom (historical):** Program Console selected in settings, Run used the pane, **Debug opened an external console** (or GDB `new-console` window) instead.
+
+### Current status (production tree — Windows)
+
+| Area | State |
+|------|--------|
+| Windows Program Console **Debug** routing | **Implemented** (M1–M5); **principal runtime acceptance PASS** (M6) |
+| Inferior I/O in Program Console pane | **Verified** (cin/cout, user-observed) |
+| External-console Debug fallback | **Verified** (preference `terminal_app` / external path) |
+| GUI-target Debug | **Verified** — no forced Program Console routing |
+| macOS Program Console Debug | **Unchanged in scope**; **regression not re-verified** (deferred) |
+
+Strategy B (ConPTY suspended inferior + GDB attach) is the **shipped** Windows integration. Do not regress external-console or GUI paths when editing this area.
 
 ---
 
@@ -85,7 +99,7 @@ User: Debug (console target, program_console preference)
 
 **Rejected for v2.0.2 (carry forward from v2.0.1):** macOS-style `tty` path; unproven Strategy A (GDB launches directly into existing ConPTY without attach sequencing).
 
-**Strategy B — standalone feasibility:** **PASS** (M0 manual runtime, proof `src/tools/ConPtyProof/gdb_suspended_start/`). **Production `DebuggerGDB` integration not started.**
+**Strategy B — standalone feasibility:** **PASS** (M0 manual runtime, proof `src/tools/ConPtyProof/gdb_suspended_start/`). **Production `DebuggerGDB` integration:** **COMPLETE** (M1–M5); **principal IDE acceptance PASS** (M6).
 
 **Windows startup (attach path — not macOS `run`/`start`):** launch inferior **`CREATE_SUSPENDED`** in ConPTY → real PID → GDB **`attach`** → **`break main`** → parent **`ResumeThread`** (primary handle) → GDB **`continue`** according to **actual stop reasons** (observed: intermediate **SIGTRAP**, then stop at **`main`** before first app statement) → continue to completion. **Do not** hard-code “exactly two `continue` commands” in production.
 
@@ -128,17 +142,18 @@ PreferProgramConsole() && console debuggee?
 | 6. Project / standalone parity | **M5** | One integration path; `DebuggeeDescription` + project console targets |
 | 7. Production runtime acceptance | **M6** | IDE matrix; output-drain; **not** substituting M0 proof |
 
-### Current tree snapshot (source — do not assume stale plan text)
+### Current tree snapshot (source — post M5)
 
 | API / behavior | Windows today |
 |----------------|---------------|
-| `ProgramConsole::BeginDebugSession` | Windows: reserves session + **`LaunchDebugInferiorSuspended`** (M2+) |
-| `ProgramConsole::BeginRunSession` | Creates **`TerminalSession`** + generation; **does not** launch child yet |
-| `ProgramConsole::LaunchOnPty` | `CreateAndLaunch` + placeholder PID **`1`** for Run |
-| `TerminalSession::CreateAndLaunch` | **Atomic:** ConPTY create + `CreateProcessW` (no empty ConPTY-only API) |
-| `conpty_session_win.cpp` | No `CREATE_SUSPENDED`; retains process/thread handles internally only |
-| `DebuggerGDB::DoDebug` | Program Console block **`#ifndef __WXMSW__`**; `AllocConsole` + `set new-console on` on Windows |
-| macOS Debug | `BeginDebugSession` → `tty` → `GDB_driver::Start` (`run`/`start`); **unchanged** |
+| `ProgramConsole::BeginDebugSession` | Reserves session; **`LaunchDebugInferiorSuspended`** (M2); **`EndDebugSession`** on teardown (M3+) |
+| `ProgramConsole::BeginRunSession` | Creates **`TerminalSession`** + generation; child launched on Run path |
+| `ProgramConsole::LaunchOnPty` | Run: `CreateAndLaunch` + placeholder PID **`1`** (Run only — not attach path) |
+| `TerminalSession` | **`CreateAndLaunchSuspended`**, **`ReleaseSuspendedStartup`**, **`GetChildProcessId`** (Debug) |
+| `conpty_session_win.cpp` | **`CREATE_SUSPENDED`** launch; process/thread handles; reader + output callback |
+| `DebuggerGDB::DoDebug` | Windows Program Console branch: suspended launch → GDB attach (no `AllocConsole` / no `new-console` when `m_programConsoleDebug`) |
+| `GDB_driver` | **`QueueWindowsProgramConsoleAttachSession`**, startup **SIGTRAP** handling, entry-stop hold (M4/M5) |
+| macOS Debug | `BeginDebugSession` → `tty` → `GDB_driver::Start` (`run`/`start`); **not modified by v2.0.2 Windows work** |
 
 **M1 implication:** Match Run’s **reserve session → launch later** split: M1 may call `BeginRunSession`-equivalent debug reservation **without** `CreateAndLaunch`. Do **not** force a generic “empty ConPTY” transport redesign; M2 extends launch when Debug requests suspended start.
 
@@ -197,14 +212,14 @@ PreferProgramConsole() && console debuggee?
 
 | Milestone | Status |
 |-----------|--------|
-| **M0** — Windows GDB/ConPTY suspended-start feasibility (standalone) | **COMPLETE** — manual runtime **PASS** |
-| **M1** — Windows debug session coordination | **IMPLEMENTATION COMPLETE** (runtime: `RunCoordinatorLifecycleSelfTest` — user verify) |
-| **M2** — Suspended inferior launch + PID handshake | **IMPLEMENTATION COMPLETE** (user runtime verify) |
-| **M3** — DebuggerGDB routing + integration checkpoint | **IMPLEMENTATION COMPLETE** (user runtime verify) |
-| **M4** — GDB attach and startup control | **IMPLEMENTATION COMPLETE** (user runtime verify) |
-| **M5** — Project / standalone parity | **IMPLEMENTATION COMPLETE** (shared `DoDebug` path) |
-| **M6** — Windows runtime acceptance | **PENDING** (user IDE matrix) |
-| **M7** — Plan bookkeeping | **PENDING** |
+| **M0** — Windows GDB/ConPTY suspended-start feasibility (standalone) | **COMPLETE — STANDALONE MANUAL RUNTIME PASS** |
+| **M1** — Windows debug session coordination | **IMPLEMENTATION COMPLETE** |
+| **M2** — Suspended inferior launch + PID handshake | **IMPLEMENTATION COMPLETE** |
+| **M3** — DebuggerGDB routing + integration checkpoint | **IMPLEMENTATION COMPLETE** |
+| **M4** — GDB attach and startup control | **IMPLEMENTATION COMPLETE** |
+| **M5** — Project / standalone parity | **IMPLEMENTATION COMPLETE** |
+| **M6** — Windows runtime acceptance | **PRINCIPAL WINDOWS RUNTIME ACCEPTANCE PASS** |
+| **M7** — Plan bookkeeping and release mapping | **COMPLETE — PLAN BOOKKEEPING AND RELEASE MAPPING** |
 
 ---
 
@@ -408,55 +423,77 @@ Preserve build-before-debug, breakpoint persistence, debugger config, external-c
 
 ### M6 — Windows production runtime acceptance
 
-**Use IDE Debug entry points only** — **do not** substitute M0 standalone proof for M6.
+**Use IDE Debug entry points only** — M0 standalone proof does **not** substitute for M6 (M0 remains feasibility history only).
 
-| ID | Case | Expected |
-|----|------|----------|
-| A | Project console, `program_console` | Debug; pane I/O; breakpoints; continue; exit |
-| B | Standalone console | Same as A |
-| C | Cold-start Step Into | Initial stop at intended source |
-| D | Break at `main` / entry | Before user code runs |
-| E | User breakpoint beyond `main` | Hit and continue |
-| F | Continue + watches / stack | Usable |
-| G | Inferior stdin/stdout | Program Console pane |
-| H | Normal inferior exit | Correct code; **final output not lost** |
-| I | Explicit debugger Stop | Clean teardown |
-| J | Stop during startup | No hang; no orphan |
-| K | Attach failure recovery | Session abort safe |
-| L | Repeated Debug sessions | No stale ConPTY |
-| M | Run after Debug / Debug after Run | No cross-talk |
-| N | `terminal_app` Debug | External-console regression |
-| O | GUI-target Debug | Unchanged (no forced pane) |
-| P | IDE shutdown during Debug | Bounded completion |
-| Q | macOS Program Console Debug | **No regression** |
+**Evidence calibration:** Results below are **manual runtime observations** from the **production IDE** on Windows (user-verified). **Not claimed:** automated test coverage, exhaustive debugger matrix, leak freedom under extended stress, certification of all Windows/GDB versions, or verification of every failure path.
 
-**Output-drain (M6):** verify exit vs final ConPTY bytes (M0 lesson); teardown bounded; generation guards; **no** required multi-second sleep.
+#### M6 — User-observed runtime results
 
-**Not claimed:** leak freedom from a few sessions only.
+| ID | Case | Result | Notes |
+|----|------|--------|--------|
+| A | Project console, `program_console` | **PASS** | User-verified |
+| B | Standalone console | **PASS** | User-verified |
+| C | Cold-start Step Into | **PASS** | Standalone console program |
+| D | Break at `main` / entry | **PASS** | User-verified |
+| E | User breakpoint beyond `main` | **PASS** | User-verified |
+| F | Continue, stepping, watches, call stack | **PASS** | Step Into, Next Line, Continue, Watches, Call Stack exercised; not every stack-navigation operation individually tested |
+| F (detail) | Call Stack nested frames | **PASS** | Stopped in `nod(a=1, b=1)` at source line 6; Frame 0: `nod(a=1, b=1), line 6`; Frame 1: `main(), line 67` — confirms basic nested unwinding and source display |
+| G | Inferior stdin/stdout | **PASS** | `cin` / `cout` via integrated Program Console pane |
+| H | Normal inferior exit | **PASS** | Normal termination; final output delivery confirmed |
+| I | Explicit debugger Stop | **PASS** | User interrupted debugging successfully |
+| J | Stop during startup | **NOT INDIVIDUALLY TESTED** | User stopped active debugging; did **not** deliberately interrupt the narrow startup handshake before first debugger stop |
+| K | Attach failure recovery | **NOT INDIVIDUALLY TESTED** | No deliberate attach-failure injection in production IDE |
+| L | Repeated Debug sessions | **PASS** | User-verified |
+| M | Run after Debug / Debug after Run | **PASS** | User-verified |
+| N | `terminal_app` / external-console Debug | **PASS** | Ordinary Windows Debug behavior preserved |
+| O | GUI-target Debug | **PASS** | No forced Program Console routing |
+| P | IDE shutdown during Debug | **PASS** | User closed IDE during active session without observed problems |
+| Q | macOS Program Console Debug | **PENDING MACOS REGRESSION VERIFICATION** | Explicitly deferred; do not claim cross-platform acceptance |
+
+**Additional regression smoke (user-observed):** ordinary **Build** PASS; ordinary **Run** PASS; Windows Program Console **Run** remains functional.
+
+**Output-drain:** normal exit path observed with final output (M0 lesson addressed in implementation); no claim of exhaustive drain stress.
+
+**Release decision (principal Windows acceptance):** Remaining unverified Windows failure-injection cases (J, K) are **accepted residual verification limitations** for the principal acceptance decision. Mac regression (Q) remains **deferred** release-validation activity.
+
+**M6 status:** **PRINCIPAL WINDOWS RUNTIME ACCEPTANCE PASS.**
 
 ---
 
-### M7 — Plan bookkeeping
+### M7 — Plan bookkeeping and release mapping
 
-- Update [versioning_plan.md](versioning_plan.md) as milestones complete.
-- Cross-link v2.0.1 M8–M10 (superseded by v2.0.2 implementation).
-- Record per-milestone artifacts (files, build, evidence, limitations).
+**Status:** **COMPLETE — PLAN BOOKKEEPING AND RELEASE MAPPING.**
 
-**Status:** **PENDING** until M1–M6 complete.
+- [versioning_plan.md](versioning_plan.md) updated with **v4.5** release identity and v2.0.2 technical-plan link.
+- [versioning_plan_v4_5.md](versioning_plan_v4_5.md) created as **short release-mapping** document (not a duplicate technical plan).
+- v2.0.2 remains the **authoritative** architecture, M0–M6 evidence, and implementation history.
+- **Release version:** functionality developed as **v2.0.2** ships under Code::Blocks version **v4.5** (monotonic versioning). **Publication** (tag, installer, GitHub release) **pending** until explicitly performed.
+- v2.0.1 M8–M10 production Debug items superseded by v2.0.2 M1–M6 completion.
 
 ---
 
-## Open technical risks (from v2.0.1 + tree)
+## Risk and verification status (post M6)
 
-1. **Production attach sequencing:** M0 manual path **PASS** — risk shifts to **automated** GDB MI / `DebuggerGDB` stop-reason handling (intermediate **SIGTRAP** cause **unverified**; may vary by GDB/OS).
-2. **Placeholder PID (`1`)** on Run must not leak into attach path.
-3. **GDB MI ordering** with attach + user init commands + remote debugging flags.
-4. **Interrupt path** currently prefers debuggee PID over `conhost.exe`; ConPTY-hosted inferior must remain the **break target** (related to `FindWindowsDebuggeePid`).
-5. **stdin during breakpoint:** macOS defers input focus until inferior running; Windows focus policies still disabled in UI — acceptable for v2.0.2 minimum.
-6. **ConPTY teardown vs output:** M0 proved exit/output ordering matters; production drain must not rely on fixed sleeps.
-7. **Version variance:** M0 does not certify all Windows builds or GDB versions behave like GDB 17.1 + tested MinGW setup.
+### Resolved (principal Windows acceptance)
 
-**Not claimed:** full debugger lifecycle acceptance, leak-free repeated sessions, MI automation verified, or v2.0.2 release readiness.
+- Windows Program Console **Debug** routing; suspended inferior startup; GDB **attach**; entry breakpoints; cold-start **Step Into**; basic debugger interaction (continue, step, watches, stack); console **stdin/stdout**; normal completion; explicit **Stop**; repeated sessions; Run↔Debug coexistence; external-console fallback; GUI-target regression.
+
+### Not individually verified
+
+- **Stop during debugger startup** (J) — narrow handshake window before first stop.
+- **GDB attach failure recovery** (K) — no deliberate failure injection.
+
+### Deferred
+
+- **macOS Program Console Debug regression** (Q).
+
+### Residual engineering notes (not active blockers)
+
+- M0 does not certify all GDB/OS builds (e.g. tested MinGW/GDB combinations vs others).
+- Run path may still report placeholder PID **`1`**; Debug attach path uses real PID — do not conflate.
+- Windows Program Console focus policies unchanged from v2.0.1 minimum.
+
+**Not claimed:** automated test suite, leak-free long-running stress, or published v4.5 distribution artifact.
 
 ---
 
@@ -464,12 +501,15 @@ Preserve build-before-debug, breakpoint persistence, debugger config, external-c
 
 | Version | Relationship |
 |---------|----------------|
-| **v2.0.1** | Supplies ConPTY Run + proof; M8 Strategy B PASS; defers production Debug to v2.0.2. |
-| **v2.1** | Standalone debuggee path must work with Windows Program Console when console exe. |
+| **v2.0.1** | Supplies ConPTY Run + proof; M8 Strategy B PASS; production Debug delivered via v2.0.2 → **released as v4.5**. |
+| **v2.1** | Standalone debuggee path works with Windows Program Console for console executables (M5/M6 verified). |
 | **v4.4.1** | Independent Serial Monitor ConPTY; do not merge debuggee lifecycle. |
+| **v4.5** | **Release identity** for v2.0.2 Windows Program Console Debug — see [versioning_plan_v4_5.md](versioning_plan_v4_5.md). |
 
 ---
 
 ## Explicit completion condition (v2.0.2)
 
-**DONE** when **M1–M6** pass on Windows wx33_64 with user acceptance (M0 standalone feasibility **already recorded**): Program Console preference routes **Debug** I/O through the pane for **project and standalone console** programs, with **external-console Debug** still working when preference demands it, and **no macOS Debug regression**.
+**SATISFIED** for Windows principal acceptance: **M0–M6** complete; Program Console preference routes **Debug** I/O through the pane for **project and standalone console** programs; **external-console Debug** preserved; GUI targets unchanged on Windows. **macOS regression** explicitly **deferred** (Q).
+
+**Release mapping:** development tracked as **v2.0.2**; **Code::Blocks release version v4.5** assigned — **publication pending**. This document stays the **technical and historical record**; do not treat v2.0.2 as a separately published product version.
