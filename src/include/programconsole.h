@@ -40,8 +40,15 @@ namespace ProgramConsole
     DLLIMPORT bool BeginRunSession();
 
     /**
-     * Mark the Run session active after successful child launch:
-     * clear scrollback and switch to the Program Console tab.
+     * Clear scrollback, bind output generation, and show the Program Console tab.
+     * Call after BeginRunSession and before LaunchOnPty so early child stdout is not
+     * wiped by a later activate.
+     */
+    DLLIMPORT void PrepareRunSessionDisplay();
+
+    /**
+     * Mark the Run session active (call after successful launch).
+     * Keyboard-focus policy is applied here; display prep is PrepareRunSessionDisplay().
      */
     DLLIMPORT void ActivateRunSession();
 
@@ -72,6 +79,17 @@ namespace ProgramConsole
 
     /** True while a Run or Debug session is active on the Program Console PTY. */
     DLLIMPORT bool IsRunSessionActive();
+
+    /** True while Program Console Debug owns the transport (Run uses this only when not debugging). */
+    DLLIMPORT bool IsProgramConsoleDebugSession();
+
+    /** If the ConPTY child has exited, tear down an active Windows session (no-op elsewhere). */
+    DLLIMPORT void ReapStaleWindowsActiveSession();
+
+#if defined(__WXMSW__)
+    /** True while a Windows TerminalSession exists (reserved or active Run/Debug). */
+    DLLIMPORT bool IsWindowsProgramConsoleTransportHeld();
+#endif
 
     /**
      * True when the Program Console may steal keyboard focus for cin.

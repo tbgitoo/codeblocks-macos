@@ -2779,8 +2779,7 @@ void DebuggerGDB::OnGDBTerminated(wxCommandEvent& event)
     m_TimerPollDebugger.Stop();
     m_MacStopWatchdog.Stop();
     m_LastExitCode = event.GetInt();
-    //the process deletes itself
-//    m_pProcess = nullptr;
+    m_pProcess = nullptr;
 
     ClearActiveMarkFromAllEditors();
     m_State.StopDriver(); // drops temporary BPs from the list
@@ -2970,6 +2969,17 @@ void DebuggerGDB::OnIdle(wxIdleEvent& event)
 {
     // Re-insert if the Debug menu was rebuilt without our item (macOS only).
     EnsureMacEnableDebuggingMenuItem();
+
+    if (!m_pProcess && !WaitingCompilerToFinish() && !m_State.HasDriver())
+    {
+        /* GDB gone without OnGDBTerminated (crash/kill): drop orphan yellow arrows. */
+        ClearActiveMarkFromAllEditors();
+        ProjectManager* pm = Manager::Get()->GetProjectManager();
+        if (pm && pm->GetIsRunning() == static_cast<cbPlugin*>(this))
+            pm->SetIsRunning(nullptr);
+        if (m_programConsoleDebug)
+            KillConsole();
+    }
 
     if (m_pProcess && ((PipedProcess*)m_pProcess)->HasInput())
         event.RequestMore();

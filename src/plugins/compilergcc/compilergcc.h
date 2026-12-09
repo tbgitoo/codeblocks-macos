@@ -174,6 +174,7 @@ class CompilerGCC : public cbCompilerPlugin
         void OnProjectActivated(CodeBlocksEvent& event);
         void OnProjectLoaded(CodeBlocksEvent& event);
         void OnProjectUnloaded(CodeBlocksEvent& event);
+        void OnDebuggerFinished(CodeBlocksEvent& event);
         void OnWorkspaceClosed(CodeBlocksEvent& event);
         void OnCompileFileRequest(CodeBlocksEvent& event);
         void OnGCCOutput(CodeBlocksEvent& event);
@@ -409,6 +410,7 @@ class CompilerGCC : public cbCompilerPlugin
         bool TerminateTrackedRunAndWait();
         void KillAssociatedConsole();
         void ReleaseRunReservationIfIdle();
+        void ClearStaleProgramConsoleProcessSlots();
         void LogRunNote(const wxString& message);
         bool OfferLockedExecutableRecovery(const wxString& producedExecutable);
         void ReplayRecoveryBuild();

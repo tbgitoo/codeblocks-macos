@@ -178,6 +178,18 @@ namespace
 {
     PluginRegistrant<CompilerGCC> reg("Compiler");
 
+#if defined(__WXMSW__)
+    void ReleaseOrphanProgramConsoleDebugSession()
+    {
+        if (!ProgramConsole::IsProgramConsoleDebugSession())
+            return;
+        cbDebuggerPlugin* dbg = Manager::Get()->GetDebuggerManager()->GetActiveDebugger();
+        if (dbg && (dbg->IsRunning() || dbg->WaitingCompilerToFinish()))
+            return;
+        ProgramConsole::EndDebugSession();
+    }
+#endif
+
     static const wxString strCONSOLE_RUNNER(platform::windows ? "cb_console_runner.exe" : "cb_console_runner");
     static const wxString strSLASH("/");
     static const wxString strSPACE(" ");
@@ -491,6 +503,7 @@ void CompilerGCC::OnAttach()
     Manager::Get()->RegisterEventSink(cbEVT_PROJECT_CLOSE,            new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnProjectUnloaded));
     Manager::Get()->RegisterEventSink(cbEVT_PROJECT_TARGETS_MODIFIED, new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnProjectActivated));
     Manager::Get()->RegisterEventSink(cbEVT_WORKSPACE_CLOSING_COMPLETE, new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnWorkspaceClosed));
+    Manager::Get()->RegisterEventSink(cbEVT_DEBUGGER_FINISHED,        new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnDebuggerFinished));
 
     Manager::Get()->RegisterEventSink(cbEVT_COMPILE_FILE_REQUEST,     new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnCompileFileRequest));
 }
@@ -1507,8 +1520,17 @@ bool CompilerGCC::IsProcessRunning(int idx) const
         // session plus this slot's run tracker as running for Stop UI.
         if (p.isRun && !m_TrackedRun.active)
         {
-            if (!ProgramConsole::IsRunSessionActive())
+            if (ProgramConsole::IsProgramConsoleDebugSession())
                 return false;
+#if defined(__WXMSW__)
+            if (ProgramConsole::IsRunSessionActive()
+                || ProgramConsole::IsWindowsProgramConsoleTransportHeld())
+                return true;
+#else
+            if (ProgramConsole::IsRunSessionActive())
+                return true;
+#endif
+            return false;
         }
 #endif
         return true;
@@ -1556,7 +1578,14 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
     // leave if already running
     int procIndex = GetNextAvailableProcessIndex();
     if (procIndex == -1)
-        return -2;
+    {
+#ifdef __WXMSW__
+        ClearStaleProgramConsoleProcessSlots();
+        procIndex = GetNextAvailableProcessIndex();
+#endif
+        if (procIndex == -1)
+            return -2;
+    }
 
     // if next command is linking and compilation is still in progress, abort
     if (IsProcessRunning())
@@ -1710,10 +1739,12 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
             return DoRunQueue(timer);
         }
 
+        ProgramConsole::PrepareRunSessionDisplay();
+
         const long pid = ProgramConsole::LaunchOnPty(cmd->command, dir);
         if (!pid)
         {
-            ProgramConsole::AbortRunSession(); /* retain prior scrollback */
+            ProgramConsole::AbortRunSession();
             wxString err = wxString::Format(_("Execution of '%s' in '%s' failed."),
                                             cmd->command, dir);
             LogMessage(err, cltError);
@@ -1724,12 +1755,12 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
             return DoRunQueue(timer);
         }
 
-        ProgramConsole::ActivateRunSession(); /* clear scrollback only after successful launch */
         process.PID = pid;
         process.pProcess = static_cast<PipedProcess*>(
             ProgramConsole::CreateRunProcessTracker(
                 reinterpret_cast<wxProcess**>(&process.pProcess), this, idGCCProcess,
                 procIndex, pid));
+        ProgramConsole::ActivateRunSession();
         m_timerIdleWakeUp.Start(timer);
     }
     else
@@ -3999,6 +4030,36 @@ void CompilerGCC::ReleaseRunReservationIfIdle()
         manager->SetIsRunning(nullptr);
 }
 
+void CompilerGCC::ClearStaleProgramConsoleProcessSlots()
+{
+    /* During Program Console Debug the inferior is not a compiler run slot. */
+    const bool pcDebug = ProgramConsole::IsProgramConsoleDebugSession();
+#if defined(__WXMSW__)
+    /* Keep the tracker while ConPTY is reserved or launching (before g_winActive). */
+    if (!pcDebug && ProgramConsole::IsWindowsProgramConsoleTransportHeld())
+        return;
+#endif
+    if (ProgramConsole::IsRunSessionActive() && !pcDebug)
+        return;
+
+    bool cleared = false;
+    for (CompilerProcess& p : m_CompilerProcessList)
+    {
+        if (!p.isRun || !p.pProcess)
+            continue;
+        PipedProcess* tracker = static_cast<PipedProcess*>(p.pProcess);
+        p.pProcess = nullptr;
+        p.PID = 0;
+        p.isRun = false;
+        p.runTarget.clear();
+        delete tracker;
+        cleared = true;
+    }
+    if (cleared)
+        LogRunNote("cleared stale Program Console run slot(s)");
+    ReleaseRunReservationIfIdle();
+}
+
 bool CompilerGCC::AdoptTrackedTarget(long pid)
 {
     if (pid <= 0)
@@ -5127,6 +5188,18 @@ void CompilerGCC::OnUpdateUI(wxUpdateUIEvent& event)
 {
 #ifdef __WXMSW__
     RefreshTrackedRun();
+    ReleaseOrphanProgramConsoleDebugSession();
+    ProgramConsole::ReapStaleWindowsActiveSession();
+    ClearStaleProgramConsoleProcessSlots();
+    if (ProgramConsole::IsRunSessionActive()
+        && !ProgramConsole::IsProgramConsoleDebugSession()
+        && !IsProcessRunning())
+    {
+        ProgramConsole::ReapStaleWindowsActiveSession();
+        if (ProgramConsole::IsRunSessionActive() && !IsProcessRunning())
+            ProgramConsole::EndRunSession();
+    }
+    ReleaseRunReservationIfIdle();
 #endif
     const int id = event.GetId();
     if  (id == idMenuKillProcess)
@@ -5221,6 +5294,26 @@ void CompilerGCC::OnProjectUnloaded(CodeBlocksEvent& event)
     // just make sure we don't keep an invalid pointer around
     if (m_pProject == event.GetProject())
         m_pProject = nullptr;
+#ifdef __WXMSW__
+    cbDebuggerPlugin* dbg = Manager::Get()->GetDebuggerManager()->GetActiveDebugger();
+    const bool debuggerBusy = dbg && (dbg->IsRunning() || dbg->WaitingCompilerToFinish());
+    ReleaseOrphanProgramConsoleDebugSession();
+    if (!debuggerBusy)
+        ProgramConsole::EndRunSession();
+    RefreshTrackedRun();
+    ClearStaleProgramConsoleProcessSlots();
+    ReleaseRunReservationIfIdle();
+#endif
+}
+
+void CompilerGCC::OnDebuggerFinished(cb_unused CodeBlocksEvent& event)
+{
+#ifdef __WXMSW__
+    ReleaseOrphanProgramConsoleDebugSession();
+    ClearStaleProgramConsoleProcessSlots();
+    RefreshTrackedRun();
+    ReleaseRunReservationIfIdle();
+#endif
 }
 
 void CompilerGCC::OnWorkspaceClosed(cb_unused CodeBlocksEvent& event)

@@ -500,6 +500,10 @@ void FocusPanel()
 #endif
 }
 
+#if defined(__WXMSW__)
+static void WinReapStaleActiveSessionIfNeeded();
+#endif
+
 bool BeginRunSession()
 {
 #if defined(__WXMAC__)
@@ -520,12 +524,21 @@ bool BeginRunSession()
     // Windows coordinator setup for Run-style sessions.
     // Note: Windows integrated mode is intentionally not enabled here;
     // routing should only call this entry point when explicitly configured.
+    if (g_winIsDebug) {
+        /* Run must not inherit a debug ConPTY (incl. stdin buffered while stopped). */
+        EndRunSession();
+    }
     if (g_winSession) {
         // Recover an orphaned session left after Stop without full teardown.
         if (!g_winActive)
             AbortRunSession();
         else
-            return false; // active session still owns the transport
+        {
+            WinReapStaleActiveSessionIfNeeded();
+            /* Supersede a live transport (e.g. debug inferior left stopped after GDB exit). */
+            if (g_winSession && g_winActive)
+                EndRunSession();
+        }
     }
 
     const std::uint64_t gen = g_winNextGeneration++;
@@ -547,6 +560,25 @@ bool BeginRunSession()
 #endif
 }
 
+void PrepareRunSessionDisplay()
+{
+#if defined(__WXMAC__)
+    if (g_clearScrollback)
+        g_clearScrollback();
+    if (g_setActiveGen)
+        g_setActiveGen(g_coord.currentGeneration);
+    if (g_showPanel)
+        g_showPanel();
+#elif defined(__WXMSW__)
+    if (g_clearScrollback)
+        g_clearScrollback();
+    if (g_setActiveGen)
+        g_setActiveGen(g_winCurrentGeneration);
+    if (g_showPanel)
+        g_showPanel();
+#endif
+}
+
 void ActivateRunSession()
 {
 #if defined(__WXMAC__)
@@ -556,24 +588,12 @@ void ActivateRunSession()
         gettimeofday(&tv, nullptr);
         g_runStartSec = static_cast<double>(tv.tv_sec) + static_cast<double>(tv.tv_usec) / 1000000.0;
     }
-    if (g_clearScrollback)
-        g_clearScrollback();
-    if (g_setActiveGen)
-        g_setActiveGen(g_coord.currentGeneration);
-    if (g_showPanel)
-        g_showPanel();
     /* Match Win/Linux external-console activate: on_launch focuses the pane. */
     const wxString policy = g_coord.isDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
 #elif defined(__WXMSW__)
     g_winActive = true;
-    if (g_clearScrollback)
-        g_clearScrollback();
-    if (g_setActiveGen)
-        g_setActiveGen(g_winCurrentGeneration);
-    if (g_showPanel)
-        g_showPanel();
     const wxString policy = g_winIsDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
@@ -634,6 +654,25 @@ void EndRunSession()
     g_winDebugInferiorRunning = false;
 #endif
 }
+
+#if defined(__WXMSW__)
+static void WinReapStaleActiveSessionIfNeeded()
+{
+    if (!g_winSession || !g_winActive)
+        return;
+
+    uint32_t exitCode = 0;
+    if (g_winSession->WaitForExit(0, exitCode))
+    {
+        EndRunSession();
+        return;
+    }
+
+    uint32_t pid = 0;
+    if (!g_winSession->GetChildProcessId(pid) || pid == 0)
+        EndRunSession();
+}
+#endif
 
 void AnnounceRunFinished(int exitCode)
 {
@@ -715,6 +754,31 @@ bool IsRunSessionActive()
     return false;
 #endif
 }
+
+bool IsProgramConsoleDebugSession()
+{
+#if defined(__WXMAC__)
+    return g_coord.isDebug && g_coord.active && g_session;
+#elif defined(__WXMSW__)
+    return g_winIsDebug && g_winActive && g_winSession;
+#else
+    return false;
+#endif
+}
+
+void ReapStaleWindowsActiveSession()
+{
+#if defined(__WXMSW__)
+    WinReapStaleActiveSessionIfNeeded();
+#endif
+}
+
+#if defined(__WXMSW__)
+bool IsWindowsProgramConsoleTransportHeld()
+{
+    return g_winSession != nullptr;
+}
+#endif
 
 bool AllowInputFocusSteal()
 {
@@ -804,6 +868,7 @@ bool BeginDebugSession(wxString& outSlavePath)
 
 void ActivateDebugSession()
 {
+    PrepareRunSessionDisplay();
     ActivateRunSession();
 }
 
@@ -930,6 +995,9 @@ bool SendPanelInput(const void* data, size_t len)
     return g_session && g_session->SendInput(data, len);
 #elif defined(__WXMSW__)
     if (!g_winActive || !g_winSession)
+        return false;
+    uint32_t exitCode = 0;
+    if (g_winSession->WaitForExit(0, exitCode))
         return false;
     return g_winSession->SendInput(data, len);
 #else
