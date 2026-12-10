@@ -216,6 +216,12 @@ private:
         STARTUPINFOEX startupInfo{};
         ZeroMemory(&startupInfo, sizeof(startupInfo));
         startupInfo.StartupInfo.cb = sizeof(STARTUPINFOEX);
+        // Match Windows Terminal ConPTY attach: explicit empty std handles so the
+        // child does not receive duplicated parent standard-handle targets.
+        startupInfo.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startupInfo.StartupInfo.hStdInput = nullptr;
+        startupInfo.StartupInfo.hStdOutput = nullptr;
+        startupInfo.StartupInfo.hStdError = nullptr;
 
         SIZE_T attrListSize = 0;
         InitializeProcThreadAttributeList(NULL, 1, 0, &attrListSize);
@@ -250,7 +256,7 @@ private:
             NULL,                       // application name
             cmdBuf.data(),             // command line (writable)
             NULL, NULL,                // security
-            FALSE,                     // inherit handles
+            TRUE,                      // inherit handles (required with STARTF_USESTDHANDLES per MS docs)
             createFlags,
             NULL,                      // environment
             workingDirectory.empty() ? NULL : const_cast<wchar_t*>(workingDirectory.wc_str()),
