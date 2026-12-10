@@ -19,6 +19,7 @@
 
 #if defined(__WXMSW__)
 #include "terminal_session.h"
+#include <chrono>
 #endif
 
 #if defined(__WXMAC__)
@@ -329,6 +330,30 @@ static std::uint64_t g_winCurrentGeneration = 0;
 static bool g_winActive = false;
 static bool g_winIsDebug = false;
 static bool g_winDebugInferiorRunning = false;
+static std::chrono::steady_clock::time_point g_winRunStartTime{};
+static bool g_winRunStartValid = false;
+static bool g_winPendingRunBanner = false;
+static uint32_t g_winPendingRunExitCode = 0;
+static std::uint64_t g_winPendingRunBannerGen = 0;
+
+static void WinAppendRunFinishedBanner(std::uint64_t generation, uint32_t exitCode)
+{
+    if (!g_appendOutput || generation == 0)
+        return;
+    double elapsed = 0.0;
+    if (g_winRunStartValid) {
+        const auto end = std::chrono::steady_clock::now();
+        elapsed = std::chrono::duration<double>(end - g_winRunStartTime).count();
+        if (elapsed < 0.0)
+            elapsed = 0.0;
+        g_winRunStartValid = false;
+    }
+    const int exitDec = static_cast<int>(exitCode);
+    const wxString line = wxString::Format(
+        "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
+        exitDec, exitCode, elapsed);
+    g_appendOutput(generation, line);
+}
 
 class WinRunProcessTracker final : public PipedProcess
 {
@@ -382,6 +407,12 @@ private:
         {
             m_completed = true;
             m_timer.Stop();
+
+            if (!g_winIsDebug) {
+                g_winPendingRunBanner = true;
+                g_winPendingRunExitCode = exitCode;
+                g_winPendingRunBannerGen = m_generation;
+            }
 
             // Reuse existing PipedProcess completion semantics:
             // - posts cbEVT_PIPEDPROCESS_TERMINATED
@@ -541,6 +572,8 @@ bool BeginRunSession()
     g_winActive = false;
     g_winIsDebug = false;
     g_winDebugInferiorRunning = false;
+    g_winPendingRunBanner = false;
+    g_winRunStartValid = false;
     return true;
 #else
     return false;
@@ -568,6 +601,10 @@ void ActivateRunSession()
         g_focusNow();
 #elif defined(__WXMSW__)
     g_winActive = true;
+    if (!g_winIsDebug) {
+        g_winRunStartTime = std::chrono::steady_clock::now();
+        g_winRunStartValid = true;
+    }
     if (g_clearScrollback)
         g_clearScrollback();
     if (g_setActiveGen)
@@ -590,6 +627,8 @@ void AbortRunSession()
     g_coord.isDebug = false;
     g_coord.debugInferiorRunning = false;
 #elif defined(__WXMSW__)
+    g_winPendingRunBanner = false;
+    g_winRunStartValid = false;
     g_winActive = false;
     if (g_winSession) {
         // Close is synchronous for the Windows backend and joins the reader.
@@ -619,6 +658,12 @@ void EndRunSession()
 #elif defined(__WXMSW__)
     // Same teardown semantics as AbortRunSession for this milestone:
     // close first (synchronous), then destroy callback context.
+    const std::uint64_t bannerGen = g_winCurrentGeneration;
+    const bool wantRunBanner = g_winPendingRunBanner && g_winPendingRunBannerGen == bannerGen
+                               && !g_winIsDebug && bannerGen != 0;
+    const uint32_t bannerExitCode = g_winPendingRunExitCode;
+    g_winPendingRunBanner = false;
+
     g_winActive = false;
     if (g_winSession) {
         g_winSession->Close();
@@ -632,6 +677,9 @@ void EndRunSession()
     g_winCurrentGeneration = 0;
     g_winIsDebug = false;
     g_winDebugInferiorRunning = false;
+
+    if (wantRunBanner)
+        WinAppendRunFinishedBanner(bannerGen, bannerExitCode);
 #endif
 }
 
@@ -655,6 +703,9 @@ void AnnounceRunFinished(int exitCode)
         "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
         exitCode, exitCode, elapsed);
     g_appendOutput(g_coord.currentGeneration, line);
+#elif defined(__WXMSW__)
+    if (g_winCurrentGeneration != 0)
+        WinAppendRunFinishedBanner(g_winCurrentGeneration, static_cast<uint32_t>(exitCode));
 #else
     wxUnusedVar(exitCode);
 #endif
