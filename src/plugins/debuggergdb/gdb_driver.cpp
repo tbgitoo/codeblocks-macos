@@ -934,6 +934,7 @@ void GDB_driver::ParseOutput(const wxString& output)
         else if (lines[i].StartsWith("Program received signal SIG")
                  || reThreadSignal.Matches(lines[i]))
         {
+#if defined(__WXMSW__)
             if (   platform::windows
                 && m_windowsPcStartupTrapContinuesLeft > 0
                 && lines[i].Contains("received signal SIGTRAP"))
@@ -944,6 +945,7 @@ void GDB_driver::ParseOutput(const wxString& output)
                 Log(lines[i]);
                 continue;
             }
+#endif
 
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
