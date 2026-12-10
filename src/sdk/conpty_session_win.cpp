@@ -266,6 +266,18 @@ private:
         hChildThread = pi.hThread;
         m_childPid = static_cast<DWORD>(pi.dwProcessId);
 
+        // Per Microsoft pseudoconsole session guidance, release the handles
+        // provided to CreatePseudoConsole once the attached child is created.
+        // The host retains the opposite pipe ends (m_pipeWrite / m_pipeRead).
+        if (hPipePtyIn != INVALID_HANDLE_VALUE) {
+            CloseHandle(hPipePtyIn);
+            hPipePtyIn = INVALID_HANDLE_VALUE;
+        }
+        if (hPipePtyOut != INVALID_HANDLE_VALUE) {
+            CloseHandle(hPipePtyOut);
+            hPipePtyOut = INVALID_HANDLE_VALUE;
+        }
+
         // Reader thread starts after successful process launch.
         // Important: store final handles only after reader setup succeeds.
         m_readerThread = std::thread([this, hPipeRead]() { ReaderLoop(hPipeRead); });
@@ -282,8 +294,8 @@ private:
         m_hPC = hPC;
         m_pipeWrite = hPipeWrite;
         m_pipeRead = hPipeRead;
-        m_pipePtyIn = hPipePtyIn;
-        m_pipePtyOut = hPipePtyOut;
+        m_pipePtyIn = INVALID_HANDLE_VALUE;
+        m_pipePtyOut = INVALID_HANDLE_VALUE;
 
         // Ownership transferred: do not cleanup local handles now.
         hChildProcess = INVALID_HANDLE_VALUE;
