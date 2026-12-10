@@ -1,11 +1,17 @@
 # Code::Blocks Windows ConPTY: FLTK-to-Standalone Investigation Baseline
 
 **Recorded:** December 10, 2026  
-**Last updated:** December 10, 2026 (ConPTY pipe-handle ownership)  
-**Status:** One source-confirmed ConPTY pipe-handle ownership defect corrected. Preliminary child-side runtime diagnostics are encouraging. Full FLTK reproduction acceptance remains pending.  
-**Purpose:** Durable handoff for later source investigation and manual testing. This document separates direct observations from source-review findings and hypotheses.
+**Last updated:** December 10, 2026 (ConPTY pipe-handle ownership + `STARTUPINFOEX` standard-handle initialization)  
+**Status:** Two localized Windows ConPTY corrections are present in the current tree. Manual post-correction acceptance runs report eight consecutive healthy child launches (24/24 valid console standard handles). **Provisional pass** for v4.5 Windows Program Console stabilization; publication remains a separate action.  
+**Purpose:** Durable handoff for later source investigation and manual testing. This document separates direct observations from source-review findings, reference implementations, and hypotheses.
 
-**Executive summary:** Intermittent failures after FLTK GUI debug and project close have produced distinct child-side standard-handle signatures (healthy console stdin, disk-type stdin with immediate `std::cin` EOF, and valid stdin with invalid stdout/stderr). Prior UI, parser, and Arduino cross-talk hypotheses did not establish a root cause. Source review identified that `ConPtyTerminalSessionWin::LaunchCore()` retained the two pipe handles supplied to `CreatePseudoConsole` until session `Close()`, contrary to [Microsoft pseudoconsole session guidance](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session). A minimal correction now closes those handles immediately after successful `CreateProcessW`. Two subsequent child processes showed console-compatible handles on all three standard streams. That correlation is encouraging but does **not** prove the original intermittent defect is eliminated; repeated Experiment B acceptance is still required.
+**Executive summary:** After FLTK GUI debug and project closure, ConPTY-backed standalone runs intermittently produced **asymmetric invalid standard handles** inside the child (`29.11.26.exe`), measured with `GetStdHandle` / `GetFileType` / `GetConsoleMode` and written to disk independently of Program Console I/O. Prior UI, parser, and Arduino cross-talk hypotheses did not establish a root cause.
+
+**Correction 1 (source-confirmed):** `ConPtyTerminalSessionWin::LaunchCore()` now releases `hPipePtyIn` and `hPipePtyOut` after successful `CreateProcessW`, per [Microsoft pseudoconsole session guidance](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session). The host retains `m_pipeWrite` and `m_pipeRead`. This addresses host pipe-reference ownership; it did **not** eliminate the intermittent child standard-handle corruption.
+
+**Correction 2 (source-verified implementation):** `LaunchCore()` now sets `STARTF_USESTDHANDLES` with explicitly null `hStdInput` / `hStdOutput` / `hStdError` and `CreateProcessW` with `bInheritHandles = TRUE`, following [Windows Terminal `ConPtyTests.cpp` `AttachPseudoConsole`](https://github.com/microsoft/terminal/blob/main/src/winconpty/ft_pty/ConPtyTests.cpp). Pseudoconsole attachment (`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, `EXTENDED_STARTUPINFO_PRESENT`) remains unchanged. This avoids leaving child standard-handle initialization dependent on unspecified parent standard-handle state; it does **not** explicitly assign three ConPTY console handles—the pseudoconsole path still establishes them.
+
+**Post-correction 2 runtime:** Eight consecutive child processes (PIDs listed in section 4) showed `FILE_TYPE_CHAR` and successful `GetConsoleMode` on stdin, stdout, and stderr under varied manual IDE testing. The original intermittent corruption **has not recurred** in those reported runs. The precise Windows-internal mechanism remains **inferred / unresolved**; recurrence cannot be categorically excluded.
 
 ## 1. Environment and build
 
@@ -68,27 +74,44 @@ In the failing run the diagnostic line was `cin.fail=1 cin.eof=1 l=1`, and the p
 
 ### Child-side diagnostics across all three standard streams
 
-Later diagnostics in `29.11.26.cpp` wrote results to a file with `CreateFileA` / `WriteFile` (independent of Program Console display). Handle values are process-local; the important evidence is handle **type** and **validity**.
+Later diagnostics in `29.11.26.cpp` wrote results to a file with `CreateFileA` / `WriteFile` (independent of Program Console display). Diagnostics used `GetStdHandle()`, `GetFileType()`, `GetConsoleMode()`, and `GetLastError()`. These are **direct child-side measurements**, not conclusions inferred from missing Program Console output.
 
-**Before the pipe-handle correction (representative broken output case):**
+Handle **numeric values** are process-local; do not infer ownership, validity, or origin from values such as `0x08` or `0x0C` alone. The important evidence is **type**, **console compatibility**, and **API errors**.
 
-| Stream | PID=9456 (observed) |
-|---|---|
-| STDIN | `type=2` (`FILE_TYPE_CHAR`), `GetConsoleMode` success, mode `503` |
-| STDOUT | `type=0`, `typeErr=6` (`ERROR_INVALID_HANDLE`), `GetConsoleMode` failure |
-| STDERR | `type=0`, `typeErr=6` (`ERROR_INVALID_HANDLE`), `GetConsoleMode` failure |
+#### Original failure pattern (before explicit `STARTF_USESTDHANDLES`)
 
-An earlier failing process (PID=23884) showed the same stdout/stderr type pattern without the additional error-code fields. The process was alive and executing despite invalid stdout/stderr handles.
+Failures were **asymmetric and intermittent**. Sometimes one stream was invalid, sometimes two, sometimes one stream was disk- or pipe-typed while another was a valid console handle, and sometimes all three were valid.
 
-**After the pipe-handle correction (two observed healthy launches):**
+| Case | PID | STDIN | STDOUT | STDERR |
+|---|---|---|---|---|
+| Valid stdin, invalid out/err | 9456 | `FILE_TYPE_CHAR`, mode `503` | `type=0`, `ERROR_INVALID_HANDLE` (6) | `type=0`, `ERROR_INVALID_HANDLE` (6) |
+| Invalid stdin, mixed out/err | 13356 | `type=0`, `ERROR_INVALID_HANDLE` (6) | `FILE_TYPE_CHAR`, mode `7` | disk-type (`FILE_TYPE_DISK`) |
+| Valid stdin, pipe stdout | 27012 | `FILE_TYPE_CHAR`, mode `503` | `FILE_TYPE_PIPE` (3) | disk-type |
+| Invalid stdout only | 4648 | `FILE_TYPE_CHAR`, mode `503` | `type=0`, `ERROR_INVALID_HANDLE` (6) | `FILE_TYPE_CHAR`, mode `7` |
 
-| Stream | PID=29112 | PID=26984 |
-|---|---|---|
-| STDIN | `type=2`, console=1, mode `503` | `type=2`, console=1, mode `503` |
-| STDOUT | `type=2`, console=1, mode `7` | `type=2`, console=1, mode `7` |
-| STDERR | `type=2`, console=1, mode `7` | `type=2`, console=1, mode `7` |
+Additional failing processes (e.g. PIDs 1680, 18008, 33844, 16180, 21836) often showed valid console stdin and stdout with disk-type stderr (sometimes handle `0x08`). PID=23884 showed invalid stdout/stderr without extended error fields; the child was alive and executing.
 
-These post-correction observations are **preliminary** and do not replace formal acceptance testing (see section 8).
+An earlier stdin-only signature: disk-type stdin (`GetFileType` = 1), failed `GetConsoleMode`, immediate `std::cin` EOF—see table in section 4 above.
+
+#### After Correction 1 only (pipe-handle ownership)
+
+Two launches (PIDs 29112, 26984) showed `FILE_TYPE_CHAR` and working `GetConsoleMode` on all three streams. Intermittent asymmetric failures could still occur; Correction 1 alone did not establish acceptance.
+
+#### After Correction 2 (`STARTF_USESTDHANDLES` + empty `hStd*`)
+
+Repeated manual Windows IDE tests (standalone Build and Run, FLTK GUI debugging, Stop, project closure/switching, and other Run/debug combinations) produced **eight consecutive** healthy children:
+
+PIDs: **29260, 27920, 29616, 9556, 9528, 5888, 32224, 30364**.
+
+For every process above, all three streams:
+
+| Stream | `GetFileType` | `GetConsoleMode` | Mode |
+|---|---|---|---|
+| STDIN | 2 (`FILE_TYPE_CHAR`) | success | `503` |
+| STDOUT | 2 (`FILE_TYPE_CHAR`) | success | `7` |
+| STDERR | 2 (`FILE_TYPE_CHAR`) | success | `7` |
+
+No Windows API errors were reported in these captures (**24 of 24** standard handles valid console handles). Practical interactive I/O also succeeded under varied conditions in the user's testing. This is **manually runtime-verified** evidence, not an automated regression suite; it does not mathematically prove the failure can never recur.
 
 ## 5. Source-review findings (not independently runtime-verified)
 
@@ -104,7 +127,8 @@ These are findings reported by Cursor from repository inspection. Recheck agains
 ### Standalone ConPTY launch
 
 - `CompilerGCC::DoRunQueue`: `BeginRunSession` -> `LaunchOnPty` -> `ActivateRunSession` -> create `WinRunProcessTracker` in the restored tree examined.
-- `ConPtyTerminalSessionWin::LaunchCore` uses private pipes, `CreatePseudoConsole`, `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, `EXTENDED_STARTUPINFO_PRESENT`, and `CreateProcessW` with `bInheritHandles = FALSE`; no explicit `STARTF_USESTDHANDLES` in that source review. **Update (section 9):** the pre-correction implementation incorrectly retained the ConPTY-side pipe handles until `Close()`; that defect is corrected in the current tree.
+- **Historical (pre–Correction 2):** `LaunchCore` matched the general Microsoft pseudoconsole sample: `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, `EXTENDED_STARTUPINFO_PRESENT`, `CreateProcessW` with `bInheritHandles = FALSE`, and **no** `STARTF_USESTDHANDLES`. See sections 9–10 for corrections.
+- **Current tree (`LaunchCore`, verified):** `STARTUPINFOEX` with `cb = sizeof(STARTUPINFOEX)`; `dwFlags = STARTF_USESTDHANDLES`; `hStdInput`, `hStdOutput`, `hStdError` explicitly `nullptr`; attribute list with `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`; `CreateProcessW` with `bInheritHandles = TRUE`, `EXTENDED_STARTUPINFO_PRESENT | extraCreateFlags`; post-success `CloseHandle` on ConPTY-side pipe ends (Correction 1). Pipe orientation and reader-thread ordering unchanged. Host ConPTY pipes are created with default `CreatePipe` (non-inheritable ends retained as `m_pipeWrite` / `m_pipeRead`).
 - `WinRunProcessTracker` polls `WaitForExit(0)` against the real child process handle. It reports exit on `WAIT_OBJECT_0`, not timeout/failure. `LaunchOnPty` may return placeholder PID `1` to compiler bookkeeping; do not confuse this with the actual child PID.
 - A live child with active compiler tracking can coexist with an output problem. A missing display is not evidence of a killed process.
 
@@ -131,34 +155,59 @@ These are findings reported by Cursor from repository inspection. Recheck agains
 - Raw-byte transport restructuring and UI-thread dispatch were investigated/attempted but did not establish a durable fix. Current Git state may have reverted some experiments. Use `git status`, `git log`, and `git diff` to establish baseline.
 - Added parser self-tests changed no production parser logic and passed; apparent improvements were not consistently repeatable.
 
-## 7. Current working hypothesis and unanswered questions
+## 7. Standard-handle startup investigation, hypotheses, and status
 
-**Highest-priority question (partially addressed):** Why does the child created after FLTK debug + project close sometimes begin with incorrect standard handles (`FILE_TYPE_DISK` stdin, immediate `std::cin` EOF, and/or invalid stdout/stderr), while a healthy ConPTY child has `FILE_TYPE_CHAR` and working `GetConsoleMode` on all three streams?
+### Original launch configuration vs Windows Terminal reference
 
-**Assessment after pipe-handle correction (see section 9):**
+| Item | Pre–Correction 2 `LaunchCore` | Windows Terminal `ConPtyTests.cpp` `AttachPseudoConsole` | Current `LaunchCore` |
+|---|---|---|---|
+| `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` | Yes | Yes | Yes |
+| `EXTENDED_STARTUPINFO_PRESENT` | Yes | Yes | Yes |
+| `STARTF_USESTDHANDLES` | No | Yes | Yes |
+| Explicit `hStd*` | N/A | Null (zero-init) | `nullptr` on all three |
+| `bInheritHandles` | `FALSE` | `TRUE` | `TRUE` |
+
+### Plausible mechanism (inferred, not kernel-proven)
+
+When `STARTF_USESTDHANDLES` is omitted, Windows process creation **may** populate the child's standard-handle entries from **parent process state** (documented API behavior and community/OS startup analysis; not direct observation inside the kernel). Pseudoconsole attachment may subsequently replace **some** entries with console handles. That could explain **mixed** valid console handles alongside invalid, disk-type, or pipe-type handles per stream.
+
+**Do not** present selective per-stream replacement as a proven Windows-internal root cause. Distinguish:
+
+- **Documented / reference API behavior** — MS pseudoconsole sample vs Terminal test divergence; `STARTF_USESTDHANDLES` semantics in [STARTUPINFOW](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/ns-processthreadsapi-startupinfow).
+- **Runtime measurements** — section 4 asymmetric cases; section 4 post–Correction 2 healthy runs.
+- **Inferred mechanism** — parent std-handle duplication / partial ConPTY rewiring explains observations but was **not** verified in the kernel.
+
+Measurements at `main()` reflect loader, pseudoconsole attach, and MinGW CRT initialization combined; they do not isolate the instant after `CreateProcessW` returns.
+
+### Classification summary (current)
 
 | Finding | Classification |
 |---|---|
-| Host retained unnecessary ConPTY pipe handles contrary to Microsoft ownership guidance | **Source-confirmed** |
-| Minimal correction releases those handles after successful `CreateProcessW` | **Source-confirmed** |
-| Two subsequent children (PIDs 29112, 26984) had valid stdin/stdout/stderr console handles | **Runtime-observed** |
-| Handle-lifetime correction may reduce or eliminate intermittent startup failures | **Hypothesis** (not proof) |
-| Precise mechanism linking retained host pipe references to invalid *child* standard-handle initialization | **Unresolved** |
+| Correction 1: ConPTY-side pipe release after `CreateProcessW` | **Source-confirmed** |
+| Correction 2: `STARTF_USESTDHANDLES` + null `hStd*`, `bInheritHandles = TRUE` | **Source-verified implementation** |
+| Pre-correction asymmetric child std-handle failures | **Direct runtime evidence (user)** |
+| Eight consecutive healthy launches after Correction 2 | **Manually runtime-verified** |
+| Pipe-handle correction sufficient to fix child std-handle startup | **Disproven** (failures persisted until Correction 2) |
+| Precise Windows-internal causal mechanism | **Inferred / unresolved** |
+| Practical assessment for v4.5 Program Console | **Provisional pass** (manual acceptance) |
 
-Microsoft's documentation does **not** state that retained host pipe references cause partially initialized child standard handles. The pipe-reference issue primarily explains broken-channel detection, EOF behavior on pipes, synchronous I/O shutdown, and resource lifetime—not, by itself, disk-type stdin or `ERROR_INVALID_HANDLE` on stdout/stderr at child startup.
+### Remaining limitations (unchanged scope)
 
-Still investigate, without assuming a single cause:
+1. The precise Windows-internal cause of asymmetric initialization was not proven.
+2. Improvement evidence is manual acceptance, not automated regression tests.
+3. The original failure was intermittent; future recurrence cannot be categorically excluded.
+4. FLTK debug + project closure correlates with failure; link to parent std-handle state remains **inferred**.
+5. Corrections 1 and 2 address **different** technical concerns (host pipe lifetime vs child std-handle initialization policy).
 
-1. Is the exact `CreateProcessW`/pseudoconsole attachment path identical in successful and failing runs (same `LaunchCore` code path after correction)?
-2. What is the actual object behind failing stdin when `GetFileType` is `FILE_TYPE_DISK`? Use `GetFinalPathNameByHandleW` or equivalent; do not infer from numeric handle alone.
-3. **Partially resolved:** ConPTY-side pipe ends were **not** closed after `CreateProcessW` before the correction (section 9). Host-side ends were correct.
-4. Does project close after GUI debugging change launch context (environment, IDE state) independent of ConPTY handle ownership?
-5. Are missing output, stdin-EOF, and invalid stdout/stderr separate manifestations? Keep distinct until a common cause is demonstrated.
-6. Repeated Experiment B after the correction: record pass/fail counts and child-side handle dumps; do not claim fix from isolated successes.
+### Release implication (evidence only)
+
+This investigation **supports** Code::Blocks v4.5 Windows Program Console stabilization. The user has **provisionally accepted** Correction 2 based on repeated manual testing. This report does **not** publish v4.5 or modify release-mapping or technical plans.
 
 ## 8. Manual acceptance checklist
 
-Use the rebuilt `codeblocks.dll` / deployment tree that includes the `LaunchCore` correction. Record actual results; the historical failure was **intermittent**.
+Use the rebuilt `codeblocks.dll` / deployment tree that includes **both** `LaunchCore` corrections (sections 9–10). Record actual results; the historical failure was **intermittent**.
+
+**Post–Correction 2 (reported):** Eight consecutive healthy child-handle captures and successful practical runs under varied IDE conditions (section 4). The original corruption **has not recurred** in those runs. Continued occasional Experiment B repetitions remain good practice for regression awareness; a single historical pass is weaker evidence than the reported eight-run streak.
 
 ### CONTROL A
 
@@ -191,7 +240,7 @@ Use the rebuilt `codeblocks.dll` / deployment tree that includes the `LaunchCore
 
 Record build configuration, Git commit, and child PID for each diagnostic capture.
 
-## 9. ConPTY host pipe-handle ownership defect and correction
+## 9. Correction 1 — ConPTY host pipe-handle ownership
 
 ### Source-confirmed defect (pre-correction behavior)
 
@@ -244,9 +293,66 @@ This is a **localized handle-ownership correction**, not a lifecycle redesign, c
 
 Original failures manifested at **child startup** (wrong handle types before interactive I/O). Examples included disk-type stdin with immediate `cin` EOF, valid stdin with invalid stdout/stderr, missing partial `cout`, and occasional fully correct runs.
 
-The documented pipe-reference defect aligns with **channel lifetime and teardown semantics** on the host. It does **not**, by itself, establish why a **new** child process sometimes initializes with invalid standard handles. Post-correlation runtime success on two PIDs is encouraging but must not be read as proof that the FLTK workflow defect is closed.
+The documented pipe-reference defect aligns with **channel lifetime and teardown semantics** on the host. It does **not**, by itself, establish why a **new** child process sometimes initializes with invalid standard handles. **Runtime tests after Correction 1 alone still showed invalid child standard handles**; Correction 1 must not be described as sufficient to fix the original startup failure.
 
-## 10. Engineering guardrails
+## 10. Correction 2 — explicit `STARTUPINFOEX` standard-handle initialization
+
+### Purpose
+
+Avoid leaving the child's standard-handle initialization dependent on **unspecified or undesirable parent standard-handle state** when the IDE (a GUI-subsystem process) spawns a console-subsystem child through ConPTY.
+
+This correction does **not** explicitly assign three ConPTY console handles in `STARTUPINFO`. With `STARTF_USESTDHANDLES` set and `hStd*` null, the child process parameters record empty standard handles; **pseudoconsole attachment** (`PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`) remains responsible for establishing the child's console session and console-class standard I/O.
+
+### Reference configuration
+
+[Windows Terminal `ConPtyTests.cpp`](https://github.com/microsoft/terminal/blob/main/src/winconpty/ft_pty/ConPtyTests.cpp), function `AttachPseudoConsole`:
+
+- `siEx.StartupInfo.dwFlags = STARTF_USESTDHANDLES` (comment: leave handles empty so none are inherited).
+- `CreateProcessW(..., bInheritHandles = true, EXTENDED_STARTUPINFO_PRESENT, ...)`.
+- Same pseudoconsole attribute list pattern as Code::Blocks.
+
+The general [Microsoft pseudoconsole session](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session) sample does not show `STARTF_USESTDHANDLES`; Terminal's test and related discussion document an intentional divergence for attach scenarios.
+
+### Source-verified implementation (current tree)
+
+**File:** `src/sdk/conpty_session_win.cpp`  
+**Function:** `ConPtyTerminalSessionWin::LaunchCore()`
+
+After `ZeroMemory` / `StartupInfo.cb = sizeof(STARTUPINFOEX)`:
+
+```cpp
+startupInfo.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+startupInfo.StartupInfo.hStdInput = nullptr;
+startupInfo.StartupInfo.hStdOutput = nullptr;
+startupInfo.StartupInfo.hStdError = nullptr;
+```
+
+`CreateProcessW` fifth parameter (`bInheritHandles`): **`TRUE`** (with source comment referencing MS docs / `STARTF_USESTDHANDLES`).
+
+Unchanged relative to the pre-experiment launcher:
+
+- `CreatePipe` orientation; `CreatePseudoConsole`; `UpdateProcThreadAttribute(..., PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, ...)`.
+- `createFlags = EXTENDED_STARTUPINFO_PRESENT | extraCreateFlags`.
+- Correction 1: `CloseHandle(hPipePtyIn)` and `CloseHandle(hPipePtyOut)` immediately after successful `CreateProcessW`.
+- Reader thread start after launch; no added sleeps, retries, or logging.
+
+### Why two corrections appear in history
+
+| Correction | Problem addressed | Child std-handle startup |
+|---|---|---|
+| 1 — Pipe ownership | Host references to ConPTY-side pipe ends | Independent justification; **not** sufficient for observed child corruption |
+| 2 — `STARTF_USESTDHANDLES` | Policy for child std-handle slots at `CreateProcessW` | Followed by reported eight consecutive healthy handle dumps |
+
+## 11. Investigation chronology (concise)
+
+1. Intermittent FLTK-debug → project-close → standalone Run failures; misleading UI-only interpretations ruled out via child-side probes.
+2. Negative findings retained: no ConPTY on FLTK GUI debug path; no Arduino cross-talk; cleaner/dispatch/raw-byte experiments insufficient (section 6).
+3. Correction 1: Microsoft-documented pipe-handle release; partial healthy runs; failures persisted.
+4. Startup investigation: MS sample vs Terminal `AttachPseudoConsole`; inferred parent std-handle / partial attach mechanism (section 7).
+5. Correction 2: bounded experiment aligning with Terminal reference.
+6. Manual acceptance: eight consecutive all-stream healthy diagnostics; provisional pass (section 4, 7).
+
+## 12. Engineering guardrails
 
 - Preserve a known-good Git commit and exact manual reproduction steps.
 - Use small, reversible experiments; `git restore .` discards uncommitted tracked-file changes, while `git revert` preserves committed history.
