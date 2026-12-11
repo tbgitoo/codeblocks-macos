@@ -51,6 +51,325 @@ GuiAppType <- 1; // Default to Dialog. 0-Dialog, 1-Frame
 AddlLibList <- _T(""); // Contains the complete list
 multi_thread_dynamic <- true; //Default to Multi-thread. For MSVC only.
 
+// macOS Homebrew wxWidgets (v4.6 M2)
+WxMacPrefix     <- _T("");
+WxMacConfig     <- _T("");
+WxMacVersionString <- _T("");
+WxMacState      <- _T("");
+WxMacAccess     <- _T("");
+WxMacExecutable <- _T("");
+
+function WxReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function WxMacClear()
+{
+    WxMacPrefix        = _T("");
+    WxMacConfig        = _T("");
+    WxMacVersionString = _T("");
+}
+
+function WxMacRunConfig(args)
+{
+    return IO.ExecuteAndGetOutputAndError(_T("\"") + WxMacConfig + _T("\" ") + args, true);
+}
+
+function WxMacOutputLooksLikeFailure(output)
+{
+    if (output.IsEmpty())
+        return true;
+    local lower = output.Lower();
+    if (lower.Find(_T("no such file")) != -1)
+        return true;
+    if (lower.Find(_T("command not found")) != -1)
+        return true;
+    if (lower.Find(_T("permission denied")) != -1)
+        return true;
+    if (output.Find(_T("sh:")) == 0 || output.Find(_T("/bin/sh:")) == 0)
+        return true;
+    return false;
+}
+
+// IO.ExecuteAndGetOutputAndError returns combined stdout/stderr only; Squirrel
+// cannot read the process exit code. Validation uses nonempty, plausible output.
+function WxMacValidateConfig()
+{
+    local versionOut = WxMacRunConfig(_T("--version"));
+    if (WxMacOutputLooksLikeFailure(versionOut))
+        return _("wx-config --version returned no usable output.");
+
+    local nl = versionOut.Find(_T("\n"));
+    if (nl != -1)
+        versionOut = versionOut.Mid(0, nl);
+    if (!versionOut.Matches(_T("^3\\.[0-9]+(\\.[0-9]+)?")))
+        return _("wx-config --version did not report a recognizable wxWidgets 3.x version.");
+
+    local cxxflags = WxMacRunConfig(_T("--cxxflags"));
+    if (WxMacOutputLooksLikeFailure(cxxflags))
+        return _("wx-config --cxxflags returned no usable output.");
+    if (cxxflags.Find(_T("-I")) == -1 && cxxflags.Find(_T("-isystem")) == -1)
+        return _("wx-config --cxxflags did not report plausible include flags.");
+
+    local libs = WxMacRunConfig(_T("--libs"));
+    if (WxMacOutputLooksLikeFailure(libs))
+        return _("wx-config --libs returned no usable output.");
+    if (libs.Find(_T("-lwx")) == -1 && libs.Find(_T("-framework")) == -1)
+        return _("wx-config --libs did not report plausible wxWidgets linkage flags.");
+
+    WxMacVersionString = versionOut;
+    WxMacSyncVersionState();
+    return _T("");
+}
+
+function WxMacSyncVersionState()
+{
+    if (WxMacVersionString.Matches(_T("^3\\.0(\\.[0-9]+)?")))
+        WxVersion = 0;
+    else if (WxMacVersionString.Matches(_T("^3\\.1(\\.[0-9]+)?")))
+        WxVersion = 1;
+    else if (WxMacVersionString.Matches(_T("^3\\.2(\\.[0-9]+)?")))
+        WxVersion = 2;
+    else if (WxMacVersionString.Matches(_T("^3\\.[0-9]+(\\.[0-9]+)?")))
+        WxVersion = 3;
+    else
+        WxVersion = 2;
+
+    if (WxVersion == 0)
+        LibWxVer = _T("3.0");
+    else if (WxVersion == 1)
+        LibWxVer = _T("3.1");
+    else if (WxVersion == 2)
+        LibWxVer = _T("3.2");
+    else
+        LibWxVer = _T("3.3");
+}
+
+// Empty string means wx-widgets is ready. Any other string blocks the wizard.
+function WxMacPrefixDecision(prefix)
+{
+    WxMacClear();
+    if (prefix.IsEmpty() || prefix.Find(_T("/")) != 0)
+        return _("wxWidgets' Homebrew prefix is not a directory. This wizard will not continue.");
+
+    WxMacPrefix = prefix;
+    local config = prefix + _T("/bin/wx-config");
+    if (!IO.FileExists(config))
+        return _("Homebrew wxwidgets is installed, but bin/wx-config is not under ") + prefix + _T(".");
+
+    WxMacConfig = config;
+    local validate = WxMacValidateConfig();
+    if (!validate.IsEmpty())
+    {
+        WxMacClear();
+        return validate;
+    }
+    return _T("");
+}
+
+function WxMacBlockReason()
+{
+    local report = Wizard.MacBrewFormula(_T("wxwidgets"));
+    WxMacState      = WxReportField(report, _T("state"));
+    WxMacAccess     = WxReportField(report, _T("access"));
+    WxMacExecutable = WxReportField(report, _T("executable"));
+
+    if (WxMacState.Matches(_T("installed")))
+        return WxMacPrefixDecision(WxReportField(report, _T("prefix")));
+
+    WxMacClear();
+    if (WxMacState.Matches(_T("missing")))
+        return _("Homebrew reports that wxwidgets is not installed. This wizard will not continue.");
+    if (WxMacState.Matches(_T("brew_unavailable")))
+        return _("Homebrew could not be used. This wizard will not continue.");
+    return _("Homebrew could not be asked about wxwidgets. This wizard will not continue.");
+}
+
+function WxMacVersionPageText()
+{
+    return _("The wizard detected wxWidgets through Homebrew.\n\n") +
+           _("Detected version: ") + WxMacVersionString + _T("\n") +
+           _("wx-config: ") + WxMacConfig + _T("\n\n") +
+           _("Click Next to continue.");
+}
+
+function WxMacPageText(reason)
+{
+    local text = _("This wxWidgets wizard can use the Homebrew formula \"wxwidgets\".\n") +
+                 _("Code::Blocks does not install Homebrew.\n\n");
+
+    if (WxMacAccess.Matches(_T("works")))
+    {
+        text = text + _("Homebrew\n    Found: ") + WxMacExecutable +
+               _T("\n    Access from Code::Blocks: OK\n\n");
+    }
+    else if (WxMacAccess.Matches(_T("present_unusable")))
+    {
+        text = text + _("Homebrew\n    Found: ") + WxMacExecutable +
+               _T("\n    Access from Code::Blocks: failed\n") +
+               _("That executable was left in place.\n\n");
+    }
+    else
+        text = text + _("Homebrew\n    Not detected\n\n");
+
+    if (WxMacState.Matches(_T("missing")))
+        text = text + _("wxwidgets\n    Not installed\n\n");
+    else if (WxMacAccess.Matches(_T("works")) && !reason.IsEmpty())
+        text = text + reason + _T("\n\n");
+
+    text = text + _("No project is created from this page.\n");
+    if (WxMacState.Matches(_T("missing")))
+        text = text + _("Press Next to install the wxwidgets formula with Homebrew.\n") +
+                      _("Cancel on that dialog does not start the install.\n") +
+                      _("Use Cancel on this page to close the wizard.\n");
+    else if (WxMacAccess.Matches(_T("works")))
+        text = text + _("Use Cancel to close the wizard.\n");
+    else
+        text = text + _("Press Next to choose an existing brew executable, or to open https://brew.sh.\n") +
+                      _("Use Cancel to close the wizard.\n");
+    return text;
+}
+
+function WxMacRegisterIntroPages()
+{
+    local reason = WxMacBlockReason();
+    if (!reason.IsEmpty())
+        Wizard.AddInfoPage(_T("WxMacDiag"), WxMacPageText(reason));
+    else
+        Wizard.AddInfoPage(_T("WxMacVersion"), WxMacVersionPageText());
+}
+
+function WxMacConsiderBrew(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+    local report = Wizard.MacBrewTry(path, true);
+    if (WxReportField(report, _T("access")).Matches(_T("works")))
+    {
+        GetConfigManager().Write(_T("/macos/homebrew/executable"), path);
+        return _T("");
+    }
+    return _("That file did not pass brew --version, so it was not remembered.") +
+           _T("\n\n") + WxReportField(report, _T("executable")) +
+           _T("\n") + WxReportField(report, _T("version"));
+}
+
+function WxMacOfferInstall()
+{
+    local explanation = _("This wizard needs wxWidgets.\n\n") +
+                        _("Code::Blocks will ask Homebrew to install the formula \"wxwidgets\".\n") +
+                        _("Nothing is installed until you choose Install wxWidgets using Homebrew.\n") +
+                        _("Cancel on this dialog does not start Homebrew.");
+    local report = Wizard.MacBrewInstall(_T("wxwidgets"), explanation,
+                                         _("Install wxWidgets using Homebrew"));
+    if (WxReportField(report, _T("success")).Matches(_T("1")))
+    {
+        local reason = WxMacBlockReason();
+        if (reason.IsEmpty())
+        {
+            ShowMessage(WxMacVersionPageText());
+            return true;
+        }
+        ShowMessage(WxMacPageText(reason));
+        return false;
+    }
+    if (WxReportField(report, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The install was stopped and is not treated as successful. No project was created."));
+        return false;
+    }
+    if (WxReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The install was stopped. That does not undo files Homebrew may already have written. No project was created."));
+        return false;
+    }
+    if (WxReportField(report, _T("launched")).Matches(_T("1")))
+        ShowError(_("Homebrew did not finish successfully. wxwidgets was not marked installed. No project was created.\n\n") +
+                  WxReportField(report, _T("output")));
+    return false;
+}
+
+function OnLeave_WxMacDiag(fwd)
+{
+    if (!fwd)
+        return true;
+    if (WxMacBlockReason().IsEmpty())
+    {
+        ShowMessage(WxMacVersionPageText());
+        return true;
+    }
+
+    if (!WxMacAccess.Matches(_T("works")))
+    {
+        local choice = Wizard.MacBrewChoice(
+            _("Code::Blocks will not install Homebrew.\n\nChoose an existing brew executable, or open the Homebrew site."),
+            _("Help me find Homebrew"),
+            _("Installation instructions"));
+        if (choice == 1)
+        {
+            local picked = IO.SelectFile(_("Choose the brew executable"), _T(""), _("All files (*)|*"));
+            local rejected = WxMacConsiderBrew(picked);
+            if (!rejected.IsEmpty())
+                ShowError(rejected);
+        }
+        else if (choice == 2)
+            wxLaunchDefaultBrowser(_T("https://brew.sh"), 0);
+
+        if (WxMacBlockReason().IsEmpty())
+        {
+            ShowMessage(WxMacVersionPageText());
+            return true;
+        }
+        return false;
+    }
+
+    if (WxMacState.Matches(_T("missing")))
+        return WxMacOfferInstall();
+    return false;
+}
+
+function WxMacAllowForward()
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+    local reason = WxMacBlockReason();
+    if (reason.IsEmpty())
+        return true;
+    ShowError(reason);
+    return false;
+}
+
+function OnLeave_ProjectPathPage(fwd)
+{
+    if (fwd)
+        return WxMacAllowForward();
+    return true;
+}
+
+function OnLeave_BuildTargetPage(fwd)
+{
+    if (fwd)
+        return WxMacAllowForward();
+    return true;
+}
+
+function OnLeave_CompilerPage(fwd)
+{
+    if (fwd)
+        return WxMacAllowForward();
+    return true;
+}
+
 
 function BeginWizard()
 {
@@ -68,10 +387,13 @@ function BeginWizard()
                           _("When you're ready to proceed, please click \"Next\"...");
 
         Wizard.AddInfoPage(_T("WxIntro"), intro_msg);
-        Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"),
-                                              _("Please select the wxWidgets version you want to use"),
-                                              _T("wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3"),
-                                              WxVersion); // select wxwidgets version
+        if (PLATFORM == PLATFORM_MAC)
+            WxMacRegisterIntroPages();
+        else
+            Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"),
+                                                  _("Please select the wxWidgets version you want to use"),
+                                                  _T("wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3"),
+                                                  WxVersion); // select wxwidgets version
         Wizard.AddProjectPathPage();
         Wizard.AddPage(_T("WxProjDetails"));
         Wizard.AddPage(_T("WxGuiSelect"));
@@ -99,10 +421,13 @@ function BeginWizard()
                           _("When you 're ready to proceed, please click \"Next\"...");
 
         Wizard.AddInfoPage(_T("WxIntro"), intro_msg);
-        Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"),
-                                              _("Please select the wxWidgets version you want to use."),
-                                              _T("wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3"),
-                                              WxVersion); // select wxwidgets version
+        if (PLATFORM == PLATFORM_MAC)
+            WxMacRegisterIntroPages();
+        else
+            Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"),
+                                                  _("Please select the wxWidgets version you want to use."),
+                                                  _T("wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3"),
+                                                  WxVersion); // select wxwidgets version
         if (PLATFORM == PLATFORM_MSW)
             Wizard.AddGenericSelectPathPage(_T("WxPath"), wxpath_msg, _("wxWidgets' location:"), _T("$(#wx)"));
 
@@ -492,6 +817,8 @@ function OnEnter_WxConfUnix(fwd)
 
 function OnLeave_WxConfUnix(fwd)
 {
+    if (fwd && PLATFORM == PLATFORM_MAC && !WxMacAllowForward())
+        return false;
     if (fwd)
     {
         ChoiceWxUnixLib = Wizard.GetRadioboxSelection(_T("m_radioBoxWxChoice"));
