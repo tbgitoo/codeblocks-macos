@@ -2,7 +2,7 @@
 
 **Status: PLANNING.** Implementation not started. No milestone in this document is marked DONE unless explicitly noted as prior investigation evidence.
 
-**Guiding question:** what is the smallest coherent change that makes the existing wxWidgets project wizard produce a project that builds, links, and runs on a modern Homebrew-based Apple Silicon Mac— including wxSmith and wxFormBuilder paths—without manual repair, while leaving Windows and Linux wizard behaviour unchanged?
+**Guiding question:** what is the smallest coherent change that makes the existing wxWidgets project wizard produce a project that builds, links, and runs on a modern Homebrew-based Apple Silicon Mac— including **wxSmith** projects—without manual repair, while leaving Windows and Linux wizard behaviour unchanged?
 
 **Platform scope:** macOS (Apple Silicon) implementation only. **v4.6.1** — Windows wizard modernization. **Linux** — deferred.
 
@@ -13,31 +13,55 @@ Upstream baseline remains Code::Blocks trunk **r14050** / IDE **25.03**, consist
 
 ---
 
+## 1. Approved architecture (unchanged)
+
+- Homebrew supplies **external** wxWidgets; Code::Blocks does not bundle wx or Homebrew.
+- Ordinary **C++ compiler profile**; no wx-specific compiler profile.
+- **Scripted wizard** (`wxwidgets/wizard.script`); no new build system.
+- Reuse existing **`Wizard.MacBrew*`** and `IO.ExecuteAndGetOutputAndError` infrastructure.
+- Generated projects use **absolute `wx-config` path** in backtick compiler/linker options.
+- **Remove** obsolete macOS **Rez** post-build commands from new projects.
+- **Windows and Linux** wizard behaviour preserved (v4.6.1 / deferred for enhancements there).
+- **No** SDK changes to `cbExpandBackticks` unless wizard-local repair is proved insufficient (not assumed).
+
+---
+
 ## 2. Scope and exclusions
 
 ### In scope (v4.6)
 
 - Scripted Wizard **wxWidgets project** and **wxWidgets target** entries (`config.script` registers `wxwidgets`; files under `src/plugins/scriptedwizard/resources/wxwidgets/`).
-- macOS-only branches inside `wizard.script` (and wizard UI only if a macOS diagnostic page is required), following FLTK/GTK patterns.
+- macOS-only branches inside `wizard.script` (and wizard UI only if a macOS diagnostic or version display page is required), following FLTK/GTK **Homebrew flow** patterns where applicable—but **not** FLTK-style `include/...` tree checks for wx.
 - Homebrew **wxWidgets** detection, optional explicit install via existing `Wizard.MacBrew*` APIs (`macbrew.h`, `wiz.cpp`).
-- Generated project **compiler/linker options** using an **absolute** `wx-config` path and validated flags.
+- **`wx-config` as authoritative** for install validation and for generated **compiler/linker** backtick options.
 - Removal of **obsolete macOS Rez** post-build commands from generated projects.
-- Acceptance on the tested Apple Silicon Mac (Homebrew wx 3.2.10, wxSmith plugin built and loaded).
+- **wxSmith:** preserve integration; **Build → Run** for wxSmith-generated projects (plugin already verified manually on test Mac).
+- Acceptance on the tested Apple Silicon Mac (observed wx **3.2.10** via Homebrew; do not hardcode that version in code).
 
 ### Out of scope
 
 - Windows wizard changes (**v4.6.1**).
 - Linux wizard changes.
 - wxSmith plugin port, packaging policy, or contrib build defaults (prerequisite only).
+- **wxFormBuilder modernization** (see section 7 and deferred note below).
 - New compiler profiles, bundled wxWidgets/Homebrew, CMake/Meson/Xcode generation.
-- SDK changes to `cbExpandBackticks` unless implementation proves wizard-local repair is insufficient (**decision J** — rejected unless evidenced).
-- Global PATH management subsystem (**decision H**).
-- Redesign of wizard pages shared with Windows (version list, GUI builder choice, PCH, empty project) except narrowly scoped macOS additions.
+- SDK changes to `cbExpandBackticks` unless implementation proves wizard-local repair is insufficient.
+- Global PATH management subsystem.
 - `src/templates/common/*` legacy wx templates.
+
+### wxFormBuilder — deferred (not v4.6 work)
+
+- **Preserve** the existing wizard option, templates (`wxfb/`), and `SubstituteMacros` / `GetFilesDir` behaviour.
+- **Do not** install, bundle, launch, or associate `.fbp` with wxFormBuilder.
+- **Do not** modify wxFormBuilder integration code for v4.6.
+- If the **common** wx-config compiler/linker repair allows an existing wxFormBuilder-generated sample to build, that is a side effect only—not a milestone or acceptance requirement.
+
+**Possible future enhancement (not approved; no version assigned):**  
+*Investigate external wxFormBuilder integration, particularly whether `.fbp` files are automatically associated with wxFormBuilder on macOS and Windows. If not, consider a lightweight mechanism to open generated `.fbp` files in the external application.*
 
 ### Compatibility rule
 
-**Preserve existing Windows and Linux behaviour.** Any edit to shared functions (`SetupProject`, `SetupTarget`, `SubstituteMacros`, `BeginWizard`, …) must gate macOS-specific logic on `PLATFORM == PLATFORM_MAC` and must not alter `PLATFORM == PLATFORM_MSW` branches or generic non-Mac Unix paths unless the change is provably neutral (e.g. moving code into a macOS-only function called before the existing branch).
+**Preserve existing Windows and Linux behaviour.** macOS-specific logic must use `PLATFORM == PLATFORM_MAC` (or mac-only page registration in `BeginWizard`). Do not alter `PLATFORM == PLATFORM_MSW` branches or generic non-Mac Unix paths unless the change is provably neutral.
 
 ---
 
@@ -50,22 +74,30 @@ The following is **established evidence** (manual observation or repository insp
 | Item | Value |
 |------|--------|
 | `wx-config` | `/opt/homebrew/bin/wx-config` |
-| Version | **3.2.10** (do **not** assume 3.3 is installed) |
+| Version (`wx-config --version`) | **3.2.10** (observed; do **not** assume 3.3 or encode 3.2 in generated flags) |
 | Terminal | `wx-config --cxxflags` and `wx-config --libs` succeed |
 
-### wxSmith (prerequisite — not the v4.6 implementation task)
+**Homebrew layout (observed — not Windows-style tree):**  
+`wx-config --cxxflags` returns include paths such as:
+
+- `/opt/homebrew/include/wx-3.2`
+- `/opt/homebrew/lib/wx/include/osx_cocoa-unicode-3.2`
+
+Do **not** validate macOS installs by checking `<prefix>/include/wx/wx.h` only. **`wx-config` output is the contract.**
+
+### wxSmith (prerequisite — not porting work)
 
 - wxSmith contrib plugin builds and loads on Apple Silicon.
 - wxSmith menu appears; wizard can generate wxSmith projects.
 - Generated `.wxs` opens in the visual editor with expected controls.
-- **Generated application compilation remains broken** (same root cause as non-wxSmith projects).
+- **Generated application compilation remains broken** (wx compiler/linker configuration; same root cause as non-wxSmith projects).
 
 ### Compilation failure (ordinary / wxSmith projects)
 
 - `.cbp` contains `` `wx-config --cflags` `` and `` `wx-config --libs` `` (project-level default Unix path).
 - Build log shows `clang++` with `-Weverything`, `-g`, `-arch arm64` only — **no** wx include/lib flags.
 - Error: `fatal error: 'wx/app.h' file not found`.
-- `-Weverything` comes from `WarningsOn` → `common_functions.script` for the `clang` compiler profile (~49–51), explaining one flag that **does** appear.
+- `-Weverything` comes from `WarningsOn` → `common_functions.script` for the `clang` compiler profile (~49–51).
 
 ### Backtick expansion (repository facts)
 
@@ -86,9 +118,8 @@ The following is **established evidence** (manual observation or repository insp
 GTK and FLTK wizards use:
 
 - `Wizard.MacBrewFormula(formula)` → parse `state`, `prefix`, `access`, `executable` fields.
-- Prefix validation → absolute tool path inside backticks (`GtkMacPkgConfig`, `FLTKMacConfig`).
+- Absolute configuration-tool path inside backticks (`GtkMacPkgConfig`, `FLTKMacConfig`).
 - `Wizard.MacBrewInstall` after explicit user consent; `Wizard.MacBrewChoice` / `Wizard.MacBrewTry` for brew discovery.
-- Diagnostic info page blocking project creation until dependency is usable.
 
 wxWidgets wizard **currently has no** `PLATFORM_MAC` Homebrew block (`grep` shows only Rez at ~977).
 
@@ -112,7 +143,8 @@ Installed tree: `templates/wizard/wxwidgets/` (`Makefile.am`: `wizard.script`, `
 | Order | Page | Platforms |
 |-------|------|-----------|
 | Intro | `WxIntro` | all |
-| Version | `wxVersionPage` — choices 3.0 / 3.1 / 3.2 / 3.3 (`WxVersion` 0–3) | all |
+| Version | `wxVersionPage` — choices 3.0 / 3.1 / 3.2 / 3.3 (`WxVersion` 0–3) | **MSW + non-Mac Unix** (unchanged) |
+| | *macOS v4.6:* version page **replaced or skipped** — see section 5 | **macOS only** |
 | Path | Project path | all |
 | Details | `WxProjDetails` | all |
 | GUI | `WxGuiSelect` — None / wxSmith / wxFormBuilder; Dialog / Frame | all |
@@ -121,9 +153,9 @@ Installed tree: `templates/wizard/wxwidgets/` (`Makefile.am`: `wizard.script`, `
 | Windows config | `WxConf`, `WxConfAdvOpt`, `WxAddLib`, `WxAddLibMono` | **MSW only** |
 | Unix config | `WxConfUnix` — default vs advanced lib + PCH + empty | **non-MSW** (~86–87) |
 
-**Target wizard (`wizTarget`):** same pattern without project path/details/GUI pages (~95–121).
+**Target wizard (`wizTarget`):** same pattern without project path/details/GUI pages (~95–121); apply the same **macOS version policy** in the target-only flow.
 
-**macOS today:** no wx install location page; no Homebrew diagnostic page. Unix users only see `WxConfUnix` (radio: default vs advanced, `wizard.xrc` ~91–112).
+**macOS today:** no wx install location page; no Homebrew diagnostic page; full **wxVersionPage** still registered for all platforms.
 
 ### GUI builder (`OnLeave_WxGuiSelect`, ~197–216)
 
@@ -131,114 +163,140 @@ Installed tree: `templates/wizard/wxwidgets/` (`Makefile.am`: `wizard.script`, `
 |--------------|---------|--------|
 | 0 | None | — |
 | 1 | wxSmith | Requires `WxsAddWxExtensions` in Squirrel root (~203–208) |
-| 2 | wxFormBuilder | — |
+| 2 | wxFormBuilder | Unchanged; no v4.6 integration work |
 
 wxSmith project files: `wxsmith/*.wxs` templates (`Makefile.am` ~41–46); `WxsAddWxExtensions` in `SetupProject` (~838–857).
 
-### Version selection (`OnLeave_wxVersionPage` / `OnLeave_WxConfUnix`)
+### Version selection (Windows / Linux — unchanged)
 
-Sets `LibWxVer` to `3.0` … `3.3` (~515–522) for **advanced** Unix `wx-config --version=` arguments in `SetupTarget` (~961–974).
+`OnLeave_wxVersionPage` / `OnLeave_WxConfUnix` set `LibWxVer` to `3.0` … `3.3` (~515–522) for **advanced** Unix `wx-config --version=` arguments in `SetupTarget` (~961–974).
 
 ### Path validation
 
-- **Windows:** `OnLeave_WxPath` checks `WxPath/include/wx/wx.h` (~229–232).
-- **macOS/Linux:** no path page; `WxPath` often empty on macOS.
+- **Windows:** `OnLeave_WxPath` checks `WxPath/include/wx/wx.h` (~229–232) — **unchanged in v4.6**.
+- **macOS:** no `WxPath` page; validation via **`wx-config`** only (section 5).
 
 ### Compiler/linker generation
 
-**`SetupProject(project)` (~617–637)** — non-MSW:
+**`SetupProject(project)`** runs target setup, warnings, wxSmith hooks, and more after the non-MSW wx-config block (~617–860). **v4.6 must not exit `SetupProject` early** — only patch the wxWidgets option-insertion sites (section 6).
+
+**Non-MSW today (~617–637):**
 
 | `ChoiceWxUnixLib` | Behaviour |
 |-------------------|-----------|
 | 0 (default) | Project-level `` `wx-config --cflags` `` + `` `wx-config --libs` `` (~626–627) |
 | 1 (advanced) | Skips project-level wx-config; per-target options added in `SetupTarget` (~958–974) |
 
-**Windows:** manual include/lib dirs and MSVC/MinGW flags from `WxPath` (~656+).
+**Windows:** manual include/lib dirs and MSVC/MinGW flags from `WxPath` (~656+) — **unchanged**.
 
 **`SetupTarget(target, is_debug)` (~898+):**
 
-- Target type console vs GUI (`DebugTarget` / `ReleaseTarget`).
-- Debug symbols / optimisations via shared helpers.
-- **Non-MSW advanced:** per-target backtick `wx-config` with `--version=`, static/unicode/debug (~958–974).
-- **`PLATFORM == PLATFORM_MAC`:** Rez post-build (~977–985) — **to remove in v4.6**.
+- Target type, debug/release, optimisations — **unchanged flow**.
+- **Non-MSW advanced (Linux):** per-target backtick `wx-config` with `--version=LibWxVer`, static/unicode/debug (~958–974) — **unchanged on Linux**.
+- **macOS v4.6:** absolute `WxMacConfig`; **no `--version=`**; optional advanced `--static` / `--unicode` / `--debug` only.
+- **`PLATFORM == PLATFORM_MAC`:** remove Rez post-build (~977–985).
 
-**`SubstituteMacros` (~1393+):** template directives `NONE` / `WXFB` / wxSmith file sets; no macOS-specific compile flags.
+**`SubstituteMacros` (~1393+):** template directives `NONE` / `WXFB` / wxSmith file sets — **no v4.6 code changes** for wxFormBuilder.
 
 ### Shared code paths at risk (compatibility checklist)
 
 | Function / region | MSW | Non-Mac Unix | macOS v4.6 plan |
 |-------------------|-----|--------------|-----------------|
-| `BeginWizard` | Unchanged pages | Unchanged pages | Add macOS-only pages / hooks |
-| `OnLeave_WxPath` | Unchanged | N/A (page absent) | N/A |
-| `SetupProject` `PLATFORM == PLATFORM_MSW` | Unchanged | — | — |
-| `SetupProject` `PLATFORM != PLATFORM_MSW` | — | Keep generic branch for Linux | **Early `PLATFORM_MAC` return path** using `WxMacConfig` |
-| `SetupTarget` Rez block | — | — | **Delete or guard off** for `PLATFORM_MAC` only |
-| `SetupTarget` advanced wx-config | — | Linux keeps current bare `wx-config` until Linux version | macOS uses absolute path |
+| `BeginWizard` | Unchanged pages | Unchanged pages | macOS: diag + **deterministic version UI**; skip/replace `wxVersionPage` only on Mac |
+| `OnLeave_WxPath` | Unchanged (`include/wx/wx.h`) | N/A | N/A |
+| `SetupProject` | Unchanged MSW branch | Unchanged Linux wx-config branch | **Inline macOS branch** only where options are added; **continue** through targets, templates, wxSmith, PCH, warnings |
+| `SetupTarget` Rez block | — | — | **Remove** for `PLATFORM_MAC` only |
+| `SetupTarget` advanced wx-config | — | Linux unchanged | macOS: absolute binary; **no** `--version=` |
 
 ---
 
-## 5. macOS dependency detection and installation policy
+## 5. macOS dependency detection, version policy, and installation
 
-### Design (mirror FLTK/GTK, decisions A–M)
+### wx-config–centric validation (not Windows tree checks)
 
-1. **Do not install Homebrew.** Use `MacBrewProbe` / saved `/macos/homebrew/executable` (`GetConfigManager`) like other wizards.
-2. **Formula token:** query Homebrew for the wxWidgets package that provides `wx-config`. On the tested machine this is the standard **`wxwidgets`** formula (implementer confirms with `Wizard.MacBrewFormula(_T("wxwidgets"))` during M1; document alternate versioned formulae e.g. `wxwidgets@3.2` only if M1 shows they are required on CI).
-3. **`WxMacPrefixDecision(prefix)`** (new, macOS-only):
-   - Require absolute prefix.
-   - Verify `include/wx/wx.h` under prefix (same contract as MSW path page).
-   - Resolve `prefix/bin/wx-config` (or `wx-config-3.2` if present — prefer the binary Homebrew actually installs; M1 records observed name).
-   - Set globals: `WxMacPrefix`, `WxMacConfig` (absolute), optionally `WxMacVersion` from parsed `wx-config --version` output.
-4. **`WxMacBlockReason()`** — call `Wizard.MacBrewFormula`; if `installed`, run prefix decision; else set blocking diagnostic (`missing`, `brew_unavailable`, …) matching FLTK field parsing (`FLTKReportField` pattern).
-5. **Wizard UI:** Add **`WxMacDiag`** info page when `PLATFORM == PLATFORM_MAC` early in `BeginWizard` (after intro or after version page — prefer **after intro, before project path**, so missing wx blocks before naming). Copy interaction model from `FLTKMacDiag` / `OnLeave_FLTKMacDiag` (`fltk/wizard.script` ~263–294):
-   - If dependency OK → proceed.
-   - If brew missing/unusable → `MacBrewChoice` / `MacBrewTry` / browser to brew.sh.
-   - If formula missing → `MacBrewInstall` with explicit consent; re-run `WxMacBlockReason()` on success.
-6. **Block project creation** when `WxMacBlockReason()` is non-empty (GTK pattern: diagnostic page text states no project is created from that page).
-7. **Version list vs installed wx:** Do not hardcode 3.2 in project flags. Use detected `wx-config` behaviour:
-   - **Default path:** `` `WxMacConfig --cxxflags` `` / `` `WxMacConfig --libs` `` without forcing `--version=` if unnecessary.
-   - **Advanced path:** keep `--version=LibWxVer` only if `IO.ExecuteAndGetOutputAndError` proves the selected wizard version matches or Homebrew supports that selector (M3 policy: if user picks 3.3 but install is 3.2.10, **block or warn on leave** of `wxVersionPage` / `WxConfUnix` on macOS — narrow policy to be chosen in M2).
-8. **Wizard-time validation (macOS):** After resolving `WxMacConfig`, run  
-   `IO.ExecuteAndGetOutputAndError("\"" + WxMacConfig + "\" --cxxflags", …)` and same for `--libs`  
-   (`sc_io.cpp` ~357 — already used by Arduino wizard). Require non-empty stdout containing `-I` (compiler) and evidence of link flags (e.g. `-l` or `-framework`). Failure → blocking message; do not generate `.cbp`.
+After Homebrew reports wxWidgets is installed (or after user-consented install):
+
+1. **Locate** the actual `wx-config` executable (e.g. `prefix/bin/wx-config`, or `/opt/homebrew/bin/wx-config` if that is what `brew` links — store the **absolute path** used in probes and in generated `.cbp`).
+2. **Execute** (wizard-time, via `IO.ExecuteAndGetOutputAndError`):
+   - `wx-config --version`
+   - `wx-config --cxxflags`
+   - `wx-config --libs`
+3. **Validate** responses:
+   - Non-empty stdout; sane exit behaviour.
+   - `--cxxflags` contains `-I` paths (e.g. observed `wx-3.2` / `osx_cocoa-unicode-3.2` style paths).
+   - `--libs` contains link flags (`-l`, `-framework`, `-L`, etc.).
+4. **Do not** manually reconstruct include/lib directories with `AddIncludeDir` / `AddLibDir` on macOS when wx-config already supplies flags (unless a future defect forces a narrow exception — not planned).
+5. **Do not** use `<prefix>/include/wx/wx.h` as the macOS install gate. **Windows `OnLeave_WxPath` remains unchanged.**
+
+Persist globals for implementation (names as in code): e.g. `WxMacConfig` (absolute path), `WxMacVersionString` (from `--version`), cached validated flag snapshots optional for diagnostics only — generated projects still use **backticks** so flags track the user's wx at build time.
+
+### macOS version selection (deterministic)
+
+**Policy:**
+
+- **`wx-config --version` is authoritative** on macOS.
+- The user **must not** pick 3.0 / 3.1 / 3.2 / 3.3 from the legacy list when that conflicts with the installed library.
+- Generated projects **must not** use `wx-config --version=` on macOS (remove from macOS advanced `SetupTarget` path).
+- **Do not hardcode** `3.2` or `3.3` in scripts; bind UI to the **detected** version string at wizard run time.
+
+**Smallest macOS-only page-flow adjustment (proposed):**
+
+- After intro (and after `WxMacDiag` / brew resolution if wx missing), **do not register** `wxVersionPage` for `PLATFORM == PLATFORM_MAC`.
+- Instead, register a short **info page** or extend the diagnostic page text: *“This project will use the installed wxWidgets version X.Y.Z”* where X.Y.Z comes from the validated `wx-config --version`.
+- Set internal state (`WxVersion` / `LibWxVer`) from the **detected** major.minor for any **template or script logic** that still branches on version—only as needed for macOS paths; do not emit conflicting `--version=` to wx-config.
+- **`wizTarget`:** apply the same rule (no multi-choice version page on Mac; show detected version).
+
+**Windows and Linux:** keep existing `wxVersionPage` and `LibWxVer` / advanced `--version=` behaviour.
+
+### Homebrew install flow (unchanged pattern)
+
+1. **Do not install Homebrew.** Use `MacBrewProbe` / saved `/macos/homebrew/executable`.
+2. **Formula token:** `Wizard.MacBrewFormula(_T("wxwidgets"))` (M1 confirms name; versioned formulae only if required on test systems).
+3. **`WxMacBlockReason()`** — brew formula state + `WxMacConfigDecision()` (wx-config probes above). Use `FLTKReportField`-style parsing.
+4. **`WxMacDiag`** page when `PLATFORM == PLATFORM_MAC` (prefer after intro, before project path). FLTK `OnLeave_FLTKMacDiag` pattern for missing brew / `MacBrewInstall` with consent.
+5. Block Finish while `WxMacBlockReason()` is non-empty.
 
 ### Installation policy
 
-- Same as FLTK: **nothing installs without** user choosing **Install … using Homebrew** on `MacBrewInstall` dialog.
-- Cancel / password prompt / non-zero exit → no project (FLTK messages as template).
+- Same as FLTK: **nothing installs without** explicit **Install … using Homebrew** on `MacBrewInstall`.
+- Cancel / password / failure → no project.
 
 ---
 
-## 6. Generated project compiler/linker configuration
+## 6. Generated project compiler/linker configuration (`SetupProject` control flow)
 
-### macOS default (`ChoiceWxUnixLib == 0`)
+### Control flow (required)
 
-Replace bare commands in the **macOS-only** branch:
+`SetupProject(project)` must retain the **existing sequence**:
 
-| Current (broken on macOS) | Planned |
-|---------------------------|---------|
-| `` `wx-config --cflags` `` | `` `<WxMacConfig> --cxxflags` `` |
-| `` `wx-config --libs` `` | `` `<WxMacConfig> --libs` `` |
+- `SetupAddlLibs`, non-MSW / MSW platform branches (wx options only patched inside these),
+- PCH handling,
+- `WarningsOn`,
+- **`SetupTarget` for Debug and Release**,
+- **`WxsAddWxExtensions`** when wxSmith,
+- all other current tail logic.
 
-- **C++ project:** prefer **`--cxxflags`** over `--cflags` (Terminal validation on tested Mac used `--cxxflags`).
-- **No redundant** `AddIncludeDir` / `AddLibDir` when wx-config output already carries `-I` / `-L` (decision 10); FLTK still sets include/lib on Windows only — macOS wx follows GTK “flags only” style (`gtk/wizard.script` ~357–360).
+**Forbidden:** an early `return` (or macOS-only function call that skips the rest of `SetupProject`) after setting compiler options.
 
-### macOS advanced (`ChoiceWxUnixLib == 1`)
+### macOS patch points
 
-`SetupTarget` already emits versioned commands (~961–974) but still uses bare `` `wx-config` ``. **macOS-only change:** prefix every backtick command with absolute `WxMacConfig` (same flags: `--static`, `--unicode`, `--debug`, `--cflags`/`--libs`).
+Inside `if (PLATFORM != PLATFORM_MSW)` (or tighter `PLATFORM == PLATFORM_MAC` nested first):
 
-**Policy decision (M3):** On macOS, either:
+**Default (`ChoiceWxUnixLib == 0`):** on macOS only, instead of adding bare `` `wx-config --cflags` `` / `` `wx-config --libs` ``, add:
 
-- **(Recommended)** Keep both default and advanced working with absolute paths; or
-- If advanced cannot be validated reliably, **disable advanced radio on macOS** in `OnEnter_WxConfUnix` with short explanation — only if M3 proves unreconcilable with Homebrew layout (document in section 13).
+- `` `<WxMacConfig> --cxxflags` ``
+- `` `<WxMacConfig> --libs` ``
+
+**Advanced (`ChoiceWxUnixLib == 1`):** on macOS, in `SetupTarget`, use absolute `WxMacConfig` with `--static`, `--unicode`, `--debug`, `--cxxflags` / `--libs` as today—but **omit `--version=LibWxVer`**.
+
+**Linux:** leave existing `` `wx-config --cflags` `` and `--version=` advanced strings unchanged.
+
+**Windows:** entire `PLATFORM == PLATFORM_MSW` branch unchanged.
 
 ### Debug / Release
 
-- Preserve existing `SetupTarget(..., true/false)` debug vs release handling and `ChkWxDebug` / `IsPartialDebug` interaction (~947–953, ~965–974).
-- Acceptance must **build both** targets with correct wx debug flags where applicable.
-
-### Linux
-
-- **No change** to `` `wx-config --cflags` `` project-level strings or advanced target strings in the generic `PLATFORM != PLATFORM_MSW` branch.
+- Preserve `SetupTarget(..., true/false)`, `ChkWxDebug`, `IsPartialDebug` (~947–974).
+- Acceptance: **both** targets build with appropriate wx debug flags from wx-config.
 
 ---
 
@@ -247,35 +305,32 @@ Replace bare commands in the **macOS-only** branch:
 ### None (`GuiBuilder == 0`)
 
 - Templates via `SubstituteMacros` `NONE` directive (~1396–1408).
-- No wxSmith hook; relies solely on wx compile/link flags — **primary M5 acceptance**.
+- **Primary M5 acceptance:** Build → Run, native window (Debug and Release).
 
-### wxSmith (`GuiBuilder == 1`)
+### wxSmith (`GuiBuilder == 1`) — in scope
 
 - Unchanged Squirrel guard and `WxsAddWxExtensions` (~203–208, ~838–857).
-- v4.6 does not modify wxSmith plugin or templates beyond depending on working compile/link flags.
-- **M6 acceptance:** visual editor (already observed pre-v4.6) + **build and run** post-fix.
+- No wxSmith plugin or template changes in v4.6.
+- **M6 acceptance:** visual editor (regression vs manual baseline) + **Build → Run** after wx-config fix.
 
-### wxFormBuilder (`GuiBuilder == 2`)
+### wxFormBuilder (`GuiBuilder == 2`) — preserved, not modernized
 
-- Copies `wxfb/dialog` or `wxfb/frame` tree (`GetFilesDir` ~605–610); `WXFB` directive (~1424–1437).
-- No macOS-specific FBP tooling in wizard; acceptance is **compile/link/run** (M7).
-- Preserve Windows/Linux file generation.
+- **No code or template changes** for v4.6.
+- Wizard continues to offer the option and copy `wxfb/` templates (`GetFilesDir` ~605–610; `WXFB` in `SubstituteMacros` ~1424–1437).
+- **Not** in milestone gates or Definition of Done.
+- Incidental benefit if shared compiler/linker repair fixes an FBP-generated sample is acceptable but **not required**.
 
-### wxSmith prerequisite (documentation only)
+### wxSmith prerequisite (documentation)
 
-- Contrib plugin must remain buildable (`--with-contrib-plugins=wxsmith` or project policy); not re-litigated in v4.6 milestones except M6 noting plugin already verified manually.
+- Contrib plugin build/load remains a project policy prerequisite; not re-litigated beyond M6.
 
 ---
 
 ## 8. Obsolete macOS Rez handling
 
-### Investigation conclusion
-
-- Rez commands are **legacy** (pre-modern Xcode path, Carbon resource fork).
-- They are **not** required for Homebrew wx 3.2 Cocoa `ttExecutable` samples tested in v4.6 acceptance.
-- **Plan:** Remove the `if (PLATFORM == PLATFORM_MAC)` block in `SetupTarget` that calls `AddCommandsAfterBuild` (~977–985).
-- **Do not** remove Rez or post-link behaviour from `configure.ac` (~351) or other subsystems — only **stop generating** these commands in new wx wizard projects.
-- Windows `rc/resource.rc` generation unchanged (`GetFilesDir` MSW branch ~603–604).
+- Rez post-build is **legacy**; not required for Homebrew wx 3.2 Cocoa samples in v4.6 acceptance.
+- **Plan:** Remove the `if (PLATFORM == PLATFORM_MAC)` `AddCommandsAfterBuild` block in `SetupTarget` (~977–985).
+- **Do not** change `configure.ac` (~351) or Windows `rc/resource.rc` generation.
 
 ---
 
@@ -283,16 +338,10 @@ Replace bare commands in the **macOS-only** branch:
 
 | File | Change |
 |------|--------|
-| `src/plugins/scriptedwizard/resources/wxwidgets/wizard.script` | **Primary:** macOS globals; `WxMac*` functions; `BeginWizard` diagnostic page; `OnLeave_*` brew flow; `SetupProject` / `SetupTarget` macOS branches; remove Rez block. |
-| `src/plugins/scriptedwizard/resources/wxwidgets/wizard.xrc` | **Only if** new panel IDs are needed beyond `AddInfoPage` text (FLTK uses script-only diag in places — prefer minimal xrc churn). |
+| `src/plugins/scriptedwizard/resources/wxwidgets/wizard.script` | macOS globals; `WxMac*` + wx-config validation; `BeginWizard` macOS pages (diag, version display); brew `OnLeave_*`; **surgical** macOS branches in `SetupProject` / `SetupTarget`; remove Rez block. |
+| `src/plugins/scriptedwizard/resources/wxwidgets/wizard.xrc` | Only if new panel IDs are needed; prefer `AddInfoPage` text where possible. |
 
-**Explicitly not changed in v4.6 (unless unexpected blocker):**
-
-- `src/sdk/globals.cpp`, `compilercommandgenerator.cpp`
-- `src/plugins/contrib/wxSmith/*`
-- `config.script`, `Makefile.am` (no new install files expected)
-- Windows/Linux wizard scripts (other than shared functions guarded by `PLATFORM_MAC`)
-- `make_cb_app_bundle.sh`, compiler XML profiles
+**Not changed:** SDK, wxSmith contrib, wxFormBuilder templates, `config.script`, compiler profiles, overview roadmap.
 
 ---
 
@@ -300,58 +349,62 @@ Replace bare commands in the **macOS-only** branch:
 
 | Milestone | Objective | Evidence / gate | Status |
 |-----------|-----------|-----------------|--------|
-| **M1** | Map branches and helper APIs | Document `PLATFORM_*` usage in `wizard.script`; list `Wizard.MacBrew*` bindings (`wiz.cpp` ~1973–2020); confirm Homebrew formula name(s) for wx on test Mac; confirm `IO.ExecuteAndGetOutputAndError` for wx-config probe | **NOT DONE** |
-| **M2** | macOS detection + install flow | Implement `WxMac*` + diag page + `OnLeave` brew install path; block Finish when `WxMacBlockReason` set; manual: missing formula → install dialog → success | **NOT DONE** |
-| **M3** | wx-config in generated `.cbp` | Absolute path + `--cxxflags`/`--libs`; advanced path uses same binary; wizard-time stdout validation; debug log shows expanded flags in build command | **NOT DONE** |
-| **M4** | Remove Rez post-build | New macOS projects have **zero** `Rez`/`Carbon.r` commands; existing projects untouched | **NOT DONE** |
-| **M5** | Ordinary wx app | None + Frame + Dialog (as applicable); Debug **and** Release **Build → Run**; native window; no manual `.cbp` edit | **NOT DONE** |
-| **M6** | wxSmith | Generate wxSmith project; editor opens (regression); **Build → Run** succeeds | **NOT DONE** |
-| **M7** | Other advertised options | wxFormBuilder path; Empty project if still offered; PCH if selected; **Frame vs Dialog**; document any macOS advanced-option outcome from M3 | **NOT DONE** |
-| **M8** | Regression protection | Code review: all new logic under `PLATFORM == PLATFORM_MAC`; Linux project still gets bare `` `wx-config` ``; MSW pages and `SetupProject` MSW branch untouched; optional: generate project on non-Mac platform from script inspection / peer review | **NOT DONE** |
+| **M1** | Branches, helpers, formula, wx-config layout | Document `PLATFORM_*`; `MacBrew*` / `IO.ExecuteAndGetOutputAndError`; confirm `wxwidgets` formula; record observed `wx-config` path and `--cxxflags` sample on test Mac | **NOT DONE** |
+| **M2** | macOS detection + install + version | `WxMacDiag`; brew install with consent; **wx-config** `--version`/`--cxxflags`/`--libs` validation; macOS version UI shows detected version; **no** 3.0–3.3 picker on Mac | **NOT DONE** |
+| **M3** | Generated `.cbp` + build expansion | Absolute `WxMacConfig` in backticks; `--cxxflags`/`--libs`; **no** `--version=` on Mac; default + advanced macOS paths; build log shows expanded wx flags | **NOT DONE** |
+| **M4** | Remove Rez post-build | New macOS projects: zero `Rez`/`Carbon.r` commands | **NOT DONE** |
+| **M5** | Ordinary wx app | None; Frame and/or Dialog; Debug **and** Release **Build → Run**; no manual `.cbp` repair | **NOT DONE** |
+| **M6** | wxSmith end-to-end | Editor opens; **Build → Run** succeeds | **NOT DONE** |
+| **M7** | Other macOS wizard options (not wxFormBuilder) | Empty project / PCH if still offered; Frame vs Dialog; advanced vs default Unix lib on Mac; `wizTarget` parity | **NOT DONE** |
+| **M8** | Regression protection | macOS logic gated; MSW `WxPath` + version list + `SetupProject` MSW branch unchanged; Linux bare `wx-config` + `--version=` unchanged | **NOT DONE** |
 
-**Prior investigation (not implementation):** wxSmith loads and edits resources on test Mac; wx 3.2.10 at `/opt/homebrew/bin/wx-config`; compile fails with missing headers as in section 3.
+**Prior investigation (not implementation):** wxSmith loads and edits on test Mac; wx 3.2.10 via `wx-config`; compile fails as in section 3.
 
 ---
 
 ## 11. Acceptance criteria
 
-On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless a criterion explicitly requires otherwise):
+On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless noted):
 
 1. **New Project → wxWidgets project** completes without manual `.cbp` repair.
-2. Wizard **detects** installed Homebrew wxWidgets (or blocks with clear diagnostic).
-3. **Missing** wxWidgets: user can use **explicit Homebrew install** workflow (consent required); no silent install.
-4. **None** GUI builder: **Build → Run** works; **native window** appears (Debug and Release).
-5. **wxSmith** project: visual editor opens; **Build → Run** works.
-6. Generated `.cbp` uses **absolute** `wx-config` in backticks; build log shows **expanded** `-I` / link flags (not empty expansion).
-7. **No** `/Developer/Tools/Rez` or `Carbon.r` post-build commands in generated project.
-8. **wxFormBuilder** path builds and runs unless a **documented** defect blocks it (M7).
-9. **No** new global PATH subsystem; **no** wx-specific compiler profile.
-10. **Windows and Linux** wizard behaviour unchanged (M8 review).
+2. Wizard **detects** Homebrew wxWidgets via **`wx-config`** (or blocks with clear diagnostic).
+3. **Missing** install: explicit **Homebrew install** workflow with user consent.
+4. macOS shows **detected wx version**; user cannot select an incompatible 3.0–3.3 list entry.
+5. **None** GUI builder: **Build → Run**; native window (Debug and Release).
+6. **wxSmith** project: visual editor opens; **Build → Run** works.
+7. `.cbp` uses **absolute** `wx-config` in backticks; build log shows **expanded** wx flags (e.g. `-I` paths like observed Homebrew layout).
+8. **No** `Rez` / `Carbon.r` post-build commands in new projects.
+9. **No** new PATH subsystem; **no** wx-specific compiler profile.
+10. **Windows and Linux** wizard behaviour unchanged (M8).
 
-**Runtime required** — source generation or compile-alone is insufficient.
+**Runtime required.**
 
-### Separate acceptance notes (macOS-only options)
+**Not required for v4.6 acceptance:** wxFormBuilder install, launch, association, or dedicated Build → Run sign-off for wxFormBuilder projects.
+
+### Separate macOS checks (M7)
 
 | Option | Acceptance |
 |--------|------------|
-| wx version 3.0–3.3 list | Must not emit incompatible `--version=`; align with installed wx or block |
-| Default vs advanced Unix lib | Both must work **or** advanced disabled with documented reason |
-| Empty project + PCH | Build if still advertised; may be lower priority than Frame/Dialog samples |
-| Target-only wizard (`wizTarget`) | Same macOS wx-config policy when adding targets |
+| Default vs advanced Unix lib | Both work on Mac with absolute wx-config; advanced **without** `--version=` |
+| Empty project + PCH | Build if still advertised |
+| Target-only wizard | Same wx-config and version policy |
 
 ---
 
 ## 12. Explicitly rejected approaches
 
-- Bundling wxWidgets or Homebrew in Code::Blocks.
-- wxWidgets-specific compiler profile or global compiler retuning.
-- CMake / Meson / Xcode project output from this wizard.
-- Changing `cbExpandBackticks` / compiler plugin globally for PATH (unless M3 proves wizard-only fix impossible — then escalate as new decision, not assumed).
-- Replacing backticks with static `-I/opt/homebrew/...` only (fragile across Cellar prefixes); absolute **wx-config** is the supported indirection.
-- Removing Windows wx path page, version list, monolithic/DLL options, or MSW library checkboxes.
-- wxSmith rewrite or making contrib packaging the main v4.6 task.
-- Linux `` `pkg-config` ``-style change for wx on Linux in this version.
-- Keeping Rez post-build “just in case” on new macOS projects.
+- Bundling wxWidgets or Homebrew.
+- wxWidgets-specific compiler profile.
+- CMake / Meson / Xcode output from this wizard.
+- Global `cbExpandBackticks` / PATH changes (unless wizard repair proved insufficient — not assumed).
+- Static `-I/opt/homebrew/...` only (bypassing wx-config).
+- macOS validation via `<prefix>/include/wx/wx.h` (Windows path check stays).
+- macOS `wx-config --version=` conflicting with installed wx.
+- Early `return` from `SetupProject` after wx options.
+- wxFormBuilder integration work in v4.6.
+- Removing Windows version/path pages or Linux version/advanced behaviour.
+- wxSmith port as central v4.6 task.
+- Keeping Rez on new macOS projects.
 
 ---
 
@@ -359,37 +412,37 @@ On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless a crite
 
 | Topic | Resolution owner |
 |-------|------------------|
-| Exact Homebrew formula id (`wxwidgets` vs versioned) | M1 on test Mac |
-| Wizard version 3.3 selection vs installed 3.2.10 | M2/M3 policy (warn, block, or map) |
-| Whether `wx-config` lives only in `prefix/bin` or also as `/opt/homebrew/bin` symlink | M1 prefix decision; store absolute path used in probe |
-| PATH hypothesis for bare `wx-config` | Confirm via debug log during M3; not asserted as proven in docs |
-| Advanced Unix options on macOS with Homebrew single layout | M3 implement or narrow |
-| wxFormBuilder sample age vs wx 3.2 | M7 runtime test |
-| Empty project / PCH on macOS clang | M7 if in scope |
-| `wizTarget` wizard parity | Implement same `WxMac*` gate in target wizard `BeginWizard` branch |
+| Exact Homebrew formula id (`wxwidgets` vs versioned) | M1 |
+| Whether advanced Unix options need UI constraints on Mac beyond dropping `--version=` | M3/M7 |
+| PATH hypothesis for bare `wx-config` | M3 debug log; not proven in prose |
+| Mapping detected `wx-config --version` to any internal `WxVersion` template branches on Mac | M2 (minimal mapping only if templates require it) |
+| Empty project / PCH on macOS clang | M7 if offered |
+| `wizTarget` macOS page parity | M2/M7 |
+
+**Resolved by policy (no longer open):** user-selectable 3.0–3.3 vs 3.2.10 on Mac; wxFormBuilder v4.6 acceptance.
 
 ---
 
 ## 14. Definition of Done
 
-**v4.6 is DONE** when all section **11** acceptance criteria pass on the tested Apple Silicon Mac, milestones **M1–M8** are complete with recorded evidence (build log snippets, Run observation, `.cbp` excerpts), and the only production code changes are the scoped macOS updates to `wxwidgets/wizard.script` (and minimal `wizard.xrc` if used), with Windows and Linux behaviour verified unchanged per **M8**.
+**v4.6 is DONE** when section **11** criteria **1–10** pass on the tested Apple Silicon Mac, milestones **M1–M8** are complete with evidence, and production changes are scoped to `wxwidgets/wizard.script` (and minimal `wizard.xrc` if needed), with Windows/Linux unchanged per **M8**.
+
+**Excluded from Done:** wxFormBuilder modernization milestones.
 
 Done statement (target):
 
-*The existing wxWidgets scripted wizard gained a macOS Homebrew discovery and install path, emits absolute `wx-config` backtick options that expand correctly under Finder-launched Code::Blocks, drops obsolete Rez post-build steps, and produces ordinary and wxSmith wxWidgets applications that build and run on Apple Silicon without manual project repair—while Windows and Linux wizard flows remain as before.*
+*The existing wxWidgets scripted wizard gained a macOS Homebrew discovery and install path, validates and displays the installed wx version through wx-config, emits absolute wx-config backtick options that expand under Finder-launched Code::Blocks, drops obsolete Rez post-build steps, and produces ordinary and wxSmith wxWidgets applications that build and run on Apple Silicon without manual project repair—while Windows and Linux wizard flows remain as before.*
 
 ---
 
 ## Appendix: Helper APIs selected for reuse
 
-From `src/plugins/scriptedwizard/macbrew.h` and `wiz.cpp` bindings:
-
 | API | Use in wx wizard |
 |-----|------------------|
-| `Wizard.MacBrewFormula("wxwidgets")` | Detect install state and prefix |
-| `Wizard.MacBrewInstall(formula, explanation, title)` | User-consented install |
+| `Wizard.MacBrewFormula("wxwidgets")` | Formula installed / prefix hint |
+| `Wizard.MacBrewInstall` | User-consented install |
 | `Wizard.MacBrewChoice` / `Wizard.MacBrewTry` | Brew executable discovery |
-| `GetConfigManager().Write("/macos/homebrew/executable", …)` | Remember brew path (FLTK pattern) |
-| `IO.ExecuteAndGetOutputAndError` | Validate `wx-config` stdout at wizard time |
+| `GetConfigManager().Write("/macos/homebrew/executable", …)` | Remember brew path |
+| `IO.ExecuteAndGetOutputAndError` | **`wx-config --version`**, **`--cxxflags`**, **`--libs`** validation |
 
-Field parsing: copy **`ReportField`** helper style from `FLTKReportField` / `GtkReportField` (~113–125 fltk, ~121–133 gtk).
+Field parsing: `FLTKReportField` / `GtkReportField` style.
