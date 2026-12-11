@@ -101,6 +101,44 @@ function WxMacOutputLooksLikeFailure(output)
     return false;
 }
 
+// wxString::Matches() uses wx wildcard rules (* and ? only), not regex.
+function WxMacDigitsOnly(segment)
+{
+    if (segment.IsEmpty())
+        return false;
+    local i = 0;
+    while (i < segment.Length())
+    {
+        local ch = segment.GetChar(i);
+        if (ch < '0' || ch > '9')
+            return false;
+        ++i;
+    }
+    return true;
+}
+
+// Accept wxWidgets 3.x as major.minor or major.minor.patch (numeric segments only).
+function WxMacVersionIsRecognized(ver)
+{
+    if (ver.Mid(0, 2) != _T("3."))
+        return false;
+
+    local body = ver.Mid(2, ver.Length() - 2);
+    if (body.IsEmpty())
+        return false;
+
+    local dot = body.Find(_T("."));
+    if (dot == -1)
+        return WxMacDigitsOnly(body);
+
+    if (!WxMacDigitsOnly(body.Mid(0, dot)))
+        return false;
+    local patch = body.Mid(dot + 1, body.Length() - dot - 1);
+    if (patch.Find(_T(".")) != -1)
+        return false;
+    return WxMacDigitsOnly(patch);
+}
+
 // IO.ExecuteAndGetOutputAndError returns combined stdout/stderr only; Squirrel
 // cannot read the process exit code. Validation uses nonempty, plausible output.
 function WxMacValidateConfig()
@@ -112,7 +150,7 @@ function WxMacValidateConfig()
     local nl = versionOut.Find(_T("\n"));
     if (nl != -1)
         versionOut = versionOut.Mid(0, nl);
-    if (!versionOut.Matches(_T("^3\\.[0-9]+(\\.[0-9]+)?")))
+    if (!WxMacVersionIsRecognized(versionOut))
         return _("wx-config --version did not report a recognizable wxWidgets 3.x version.");
 
     local cxxflags = WxMacRunConfig(_T("--cxxflags"));
@@ -134,16 +172,22 @@ function WxMacValidateConfig()
 
 function WxMacSyncVersionState()
 {
-    if (WxMacVersionString.Matches(_T("^3\\.0(\\.[0-9]+)?")))
-        WxVersion = 0;
-    else if (WxMacVersionString.Matches(_T("^3\\.1(\\.[0-9]+)?")))
-        WxVersion = 1;
-    else if (WxMacVersionString.Matches(_T("^3\\.2(\\.[0-9]+)?")))
-        WxVersion = 2;
-    else if (WxMacVersionString.Matches(_T("^3\\.[0-9]+(\\.[0-9]+)?")))
-        WxVersion = 3;
+    local minor = _T("");
+    local body = WxMacVersionString.Mid(2, WxMacVersionString.Length() - 2);
+    local dot = body.Find(_T("."));
+    if (dot == -1)
+        minor = body;
     else
+        minor = body.Mid(0, dot);
+
+    if (minor == _T("0"))
+        WxVersion = 0;
+    else if (minor == _T("1"))
+        WxVersion = 1;
+    else if (minor == _T("2"))
         WxVersion = 2;
+    else
+        WxVersion = 3;
 
     if (WxVersion == 0)
         LibWxVer = _T("3.0");

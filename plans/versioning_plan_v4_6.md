@@ -458,7 +458,7 @@ Suitable for ordinary **Apple Clang** C++ (`-D__WXMAC__`, `-DWXUSINGDLL`, etc. p
 #### Validation
 
 - Nonempty output checks plus obvious shell/error substring rejection (`WxMacOutputLooksLikeFailure`).
-- Version must fully match `^3\.[0-9]+(\.[0-9]+)?` (wx `Matches` is whole-string; allows `3.2` / `3.3.2` / `3.2.10`); cxxflags must contain `-I` or `-isystem`; libs must contain `-lwx` or `-framework`.
+- Version checked by `WxMacVersionIsRecognized()` (numeric `3.` + `major.minor` or `major.minor.patch`; **not** `wxString::Matches()` — that API is `*`/`?` wildcard only, not regex); cxxflags must contain `-I` or `-isystem`; libs must contain `-lwx` or `-framework`.
 - **Limitation (unchanged from M1):** Squirrel IO binding exposes **no exit code**; validation does **not** assert process exit status zero.
 
 #### Wizard UI and install
