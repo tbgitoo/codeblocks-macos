@@ -132,7 +132,7 @@ From the repository root:
 
 ```bash
 ./bootstrap
-./configure --prefix="$(pwd)/_cb_install" --disable-fortran ---with-contrib-plugins=wxsmith CC=clang CXX=clang++
+./configure --prefix="$(pwd)/_cb_install" --disable-fortran --with-contrib-plugins=wxsmith CC=clang CXX=clang++
 make -j"$(sysctl -n hw.ncpu)"
 make install
 ./make_cb_app_bundle.sh
