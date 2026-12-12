@@ -1706,13 +1706,26 @@ case 1:
     break;
 ```
 
-After the two existing `buffer.Replace` lines for `[OGRE_NEXT_MEDIA]` and `[OGRE_NEXT_TEXTURES]`, add:
+After the two existing `buffer.Replace` lines, make all three substitutions go through `OgreNextTemplatePath`. Paste this function above `GetGeneratedFile`, then replace the three `buffer.Replace` lines with the block below.
+
+`OgreNextInstall` still contains `\` from Windows. `[OGRE_NEXT_TEXTURES]` is written into a C++ string in `main.cpp`. There `\U` in `\Users` is an incomplete universal character name, and `\A`, `\L`, and `\c` are unknown escapes. Forward slashes are valid in that string and in `plugins.cfg` and `resources2.cfg`.
 
 ```javascript
-buffer.Replace(_T("[OGRE_NEXT_BIN]"), OgreNextJoin(OgreNextInstall, _T("bin/Release")));
+function OgreNextTemplatePath(path)
+{
+    local out = path;
+    out.Replace(_T("\\"), _T("/"));
+    return out;
+}
 ```
 
-`OgreNextJoin` writes `/`. The Mac template has no `[OGRE_NEXT_BIN]`, so this extra `Replace` changes nothing on Mac. OGRE loads the render-system DLLs from that folder. `OgreMain.dll` is copied beside the exe below, because Windows loads that DLL from the exe's own folder.
+```javascript
+buffer.Replace(_T("[OGRE_NEXT_MEDIA]"), OgreNextTemplatePath(OgreNextJoin(OgreNextInstall, _T("Media"))));
+buffer.Replace(_T("[OGRE_NEXT_TEXTURES]"), OgreNextTemplatePath(OgreNextJoin(OgreNextInstall, _T("Media/materials/textures"))));
+buffer.Replace(_T("[OGRE_NEXT_BIN]"), OgreNextTemplatePath(OgreNextJoin(OgreNextInstall, _T("bin/Release"))));
+```
+
+The Mac template has no `[OGRE_NEXT_BIN]`, so that extra `Replace` changes nothing on Mac. OGRE loads the render-system DLLs from that folder. `OgreMain.dll` is copied beside the exe below, because Windows loads that DLL from the exe's own folder.
 
 Open `src/plugins/scriptedwizard/resources/ogre/wizard.script` and find `OgreWinQueueDll`. It adds one `cmd /c copy /Y` after the link, into `$(TARGET_OUTPUT_DIR)`. Do not edit that file. Paste this copy into the OGRE-Next script, above `BeginWinOgreNext`:
 
