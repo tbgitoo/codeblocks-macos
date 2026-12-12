@@ -19,6 +19,7 @@
 #include <wx/button.h>
 #include <wx/dialog.h>
 #include <wx/dir.h>
+#include <wx/file.h>
 #include <wx/filename.h>
 #include <wx/process.h>
 #include <wx/sizer.h>
@@ -161,6 +162,93 @@ wxString LastLine(const wxString& text)
         return last.Mid(last.Length() - 500);
 
     return last;
+}
+
+wxString SummarizeCMakeFailure(const wxString& text)
+{
+    wxString summary;
+    wxArrayString lines = wxSplit(text, wxT('\n'), wxT('\0'));
+
+    for (size_t i = 0; i < lines.GetCount(); ++i)
+    {
+        const wxString& line = lines[i];
+
+        if (!line.Contains(wxT("CMake Error"))
+            && !line.Contains(wxT("CMake Warning"))
+            && !line.Contains(wxT("error:"))
+            && !line.Contains(wxT("fatal error"))
+            && !line.Contains(wxT("ninja: error"))
+            && !line.Contains(wxT("mingw32-make")))
+        {
+            continue;
+        }
+
+        if (!summary.empty())
+            summary += wxT("\n");
+
+        summary += line;
+
+        for (size_t j = 1; j < 4 && i + j < lines.GetCount(); ++j)
+        {
+            const wxString& follow = lines[i + j];
+
+            if (follow.empty())
+                continue;
+
+            summary += wxT("\n") + follow;
+        }
+    }
+
+    if (!summary.empty())
+        return summary;
+
+    return LastLine(text);
+}
+
+wxString CMakeBuildDirectory(const wxArrayString& args)
+{
+    for (size_t i = 0; i + 1 < args.GetCount(); ++i)
+    {
+        if (args[i] == wxT("-B"))
+            return args[i + 1];
+    }
+
+    return wxString();
+}
+
+wxString CMakeArgumentPath(const wxString& path)
+{
+    wxString cmake = path;
+    cmake.Replace(wxT("\\"), wxT("/"));
+    return cmake;
+}
+
+bool WriteOgreNextCMakeLog(
+    const wxString& buildDir,
+    const wxString& operation,
+    const wxString& text,
+    wxString& logPath)
+{
+    if (buildDir.empty() || text.empty())
+        return false;
+
+    logPath =
+        buildDir
+        + wxFILE_SEP_PATH
+        + wxT("ogre-next-wizard-last-cmake.log");
+
+    wxFileName dir = wxFileName::DirName(buildDir);
+
+    if (!dir.DirExists())
+        dir.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL);
+
+    wxFile file;
+
+    if (!file.Open(logPath, wxFile::write))
+        return false;
+
+    file.Write(_("Operation: ") + operation + wxT("\n\n") + text);
+    return true;
 }
 
 wxString StripTrailingSlash(wxString path)
@@ -533,7 +621,7 @@ public:
 
         outer->Add(m_text, 1, wxLEFT | wxRIGHT | wxEXPAND, 12);
         outer->Add(
-            new wxButton(this, wxID_CANCEL, _("Cancel")),
+            new wxButton(this, wxID_CANCEL, _("Close")),
             0,
             wxALL | wxALIGN_RIGHT,
             12);
@@ -556,7 +644,8 @@ public:
 
     bool Start(const wxArrayString& args,
                const wxString& compilerBin,
-               const wxString& pkgConfigLibDir = wxEmptyString)
+               const wxString& pkgConfigLibDir = wxEmptyString,
+               bool clearCMakeInstallPrefixFromEnv = false)
     {
         m_args = args;
 
@@ -580,6 +669,9 @@ public:
                     "so CMake was not started.\n"));
             return false;
         }
+
+        if (clearCMakeInstallPrefixFromEnv)
+            env.env.erase(wxT("CMAKE_INSTALL_PREFIX"));
 
         if (!compilerBin.empty())
             PrependCompilerBin(env, compilerBin);
@@ -628,6 +720,22 @@ public:
     wxString OutputTail() const
     {
         return LastLine(m_all);
+    }
+
+    wxString OutputExcerpt() const
+    {
+        wxString text = m_all;
+        const size_t limit = 3500;
+
+        if (text.Length() > limit)
+            text = text.Mid(text.Length() - limit);
+
+        return text;
+    }
+
+    wxString FullOutput() const
+    {
+        return m_all;
     }
 
 private:
@@ -699,7 +807,22 @@ private:
         m_exit = event.GetExitCode();
         m_finished = true;
         m_pid = 0;
-        Finish();
+        m_timer.Stop();
+
+        if (m_exit == 0)
+        {
+            Append(
+                _("\nCMake finished.\n"
+                  "Read the output above, then press Close.\n"));
+        }
+        else
+        {
+            Append(
+                wxString::Format(
+                    _("\nCMake failed (exit code %ld).\n"
+                      "Read the output above, then press Close.\n"),
+                    m_exit));
+        }
     }
 
     void OnCancel(wxCommandEvent&)
@@ -1035,7 +1158,8 @@ WinCMakeRunResult RunCMake(
     const wxString& summary,
     const wxString& explanation,
     const wxString& confirmLabel,
-    const wxString& pkgConfigLibDir = wxEmptyString)
+    const wxString& pkgConfigLibDir = wxEmptyString,
+    bool clearCMakeInstallPrefixFromEnv = false)
 {
     WinCMakeRunResult result;
     result.operation = operation;
@@ -1059,7 +1183,11 @@ WinCMakeRunResult RunCMake(
 
     WinCMakeRunDialog dlg(parent, summary);
 
-    if (!dlg.Start(command, compilerBin, pkgConfigLibDir))
+    if (!dlg.Start(
+            command,
+            compilerBin,
+            pkgConfigLibDir,
+            clearCMakeInstallPrefixFromEnv))
     {
         result.output = dlg.OutputTail();
         return result;
@@ -1070,8 +1198,43 @@ WinCMakeRunResult RunCMake(
     result.launched = true;
     result.cancelled = dlg.Cancelled();
     result.exitCode = dlg.ExitCode();
-    result.output = dlg.OutputTail();
     result.success = result.launched && !result.cancelled && result.exitCode == 0;
+
+    const wxString fullOutput = dlg.FullOutput();
+    wxString logPath;
+
+    if (WriteOgreNextCMakeLog(
+            CMakeBuildDirectory(command),
+            operation,
+            fullOutput,
+            logPath))
+    {
+        if (!result.success)
+        {
+            result.output = SummarizeCMakeFailure(fullOutput);
+
+            if (!logPath.empty())
+            {
+                result.output +=
+                    _("\n\nFull CMake output was saved to:\n")
+                    + logPath;
+            }
+        }
+        else
+        {
+            result.output = dlg.OutputTail();
+        }
+    }
+    else if (!result.success
+        && (operation == wxT("configure") || operation == wxT("build")))
+    {
+        result.output = SummarizeCMakeFailure(fullOutput);
+    }
+    else
+    {
+        result.output = dlg.OutputTail();
+    }
+
     return result;
 }
 
@@ -1156,6 +1319,21 @@ bool CacheValue(
         value.Trim(true).Trim(false);
         return true;
     }
+
+    return false;
+}
+
+bool RemoveTreeDirectory(const wxString& path, wxString& error)
+{
+    if (!wxDirExists(path))
+        return true;
+
+    if (wxFileName::Rmdir(path, wxPATH_RMDIR_RECURSIVE))
+        return true;
+
+    error =
+        _("Could not remove the directory:\n")
+        + path;
 
     return false;
 }
@@ -1340,23 +1518,23 @@ wxArrayString OgreNextConfigureArguments(
     wxArrayString args;
 
     args.Add(wxT("-S"));
-    args.Add(tree.source);
+    args.Add(CMakeArgumentPath(tree.source));
     args.Add(wxT("-B"));
-    args.Add(tree.build);
+    args.Add(CMakeArgumentPath(tree.build));
     args.Add(wxT("-DCMAKE_BUILD_TYPE=Release"));
     args.Add(wxT("-G"));
     args.Add(wxT("MinGW Makefiles"));
-    args.Add(wxT("-DCMAKE_C_COMPILER=") + gcc);
-    args.Add(wxT("-DCMAKE_CXX_COMPILER=") + gxx);
-    args.Add(wxT("-DCMAKE_MAKE_PROGRAM=") + make);
-    args.Add(wxT("-DCMAKE_RC_COMPILER=") + windres);
+    args.Add(wxT("-DCMAKE_C_COMPILER=") + CMakeArgumentPath(gcc));
+    args.Add(wxT("-DCMAKE_CXX_COMPILER=") + CMakeArgumentPath(gxx));
+    args.Add(wxT("-DCMAKE_MAKE_PROGRAM=") + CMakeArgumentPath(make));
+    args.Add(wxT("-DCMAKE_RC_COMPILER=") + CMakeArgumentPath(windres));
 
     // The dependency project writes <build>/ogredeps only while the
     // prefix is still CMake's default. Do not pass CMAKE_INSTALL_PREFIX.
     if (tree.engine)
     {
-        args.Add(wxT("-DCMAKE_INSTALL_PREFIX=") + tree.install);
-        args.Add(wxT("-DOGRE_DEPENDENCIES_DIR=") + tree.dependencies);
+        args.Add(wxT("-DCMAKE_INSTALL_PREFIX=") + CMakeArgumentPath(tree.install));
+        args.Add(wxT("-DOGRE_DEPENDENCIES_DIR=") + CMakeArgumentPath(tree.dependencies));
         args.Add(wxT("-DOGRE_BUILD_SAMPLES2=OFF"));
         args.Add(wxT("-DOGRE_BUILD_TESTS=OFF"));
     }
@@ -3314,31 +3492,48 @@ WinCMakeRunResult RunWinCMakeOgreNext(
         return result;
     }
 
-    const OgreNextCacheState cache = ReadOgreNextCache(tree, error);
+    OgreNextCacheState cache = ReadOgreNextCache(tree, error);
 
     // Reconfiguring cannot repair a dependency prefix. The project
     // keeps a prefix that is already in the cache, and passing a new
-    // one would skip the project's own ogredeps default.
+    // one would skip the project's own ogredeps default. Configure
+    // removes a stale build tree so CMake can set ogredeps again.
     if (!tree.engine && cache == OgreNextCachePrefixWrong)
     {
-        const wxString cachePath =
-            tree.build + wxFILE_SEP_PATH + wxT("CMakeCache.txt");
-        wxString cachedPrefix;
-        CacheValue(cachePath, wxT("CMAKE_INSTALL_PREFIX"), cachedPrefix);
+        if (configure)
+        {
+            wxString removeError;
 
-        result.output =
-            _("CMAKE_INSTALL_PREFIX is not the dependency SDK; "
-              "the build directory was left unchanged.\n\n"
-              "Expected (dependency SDK):\n")
-            + tree.install
-            + _("\n\nIn CMakeCache.txt:\n")
-            + cachedPrefix
-            + _("\n\nDelete this build folder and run the wizard again:\n")
-            + tree.build
-            + _("\n\nThe engine install prefix (ogre-next-3.0.0) is only "
-              "for the ogre-next project, not ogre-next-deps.");
+            if (!RemoveTreeDirectory(tree.build, removeError))
+            {
+                result.output = removeError;
+                return result;
+            }
 
-        return result;
+            cache = OgreNextCacheMissing;
+            error.clear();
+        }
+        else
+        {
+            const wxString cachePath =
+                tree.build + wxFILE_SEP_PATH + wxT("CMakeCache.txt");
+            wxString cachedPrefix;
+            CacheValue(cachePath, wxT("CMAKE_INSTALL_PREFIX"), cachedPrefix);
+
+            result.output =
+                _("CMAKE_INSTALL_PREFIX is not the dependency SDK; "
+                  "the build directory was left unchanged.\n\n"
+                  "Expected (dependency SDK):\n")
+                + tree.install
+                + _("\n\nIn CMakeCache.txt:\n")
+                + cachedPrefix
+                + _("\n\nDelete this build folder and run the wizard again:\n")
+                + tree.build
+                + _("\n\nThe engine install prefix (ogre-next-3.0.0) is only "
+                  "for the ogre-next project, not ogre-next-deps.");
+
+            return result;
+        }
     }
 
     wxString filesError;
@@ -3406,7 +3601,9 @@ WinCMakeRunResult RunWinCMakeOgreNext(
             bin,
             OgreNextConfigureDescription(tree),
             explanation,
-            wxEmptyString);
+            wxEmptyString,
+            wxEmptyString,
+            !tree.engine);
 
         if (!result.success)
             return result;
@@ -3416,7 +3613,25 @@ WinCMakeRunResult RunWinCMakeOgreNext(
         if (ReadOgreNextCache(tree, cacheError) != OgreNextCacheMatches)
         {
             result.success = false;
-            result.output = cacheError;
+            result.output =
+                _("CMake exited successfully, but the cache does not "
+                  "match the pinned options.\n\n")
+                + cacheError;
+
+            wxString logPath;
+
+            if (WriteOgreNextCMakeLog(
+                    tree.build,
+                    wxT("configure-post-check"),
+                    result.output,
+                    logPath)
+                && !logPath.empty())
+            {
+                result.output +=
+                    _("\n\nDetails were saved to:\n")
+                    + logPath;
+            }
+
             return result;
         }
 
@@ -3448,31 +3663,30 @@ WinCMakeRunResult RunWinCMakeOgreNext(
 
     result.operation = wxT("install");
     wxArrayString installArgs;
-installArgs.Add(wxT("--install"));
-installArgs.Add(tree.build);
+    installArgs.Add(wxT("--install"));
+    installArgs.Add(tree.build);
 
-result = RunCMake(
-    parent,
-    wxT("install"),
-    installArgs,
-    wxEmptyString,
-    _("CMake is installing.\n\nBuild:\n") + tree.build + _("\n\nInstall:\n") + tree.install,
-    explanation,
-    wxEmptyString);
+    result = RunCMake(
+        parent,
+        wxT("install"),
+        installArgs,
+        wxEmptyString,
+        _("CMake is installing.\n\nBuild:\n") + tree.build + _("\n\nInstall:\n") + tree.install,
+        explanation,
+        wxEmptyString);
 
-if (!result.success)
+    if (!result.success)
+        return result;
+
+    if (!OgreNextFilesPresent(tree, filesError))
+    {
+        result.success = false;
+        result.output = filesError;
+        return result;
+    }
+
+    result.success = true;
     return result;
-
-if (!OgreNextFilesPresent(tree, filesError))
-{
-    result.success = false;
-    result.output = filesError;
-    return result;
-}
-
-result.success = true;
-return result;
-
 }
 
 

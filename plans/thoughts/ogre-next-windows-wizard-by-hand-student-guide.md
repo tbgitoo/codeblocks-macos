@@ -1390,21 +1390,74 @@ function OgreNextWinBuildTree(projectId, title)
         return false;
 
     local build = _("Code::Blocks will build ") + title + _(".\n\nThis step does not install it.");
-    return OgreNextWinRun(projectId, _T("build"), build, _("Build ") + title);
+    if (!OgreNextWinRun(projectId, _T("build"), build, _("Build ") + title))
+        return false;
+
+    local install = _("Code::Blocks will install ") + title + _(" with cmake --install.\n\nNo replacement prefix is passed. The prefix from configuration is used.");
+    return OgreNextWinRun(projectId, _T("install"), install, _("Install ") + title);
+}
+
+function OgreNextWinDepsInstalled()
+{
+    if (!OgreNextPathsValid)
+        return false;
+    local root = OgreNextDepsInstall;
+    return IO.FileExists(OgreNextJoin(root, _T("include/FreeImage.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/SDL2/SDL.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/SDL2.dll")));
+}
+
+function OgreNextWinEngineInstalled()
+{
+    if (!OgreNextPathsValid)
+        return false;
+    local root = OgreNextInstall;
+    return IO.FileExists(OgreNextJoin(root, _T("include/OGRE/OgreRoot.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/OGRE/Hlms/Unlit/OgreHlmsUnlit.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/OGRE/Hlms/Pbs/OgreHlmsPbs.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreMain.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreHlmsPbs.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreHlmsUnlit.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/OgreMain.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/RenderSystem_Direct3D11.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/RenderSystem_GL3Plus.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/Plugin_ParticleFX.dll")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/Hlms/Unlit")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/Hlms/Pbs")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/materials/textures")));
 }
 
 function OnLeave_OgreNextWinBuildDeps(fwd)
 {
     if (!fwd)
         return true;
-    return OgreNextWinBuildTree(_T("ogre-next-deps"), _("the OGRE-Next dependencies"));
+    if (OgreNextWinDepsInstalled())
+        return true;
+    if (!OgreNextWinBuildTree(_T("ogre-next-deps"), _("the OGRE-Next dependencies")))
+        return false;
+    if (OgreNextWinDepsInstalled())
+        return true;
+    ShowError(_("CMake finished, but the dependency SDK file list is not present."));
+    return false;
 }
 
 function OnLeave_OgreNextWinBuildEngine(fwd)
 {
     if (!fwd)
         return true;
-    return OgreNextWinBuildTree(_T("ogre-next"), _("OGRE-Next"));
+    if (OgreNextWinEngineInstalled())
+        return true;
+    if (!OgreNextWinDepsInstalled())
+    {
+        ShowError(_("The dependency SDK is not installed."));
+        return false;
+    }
+    if (!OgreNextWinBuildTree(_T("ogre-next"), _("OGRE-Next")))
+        return false;
+    if (OgreNextWinEngineInstalled())
+        return true;
+    ShowError(_("CMake finished, but the OGRE-Next SDK file list is not present."));
+    return false;
 }
 ```
 
@@ -1418,26 +1471,32 @@ if (!cmakeReason.IsEmpty())
     return;
 }
 
-Wizard.AddInfoPage(
-    _T("OgreNextWinBuildDeps"),
-    _("The dependency SDK is not built yet.\n\nPress Next to configure and build it. This page does not install."));
+if (!OgreNextWinDepsInstalled())
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinBuildDeps"),
+        _("The dependency SDK is not installed yet.\n\nDestination:\n    ") + OgreNextDepsInstall + _("\n\nPress Next to configure, build, and install it."));
+}
 ```
 
 After the engine patch page, insert:
 
 ```javascript
-Wizard.AddInfoPage(
-    _T("OgreNextWinBuildEngine"),
-    _("OGRE-Next is not built yet.\n\nPress Next to configure and build it. This page does not install."));
+if (!OgreNextWinEngineInstalled())
+{
+    Wizard.AddInfoPage(
+        _T("OgreNextWinBuildEngine"),
+        _("The OGRE-Next SDK is not installed yet.\n\nInstall prefix:\n    ") + OgreNextInstall + _("\n\nDependencies:\n    ") + OgreNextDepsInstall + _("\n\nPress Next to configure, build, and install it."));
+}
 ```
 
 `OgreNextWinCMakeBlock` calls `Wizard.WinCMakeProbe`. A missing CMake shows one page and returns. The wizard does not install CMake.
 
 The build can take 1 to 2 hours. Compiler lines in the CMake window mean it is still working.
 
-Look, using the script copy in section 2: after the patch pages come the two build pages. Next runs configure, then build. The install folders stay empty. Cancel stops the page and leaves files already written in place.
+Look, using the script copy in section 2: after the patch pages come two build pages. Pressing Next on each runs configure, build, and **install** for that tree (same sequence as the Mac wizard). The dependency page must finish before the engine page: OGRE-Next configure receives `OGRE_DEPENDENCIES_DIR` pointing at `…\build-codeblocks\ogredeps`. The build can take 1–2 hours.
 
-**Expected at the end of section 9.** The dependency build page can finish configure and build. The engine build page is not meant to succeed yet: there is no `cmake --install` for dependencies until sections 10 and 11, so `…\build-codeblocks\ogredeps` is still empty and the wizard correctly refuses to configure OGRE-Next. That message is not a miswired path; continue with section 10.
+**If configure still fails** with `CMAKE_INSTALL_PREFIX is not the dependency SDK`, an old `build-codeblocks` cache from a hand-run CMake is still present. Section 7’s `RunWinCMakeOgreNext` removes that folder when dependency **configure** starts; rebuild the scriptedwizard plugin after editing `wincmake.cpp`. Section 10 is still required in the student copy when `install comes in a later step` is still in your `wincmake.cpp`.
 
 
 ## 10. Install in C++
@@ -1482,7 +1541,7 @@ The file arrays from section 7 are what `OgreNextFilesPresent` checks. No new bi
 
 Look, using the steps in section 2: the wizard is unchanged, and it still ends at the build pages.
 
-
+DONE
 ## 11. Install pages
 
 Paste these above `BeginWinOgreNext`. The Mac lists stay in `OgreNextDepsInstalled` and `OgreNextEngineInstalled`.
