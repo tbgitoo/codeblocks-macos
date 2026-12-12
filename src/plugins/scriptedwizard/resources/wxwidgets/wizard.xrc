@@ -289,7 +289,7 @@
 			<orient>wxVERTICAL</orient>
 			<object class="sizeritem">
 				<object class="wxStaticText" name="m_staticText3">
-					<label>Please Enter Project Details. Details will be used in labelling&#x0A;source code of project.</label>
+					<label>Optional author details for generated source files&#x0A;&#x0A;If you wish, enter a name, email, or website below. The wizard copies&#x0A;these values into comment headers in the new project&apos;s source files only.&#x0A;They are not sent anywhere and are not required to build or run the&#x0A;application. Leave all fields blank unless you want this information in&#x0A;those comments.</label>
 				</object>
 				<flag>wxALL</flag>
 				<border>8</border>
@@ -303,7 +303,7 @@
 					<growablecols>1</growablecols>
 					<object class="sizeritem">
 						<object class="wxStaticText" name="m_staticText4">
-							<label>Author:</label>
+							<label>Author (optional):</label>
 						</object>
 						<flag>wxALL</flag>
 					</object>
@@ -313,7 +313,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxStaticText" name="m_staticText5">
-							<label>Author&apos;s email:</label>
+							<label>Email (optional):</label>
 						</object>
 						<flag>wxALL</flag>
 					</object>
@@ -323,7 +323,7 @@
 					</object>
 					<object class="sizeritem">
 						<object class="wxStaticText" name="m_staticText6">
-							<label>Author&apos;s website:</label>
+							<label>Website (optional):</label>
 						</object>
 						<flag>wxALL</flag>
 					</object>
