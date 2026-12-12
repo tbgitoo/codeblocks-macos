@@ -1360,6 +1360,16 @@ wxArrayString OgreNextConfigureArguments(
         args.Add(wxT("-DOGRE_BUILD_SAMPLES2=OFF"));
         args.Add(wxT("-DOGRE_BUILD_TESTS=OFF"));
     }
+    else
+    {
+        // MinGW Code::Blocks: skip optional deps that need Python, MSVC, or
+        // prebuilt vendor SDKs. The wizard file list matches this set.
+        args.Add(wxT("-DOGREDEPS_BUILD_SHADERC=OFF"));
+        args.Add(wxT("-DOGREDEPS_BUILD_AMD_QBS=OFF"));
+        args.Add(wxT("-DOGREDEPS_BUILD_AMD_AGS=OFF"));
+        args.Add(wxT("-DOGREDEPS_BUILD_NVIDIA_NVAPI=OFF"));
+        args.Add(wxT("-DOGREDEPS_BUILD_OPENVR=OFF"));
+    }
 
     return args;
 }
@@ -3311,9 +3321,22 @@ WinCMakeRunResult RunWinCMakeOgreNext(
     // one would skip the project's own ogredeps default.
     if (!tree.engine && cache == OgreNextCachePrefixWrong)
     {
+        const wxString cachePath =
+            tree.build + wxFILE_SEP_PATH + wxT("CMakeCache.txt");
+        wxString cachedPrefix;
+        CacheValue(cachePath, wxT("CMAKE_INSTALL_PREFIX"), cachedPrefix);
+
         result.output =
-            wxT("CMAKE_INSTALL_PREFIX is not the dependency SDK; "
-                "the build directory was left unchanged");
+            _("CMAKE_INSTALL_PREFIX is not the dependency SDK; "
+              "the build directory was left unchanged.\n\n"
+              "Expected (dependency SDK):\n")
+            + tree.install
+            + _("\n\nIn CMakeCache.txt:\n")
+            + cachedPrefix
+            + _("\n\nDelete this build folder and run the wizard again:\n")
+            + tree.build
+            + _("\n\nThe engine install prefix (ogre-next-3.0.0) is only "
+              "for the ogre-next project, not ogre-next-deps.");
 
         return result;
     }
@@ -3424,8 +3447,32 @@ WinCMakeRunResult RunWinCMakeOgreNext(
     }
 
     result.operation = wxT("install");
-    result.output = wxT("install comes in a later step");
+    wxArrayString installArgs;
+installArgs.Add(wxT("--install"));
+installArgs.Add(tree.build);
+
+result = RunCMake(
+    parent,
+    wxT("install"),
+    installArgs,
+    wxEmptyString,
+    _("CMake is installing.\n\nBuild:\n") + tree.build + _("\n\nInstall:\n") + tree.install,
+    explanation,
+    wxEmptyString);
+
+if (!result.success)
     return result;
+
+if (!OgreNextFilesPresent(tree, filesError))
+{
+    result.success = false;
+    result.output = filesError;
+    return result;
+}
+
+result.success = true;
+return result;
+
 }
 
 

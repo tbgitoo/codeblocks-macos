@@ -1336,9 +1336,10 @@ BindMethod(v, _SC("WinCMakeOgreNext"),
            Wiz_WinCMakeOgreNext,
            _SC("Wiz::WinCMakeOgreNext"));
 ```
-===================================DONE====================================================================================================
+
 Check whether everything is fine, using the steps in section 2: the IDE starts, and the wizard still ends at the patch pages. Nothing new yet, because `Wizard.WinCMakeOgreNext` exists, but no page calls it. But definitely, if there is an error, it won't compile.
 
+===================================DONE====================================================================================================
 
 ## 9. Build pages
 
@@ -1435,6 +1436,8 @@ Wizard.AddInfoPage(
 The build can take 1 to 2 hours. Compiler lines in the CMake window mean it is still working.
 
 Look, using the script copy in section 2: after the patch pages come the two build pages. Next runs configure, then build. The install folders stay empty. Cancel stops the page and leaves files already written in place.
+
+**Expected at the end of section 9.** The dependency build page can finish configure and build. The engine build page is not meant to succeed yet: there is no `cmake --install` for dependencies until sections 10 and 11, so `…\build-codeblocks\ogredeps` is still empty and the wizard correctly refuses to configure OGRE-Next. That message is not a miswired path; continue with section 10.
 
 
 ## 10. Install in C++

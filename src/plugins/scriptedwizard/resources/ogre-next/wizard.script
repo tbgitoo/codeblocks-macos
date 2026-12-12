@@ -783,7 +783,7 @@ function SetupProject(project)
 
 if (PLATFORM == PLATFORM_MSW)
 {
-    ShowError(_("The Windows project is added in a later step. Press Cancel."));
+    ShowError(_("The generated application project is added in section 12 of the student guide."));
     return false;
 }
 
@@ -936,12 +936,94 @@ function OnLeave_OgreNextWinAcquireEngine(fwd)
     return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
 }
 
+function OgreNextWinCMakeBlock()
+{
+    local report = Wizard.WinCMakeProbe();
+    OgreNextNativeCMakeAccess = OgreNextField(report, _T("access"));
+    OgreNextNativeCMakeExecutable = OgreNextField(report, _T("executable"));
+    OgreNextNativeCMakeVersion = OgreNextField(report, _T("version"));
+    if (OgreNextNativeCMakeAccess.Matches(_T("works")))
+        return OgreNextWinResolvePaths();
+    if (OgreNextNativeCMakeAccess.Matches(_T("present_unusable")))
+        return _("CMake was found but failed cmake --version.");
+    return _("CMake could not be found by the native CMake helper.");
+}
+
+function OgreNextWinRun(projectId, operation, explanation, confirmLabel)
+{
+    local report = Wizard.WinCMakeOgreNext(projectId, operation, explanation, confirmLabel);
+    if (OgreNextField(report, _T("success")).Matches(_T("1")))
+        return true;
+    if (OgreNextField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("CMake was stopped. Files already written are left in place."));
+        return false;
+    }
+    ShowError(_("OGRE-Next ") + operation + _(" did not succeed.\n\n") + OgreNextField(report, _T("output")));
+    return false;
+}
+
+function OgreNextWinBuildTree(projectId, title)
+{
+    local configure = _("Code::Blocks will configure ") + title + _(".\n\nThe options are fixed by Code::Blocks. This page does not accept extra CMake arguments.");
+    if (projectId.Matches(_T("ogre-next")))
+    {
+        configure += _("\n\nInstall prefix:\n") + OgreNextInstall;
+        configure += _("\n\nDependencies:\n") + OgreNextDepsInstall;
+        configure += _("\n\nSamples and tests stay off. The prefix is fixed before the build.");
+    }
+    else
+    {
+        configure += _("\n\nThe dependency project selects its own ogredeps directory. Code::Blocks does not pass CMAKE_INSTALL_PREFIX.");
+    }
+    if (!OgreNextWinRun(projectId, _T("configure"), configure, _("Configure ") + title))
+        return false;
+
+    local build = _("Code::Blocks will build ") + title + _(".\n\nThis step does not install it.");
+    return OgreNextWinRun(projectId, _T("build"), build, _("Build ") + title);
+}
+
+function OnLeave_OgreNextWinBuildDeps(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinDepsInstalled())
+        return true;
+    return OgreNextWinBuildTree(_T("ogre-next-deps"), _("the OGRE-Next dependencies"));
+}
+
+
+function OgreNextWinDepsSdkPresent()
+{
+    if (!OgreNextPathsValid)
+        return false;
+    local root = OgreNextDepsInstall;
+    return IO.FileExists(OgreNextJoin(root, _T("include/FreeImage.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/SDL2/SDL.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/SDL2.dll")));
+}
+
+function OnLeave_OgreNextWinBuildEngine(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinEngineInstalled())
+        return true;
+    if (!OgreNextWinDepsInstalled())
+    {
+        ShowError(_("The dependency SDK is not installed."));
+        return false;
+    }
+    return OgreNextWinBuildTree(_T("ogre-next"), _("OGRE-Next"));
+}
+
+
 ////////////////////////////////////////////////////////////////////////////////
 // Wizard pages
 ////////////////////////////////////////////////////////////////////////////////
 function BeginWinOgreNext()
 {
-    local intro = _("Welcome to the OGRE-Next project wizard.\n\nThis creates a C++ project for OGRE-Next 3.0.0.\n\nI'm not doing anything useful yet. Your wizard truly\n\nPress Cancel.");
+    local intro = _("Welcome to the OGRE-Next project wizard.\n\nThis checks out the pinned dependency and engine sources under your Code::Blocks data folder, applies the MinGW patches, and runs CMake configure and build.\n\nSections 10 and 12 in the student guide add install and the generated project. Until then, Finish on the path page does not create a full project.\n\nCompleted checkout, patch, and build stages are skipped on later runs.");
     Wizard.AddInfoPage(_T("OgreNextWinIntro"), intro);
 
     local reason = OgreNextWinResolvePaths();
@@ -972,6 +1054,19 @@ function BeginWinOgreNext()
             _("The dependency checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
     }
 
+
+
+local cmakeReason = OgreNextWinCMakeBlock();
+if (!cmakeReason.IsEmpty())
+{
+    Wizard.AddInfoPage(_T("OgreNextWinCMake"), cmakeReason);
+    return;
+}
+
+Wizard.AddInfoPage(
+    _T("OgreNextWinBuildDeps"),
+    _("The dependency SDK is not built yet.\n\nPress Next to configure and build it. This page does not install."));
+
     if (!OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
     {
         Wizard.AddInfoPage(
@@ -985,6 +1080,15 @@ function BeginWinOgreNext()
             _T("OgreNextWinPatchEngine"),
             _("The engine checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
     }
+    
+Wizard.AddInfoPage(
+    _T("OgreNextWinBuildEngine"),
+    _("OGRE-Next is not built yet.\n\nPress Next to configure and build it. This page does not install."));
+
+    // Code::Blocks requires project path + compiler pages (wiz.cpp).
+    // Section 12 adds OgreNextWinAllReady() and SetupWinOgreNextProject().
+    Wizard.AddProjectPathPage();
+    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
 }
 
 function BeginWizard()
@@ -992,7 +1096,78 @@ function BeginWizard()
 
 if (PLATFORM == PLATFORM_MSW)
 {
-    BeginWinOgreNext();
+
+function OgreNextWinDepsInstalled()
+{
+    if (!OgreNextPathsValid)
+        return false;
+    local root = OgreNextDepsInstall;
+    return IO.FileExists(OgreNextJoin(root, _T("include/FreeImage.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/SDL2/SDL.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/SDL2.dll")));
+}
+
+function OgreNextWinEngineInstalled()
+{
+    if (!OgreNextPathsValid)
+        return false;
+    local root = OgreNextInstall;
+    return IO.FileExists(OgreNextJoin(root, _T("include/OGRE/OgreRoot.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/OGRE/Hlms/Unlit/OgreHlmsUnlit.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("include/OGRE/Hlms/Pbs/OgreHlmsPbs.h")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreMain.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreHlmsPbs.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("lib/Release/libOgreHlmsUnlit.dll.a")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/OgreMain.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/RenderSystem_Direct3D11.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/RenderSystem_GL3Plus.dll")))
+        && IO.FileExists(OgreNextJoin(root, _T("bin/Release/Plugin_ParticleFX.dll")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/Hlms/Unlit")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/Hlms/Pbs")))
+        && IO.DirectoryExists(OgreNextJoin(root, _T("Media/materials/textures")));
+}
+
+function OgreNextWinInstall(projectId, title)
+{
+    local install = _("Code::Blocks will install ") + title + _(" with cmake --install.\n\nNo replacement prefix is passed. The prefix from configuration is used.");
+    return OgreNextWinRun(projectId, _T("install"), install, _("Install ") + title);
+}
+
+function OnLeave_OgreNextWinInstallDeps(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinDepsInstalled())
+        return true;
+    if (!OgreNextWinInstall(_T("ogre-next-deps"), _("the OGRE-Next dependencies")))
+        return false;
+    if (OgreNextWinDepsInstalled())
+        return true;
+    ShowError(_("CMake finished, but the dependency SDK file list is not present."));
+    return false;
+}
+
+function OnLeave_OgreNextWinInstallEngine(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OgreNextWinEngineInstalled())
+        return true;
+    if (!OgreNextWinDepsInstalled())
+    {
+        ShowError(_("The dependency SDK is not installed."));
+        return false;
+    }
+    if (!OgreNextWinInstall(_T("ogre-next"), _("OGRE-Next")))
+        return false;
+    if (OgreNextWinEngineInstalled())
+        return true;
+    ShowError(_("CMake finished, but the OGRE-Next SDK file list is not present."));
+    return false;
+}
+    
+
+BeginWinOgreNext();
     return;
 }
     local intro = _("Welcome to the OGRE-Next project wizard.\n\nThis creates an ordinary C++ project for the pinned OGRE-Next 3.0.0 SDK. It is separate from the OGRE project wizard.\n\nCode::Blocks checks out the dependency and engine sources, applies the packaged patches, and installs the SDK under Library/CodeBlocks. The generated project links only that installed SDK.\n\nThe engine MinGW patch is applied first. The Mac engine patch is applied after it. That patch closes the Metal window brace and moves include/GL out of the Apple guard.\n\nCompleted checkout, patch, build, and install stages are skipped.");
@@ -1078,10 +1253,18 @@ function OnLeave_OgreNextPaths(fwd)
 
 function OnLeave_ProjectPathPage(fwd)
 {
-    return !fwd || OgreNextAllReady();
+    if (!fwd)
+        return true;
+    if (PLATFORM == PLATFORM_MSW)
+        return true; // Section 12: return OgreNextWinAllReady();
+    return OgreNextAllReady();
 }
 
 function OnLeave_CompilerPage(fwd)
 {
-    return !fwd || OgreNextAllReady();
+    if (!fwd)
+        return true;
+    if (PLATFORM == PLATFORM_MSW)
+        return true; // Section 12: return OgreNextWinAllReady();
+    return OgreNextAllReady();
 }
