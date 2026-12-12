@@ -28,6 +28,8 @@
 #include <wx/timer.h>
 #include <wx/utils.h>
 
+#include <wx/textfile.h>
+
 #include "wincmake.h"
 #include "winsdk.h"
 
@@ -1073,7 +1075,333 @@ WinCMakeRunResult RunCMake(
     return result;
 }
 
-} // namespace
+struct ExpectedEntry
+{
+    const wxChar* relative;
+    bool directory;
+};
+
+const ExpectedEntry kOgreNextDepsFiles[] =
+{
+{ wxT("include/FreeImage.h"), false },
+{ wxT("include/SDL2/SDL.h"), false },
+{ wxT("bin/Release/SDL2.dll"), false }
+};
+
+const ExpectedEntry kOgreNextEngineFiles[] =
+{
+{ wxT("include/OGRE/OgreRoot.h"), false },
+{ wxT("include/OGRE/Hlms/Unlit/OgreHlmsUnlit.h"), false },
+{ wxT("include/OGRE/Hlms/Pbs/OgreHlmsPbs.h"), false },
+{ wxT("lib/Release/libOgreMain.dll.a"), false },
+{ wxT("lib/Release/libOgreHlmsPbs.dll.a"), false },
+{ wxT("lib/Release/libOgreHlmsUnlit.dll.a"), false },
+{ wxT("bin/Release/OgreMain.dll"), false },
+{ wxT("bin/Release/RenderSystem_Direct3D11.dll"), false },
+{ wxT("bin/Release/RenderSystem_GL3Plus.dll"), false },
+{ wxT("bin/Release/Plugin_ParticleFX.dll"), false },
+{ wxT("Media/Hlms/Unlit"), true },
+{ wxT("Media/Hlms/Pbs"), true },
+{ wxT("Media/materials/textures"), true }
+};
+
+
+
+enum OgreNextCacheState
+{
+    OgreNextCacheMissing = 0,
+    OgreNextCacheMatches = 1,
+    OgreNextCachePrefixWrong = 2,
+    OgreNextCacheDiffers = 3
+};
+
+struct OgreNextTree
+{
+    bool engine;
+    wxString source;
+    wxString build;
+    wxString install;
+    wxString dependencies;
+
+    OgreNextTree()
+        : engine(false)
+    {}
+};
+
+bool CacheValue(
+    const wxString& cachePath,
+    const wxString& name,
+    wxString& value)
+{
+    wxTextFile file;
+
+    if (!file.Open(cachePath))
+        return false;
+
+    const wxString prefix = name + wxT(":");
+
+    for (size_t i = 0; i < file.GetLineCount(); ++i)
+    {
+        const wxString line = file.GetLine(i);
+
+        if (!line.StartsWith(prefix))
+            continue;
+
+        const int eq = line.Find(wxT('='));
+
+        if (eq == wxNOT_FOUND)
+            return false;
+
+        value = line.Mid(eq + 1);
+        value.Trim(true).Trim(false);
+        return true;
+    }
+
+    return false;
+}
+
+bool ResolveOgreNextTree(
+    const wxString& projectId,
+    OgreNextTree& tree,
+    wxString& error)
+{
+    if (projectId == wxT("ogre-next-deps"))
+        tree.engine = false;
+    else if (projectId == wxT("ogre-next"))
+        tree.engine = true;
+    else
+    {
+        error = wxT("unknown project");
+        return false;
+    }
+
+    const wxString root = CodeBlocksRoot();
+
+    if (root.empty())
+    {
+        error = wxT("LOCALAPPDATA is empty");
+    return false;
+    }
+
+    const wxString depsSource =
+        root + wxFILE_SEP_PATH + wxT("ogre-next-deps-source-3.0.0");
+
+    const wxString depsBuild =
+        depsSource + wxFILE_SEP_PATH + wxT("build-codeblocks");
+
+    const wxString depsInstall =
+        depsBuild + wxFILE_SEP_PATH + wxT("ogredeps");
+
+    if (tree.engine)
+    {
+        tree.source =
+            root + wxFILE_SEP_PATH + wxT("ogre-next-source-3.0.0");
+
+        tree.build =
+            tree.source + wxFILE_SEP_PATH + wxT("build-codeblocks");
+
+        tree.install =
+            root + wxFILE_SEP_PATH + wxT("ogre-next-3.0.0");
+
+        tree.dependencies = depsInstall;
+    }
+    else
+    {
+        tree.source = depsSource;
+        tree.build = depsBuild;
+        tree.install = depsInstall;
+    }
+
+    return true;
+}
+
+bool FilesPresent(
+    const wxString& root,
+    const ExpectedEntry* entries,
+    size_t count,
+    wxString& error)
+{
+    for (size_t i = 0; i < count; ++i)
+    {
+        const wxString path =
+            root + wxFILE_SEP_PATH + entries[i].relative;
+
+        const bool present =
+            entries[i].directory
+                ? wxDirExists(path)
+                : wxFileExists(path);
+
+        if (!present)
+        {
+            error =
+                wxString(wxT("installed file was not found: "))
+                + entries[i].relative;
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+
+bool OgreNextFilesPresent(
+    const OgreNextTree& tree,
+    wxString& error)
+{
+    if (tree.engine)
+    {
+        return FilesPresent(
+            tree.install,
+            kOgreNextEngineFiles,
+            sizeof(kOgreNextEngineFiles) / sizeof(kOgreNextEngineFiles[0]),
+            error);
+    }
+
+    return FilesPresent(
+        tree.install,
+        kOgreNextDepsFiles,
+        sizeof(kOgreNextDepsFiles) / sizeof(kOgreNextDepsFiles[0]),
+        error);
+}
+
+
+OgreNextCacheState ReadOgreNextCache(
+    const OgreNextTree& tree,
+    wxString& error)
+{
+    const wxString cachePath =
+        tree.build
+        + wxFILE_SEP_PATH
+        + wxT("CMakeCache.txt");
+
+    if (!wxFileExists(cachePath))
+    {
+        error = wxT("CMakeCache.txt was not found");
+        return OgreNextCacheMissing;
+    }
+
+    wxString prefix;
+
+    if (!CacheValue(cachePath, wxT("CMAKE_INSTALL_PREFIX"), prefix)
+        || !SamePath(prefix, tree.install))
+    {
+        error =
+            tree.engine
+                ? wxT("CMAKE_INSTALL_PREFIX does not match the pinned install directory")
+                : wxT("CMAKE_INSTALL_PREFIX is not the dependency SDK");
+
+        return OgreNextCachePrefixWrong;
+    }
+
+    wxString buildType;
+
+    if (!CacheValue(cachePath, wxT("CMAKE_BUILD_TYPE"), buildType)
+        || buildType != wxT("Release"))
+    {
+        error = wxT("CMAKE_BUILD_TYPE is not Release");
+        return OgreNextCacheDiffers;
+    }
+
+    if (tree.engine)
+    {
+        wxString dependencies;
+
+        if (!CacheValue(cachePath, wxT("OGRE_DEPENDENCIES_DIR"), dependencies)
+            || !SamePath(dependencies, tree.dependencies))
+        {
+            error = wxT("OGRE_DEPENDENCIES_DIR does not match the dependency SDK");
+            return OgreNextCacheDiffers;
+        }
+
+        wxString samples;
+        wxString tests;
+
+        if (!CacheValue(cachePath, wxT("OGRE_BUILD_SAMPLES2"), samples)
+            || samples != wxT("OFF")
+            || !CacheValue(cachePath, wxT("OGRE_BUILD_TESTS"), tests)
+            || tests != wxT("OFF"))
+        {
+            error = wxT("samples or tests are not off");
+            return OgreNextCacheDiffers;
+        }
+    }
+
+    return OgreNextCacheMatches;
+}
+
+wxArrayString OgreNextConfigureArguments(
+    const OgreNextTree& tree,
+    const wxString& gcc,
+    const wxString& gxx,
+    const wxString& make,
+    const wxString& windres)
+{
+    wxArrayString args;
+
+    args.Add(wxT("-S"));
+    args.Add(tree.source);
+    args.Add(wxT("-B"));
+    args.Add(tree.build);
+    args.Add(wxT("-DCMAKE_BUILD_TYPE=Release"));
+    args.Add(wxT("-G"));
+    args.Add(wxT("MinGW Makefiles"));
+    args.Add(wxT("-DCMAKE_C_COMPILER=") + gcc);
+    args.Add(wxT("-DCMAKE_CXX_COMPILER=") + gxx);
+    args.Add(wxT("-DCMAKE_MAKE_PROGRAM=") + make);
+    args.Add(wxT("-DCMAKE_RC_COMPILER=") + windres);
+
+    // The dependency project writes <build>/ogredeps only while the
+    // prefix is still CMake's default. Do not pass CMAKE_INSTALL_PREFIX.
+    if (tree.engine)
+    {
+        args.Add(wxT("-DCMAKE_INSTALL_PREFIX=") + tree.install);
+        args.Add(wxT("-DOGRE_DEPENDENCIES_DIR=") + tree.dependencies);
+        args.Add(wxT("-DOGRE_BUILD_SAMPLES2=OFF"));
+        args.Add(wxT("-DOGRE_BUILD_TESTS=OFF"));
+    }
+
+    return args;
+}
+
+wxString OgreNextConfigureDescription(const OgreNextTree& tree)
+{
+    wxString text =
+        tree.engine
+            ? _("CMake is configuring OGRE-Next.\n\n")
+            : _("CMake is configuring the OGRE-Next dependencies.\n\n");
+
+    text +=
+        _("Source:\n")
+        + tree.source
+        + _("\n\nBuild:\n")
+        + tree.build
+        + _("\n\nInstall:\n")
+        + tree.install;
+
+    if (tree.engine)
+    {
+        text +=
+            _("\n\nDependencies:\n")
+            + tree.dependencies
+            + _("\n\nSamples and tests are off. "
+                "The install prefix is fixed now.");
+    }
+    else
+    {
+        text +=
+            _("\n\nThe dependency project selects this install "
+              "directory itself. Code::Blocks does not pass "
+              "CMAKE_INSTALL_PREFIX.");
+    }
+
+    text += _("\n\nThere is no progress percentage.");
+
+    return text;
+}
+
+
+} // endnamespace
 
 WinCMakeProbe ProbeWinCMake()
 {
@@ -2919,5 +3247,186 @@ wxString FormatWinCMakeRun(const WinCMakeRunResult& result)
         result.operation,
         result.output);
 }
+
+WinCMakeRunResult RunWinCMakeOgreNext(
+    wxWindow* parent,
+    const wxString& compilerId,
+    const wxString& projectId,
+    const wxString& operation,
+    const wxString& explanation,
+    const wxString& confirmLabel)
+{
+    WinCMakeRunResult result;
+
+    const bool configure = operation == wxT("configure");
+    const bool build = operation == wxT("build");
+    const bool install = operation == wxT("install");
+
+    if (!configure && !build && !install)
+    {
+        result.output = wxT("unknown operation");
+        return result;
+    }
+
+    result.operation = operation;
+
+    OgreNextTree tree;
+    wxString error;
+
+    if (!ResolveOgreNextTree(projectId, tree, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    if (!wxDirExists(tree.source))
+    {
+        result.output = wxT("source checkout is not present");
+        return result;
+    }
+
+    wxString gcc;
+    wxString gxx;
+    wxString make;
+    wxString bin;
+
+    if (!MingwTools(compilerId, gcc, gxx, make, bin, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    const wxString windres = bin + wxT("\\windres.exe");
+
+    if (!wxFileExists(windres))
+    {
+        result.output = wxT("windres.exe is not beside gcc.exe");
+        return result;
+    }
+
+    const OgreNextCacheState cache = ReadOgreNextCache(tree, error);
+
+    // Reconfiguring cannot repair a dependency prefix. The project
+    // keeps a prefix that is already in the cache, and passing a new
+    // one would skip the project's own ogredeps default.
+    if (!tree.engine && cache == OgreNextCachePrefixWrong)
+    {
+        result.output =
+            wxT("CMAKE_INSTALL_PREFIX is not the dependency SDK; "
+                "the build directory was left unchanged");
+
+        return result;
+    }
+
+    wxString filesError;
+    const bool filesOk = OgreNextFilesPresent(tree, filesError);
+
+    if (configure && cache == OgreNextCacheMatches)
+    {
+        result.success = true;
+        result.output = wxT("configure already matches");
+        return result;
+    }
+
+    if ((build || install)
+        && cache == OgreNextCacheMatches
+        && filesOk)
+    {
+        result.success = true;
+        result.output =
+            install
+                ? wxT("install already valid")
+                : wxT("build already installed");
+
+        return result;
+    }
+
+    if ((build || install) && cache != OgreNextCacheMatches)
+    {
+        result.output =
+            error.empty()
+                ? wxString(wxT("configure does not match the pinned options"))
+                : error;
+
+        return result;
+    }
+
+    if (tree.engine && (configure || build))
+    {
+        OgreNextTree dependencies;
+
+        dependencies.engine = false;
+        dependencies.install = tree.dependencies;
+
+        wxString dependencyError;
+
+        if (!OgreNextFilesPresent(dependencies, dependencyError))
+        {
+            result.output = wxT("dependency SDK is not installed");
+            return result;
+        }
+    }
+
+    if (!ConfirmAction(parent, explanation, confirmLabel))
+    {
+        result.cancelled = true;
+        result.output = wxT("cancelled before launch");
+        return result;
+    }
+
+    if (configure)
+    {
+        result = RunCMake(
+            parent,
+            wxT("configure"),
+            OgreNextConfigureArguments(tree, gcc, gxx, make, windres),
+            bin,
+            OgreNextConfigureDescription(tree),
+            explanation,
+            wxEmptyString);
+
+        if (!result.success)
+            return result;
+
+        wxString cacheError;
+
+        if (ReadOgreNextCache(tree, cacheError) != OgreNextCacheMatches)
+        {
+            result.success = false;
+            result.output = cacheError;
+            return result;
+        }
+
+        result.success = true;
+        return result;
+    }
+
+    if (build)
+    {
+        const int jobs = BoundedJobCount();
+        wxArrayString buildArgs;
+        buildArgs.Add(wxT("--build"));
+        buildArgs.Add(tree.build);
+        buildArgs.Add(wxT("--parallel"));
+        buildArgs.Add(wxString::Format(wxT("%d"), jobs));
+
+        return RunCMake(
+            parent,
+            wxT("build"),
+            buildArgs,
+            wxEmptyString,
+            wxString::Format(
+                _("CMake is building.\n\nBuild:\n%s\n\nParallel jobs: %d"),
+                tree.build,
+                jobs),
+            explanation,
+            wxEmptyString);
+    }
+
+    result.operation = wxT("install");
+    result.output = wxT("install comes in a later step");
+    return result;
+}
+
 
 #endif // __WXMSW__

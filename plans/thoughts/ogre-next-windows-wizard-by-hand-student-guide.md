@@ -872,7 +872,7 @@ if (!OgreNextWinPatchState(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource).Mat
 Check using the build instructions in section 2: after each download page there should now be a patch page.
 
 
-================================= DONE UNTIL HERE ====================================================================
+
 
 
 ## 7. `wincmake.h` and `wincmake.cpp` - configure and build
@@ -945,6 +945,8 @@ Replace the brace list of `kOgreNextEngineFiles` with:
 { wxT("Media/Hlms/Pbs"), true },
 { wxT("Media/materials/textures"), true },
 ```
+
+================================= DONE UNTIL HERE ====================================================================
 
 Keep the forward slashes even though we are under Windows. `FilesPresent` joins them with `wxFILE_SEP_PATH`.
 
@@ -1086,7 +1088,6 @@ wxString OgreNextConfigureDescription(const OgreNextTree& tree)
 }
 ```
 
-
 ### The run function
 
 In `wincmake.h`,  inside `#if defined(__WXMSW__)`, after the declaration of `InstallWinOgre`, paste:
@@ -1102,6 +1103,7 @@ WinCMakeRunResult RunWinCMakeOgreNext(
 ```
 
 `compilerId` is the wizard's selected compiler.
+
 
 Paste this at the bottom of `wincmake.cpp`, after `FormatWinCMakeRun`, still above `#endif // __WXMSW__`. It stays outside the anonymous namespace, because `wiz.cpp` calls it. It follows the example of cmake and can do configure, build and install.
 
@@ -1286,7 +1288,7 @@ WinCMakeRunResult RunWinCMakeOgreNext(
     return result;
 }
 ```
-
+=============================================DONE============================================================================================
 Quality check: Search this function for `Mac`, `sdk`, and `xcrun`. Those words should be gone.
 
 ## 8. Squirrel binding for `RunWinCMakeOgreNext`
@@ -1327,7 +1329,6 @@ SQInteger Wiz_WinCMakeOgreNext(HSQUIRRELVM v)
 }
 ```
 
-
 After the `WinOgreNextAcquire` binding from section 4, add:
 
 ```cpp
@@ -1335,7 +1336,7 @@ BindMethod(v, _SC("WinCMakeOgreNext"),
            Wiz_WinCMakeOgreNext,
            _SC("Wiz::WinCMakeOgreNext"));
 ```
-
+===================================DONE====================================================================================================
 Check whether everything is fine, using the steps in section 2: the IDE starts, and the wizard still ends at the patch pages. Nothing new yet, because `Wizard.WinCMakeOgreNext` exists, but no page calls it. But definitely, if there is an error, it won't compile.
 
 

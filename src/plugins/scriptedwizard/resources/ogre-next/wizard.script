@@ -770,6 +770,7 @@ function GetGeneratedFile(file_index)
     local buffer = IO.ReadFileContents(path);
     buffer.Replace(_T("[OGRE_NEXT_MEDIA]"), OgreNextJoin(OgreNextInstall, _T("Media")));
     buffer.Replace(_T("[OGRE_NEXT_TEXTURES]"), OgreNextJoin(OgreNextInstall, _T("Media/materials/textures")));
+    buffer.Replace(_T("[OGRE_NEXT_BIN]"), OgreNextJoin(OgreNextInstall, _T("bin/Release")));
     return filename + _T(";") + buffer;
 }
 
@@ -782,10 +783,7 @@ function SetupProject(project)
 {
 
 if (PLATFORM == PLATFORM_MSW)
-{
-    ShowError(_("The Windows project is added in a later step. Press Cancel."));
-    return false;
-}
+    return SetupWinOgreNextProject(project);
 
     if (!OgreNextAllReady())
         return false;
@@ -933,6 +931,8 @@ function OnLeave_OgreNextWinAcquireEngine(fwd)
     if (OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
         return true;
     local explanation = _("Code::Blocks will check out the pinned OGRE-Next engine sources.\n\nDestination:\n") + OgreNextEngineSource + _("\n\nThe commit is fixed. This step downloads source only.");
+    return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
+}
     return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
 }
 ////////////////////////////////////////////////////////////////////////////////
@@ -1084,7 +1084,5 @@ function OnLeave_ProjectPathPage(fwd)
     return !fwd || OgreNextAllReady();
 }
 
-function OnLeave_CompilerPage(fwd)
-{
     return !fwd || OgreNextAllReady();
 }

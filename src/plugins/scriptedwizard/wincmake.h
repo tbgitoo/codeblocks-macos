@@ -1,3 +1,6 @@
+#ifndef HEADER_7B6FC03B5DBE19E2
+#define HEADER_7B6FC03B5DBE19E2
+
 /*
  * This file is part of the Code::Blocks IDE and licensed under the GNU General Public License, version 3
  * http://www.gnu.org/licenses/gpl-3.0.html
@@ -175,6 +178,17 @@ WinCMakeRunResult InstallWinOgre(
     const wxString& explanation,
     const wxString& confirmLabel);
 
+    WinCMakeRunResult RunWinCMakeOgreNext(
+    wxWindow* parent,
+    const wxString& compilerId,
+    const wxString& projectId,
+    const wxString& operation,
+    const wxString& explanation,
+    const wxString& confirmLabel);
+
+
 #endif // __WXMSW__
 
 #endif // WINCMAKE_H
+#endif // header guard 
+

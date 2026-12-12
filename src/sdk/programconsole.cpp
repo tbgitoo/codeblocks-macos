@@ -19,7 +19,6 @@
 
 #if defined(__WXMSW__)
 #include "terminal_session.h"
-#include <chrono>
 #endif
 
 #if defined(__WXMAC__)
@@ -330,30 +329,6 @@ static std::uint64_t g_winCurrentGeneration = 0;
 static bool g_winActive = false;
 static bool g_winIsDebug = false;
 static bool g_winDebugInferiorRunning = false;
-static std::chrono::steady_clock::time_point g_winRunStartTime{};
-static bool g_winRunStartValid = false;
-static bool g_winPendingRunBanner = false;
-static uint32_t g_winPendingRunExitCode = 0;
-static std::uint64_t g_winPendingRunBannerGen = 0;
-
-static void WinAppendRunFinishedBanner(std::uint64_t generation, uint32_t exitCode)
-{
-    if (!g_appendOutput || generation == 0)
-        return;
-    double elapsed = 0.0;
-    if (g_winRunStartValid) {
-        const auto end = std::chrono::steady_clock::now();
-        elapsed = std::chrono::duration<double>(end - g_winRunStartTime).count();
-        if (elapsed < 0.0)
-            elapsed = 0.0;
-        g_winRunStartValid = false;
-    }
-    const int exitDec = static_cast<int>(exitCode);
-    const wxString line = wxString::Format(
-        "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
-        exitDec, exitCode, elapsed);
-    g_appendOutput(generation, line);
-}
 
 class WinRunProcessTracker final : public PipedProcess
 {
@@ -407,12 +382,6 @@ private:
         {
             m_completed = true;
             m_timer.Stop();
-
-            if (!g_winIsDebug) {
-                g_winPendingRunBanner = true;
-                g_winPendingRunExitCode = exitCode;
-                g_winPendingRunBannerGen = m_generation;
-            }
 
             // Reuse existing PipedProcess completion semantics:
             // - posts cbEVT_PIPEDPROCESS_TERMINATED
@@ -531,6 +500,10 @@ void FocusPanel()
 #endif
 }
 
+#if defined(__WXMSW__)
+static void WinReapStaleActiveSessionIfNeeded();
+#endif
+
 bool BeginRunSession()
 {
 #if defined(__WXMAC__)
@@ -551,12 +524,21 @@ bool BeginRunSession()
     // Windows coordinator setup for Run-style sessions.
     // Note: Windows integrated mode is intentionally not enabled here;
     // routing should only call this entry point when explicitly configured.
+    if (g_winIsDebug) {
+        /* Run must not inherit a debug ConPTY (incl. stdin buffered while stopped). */
+        EndRunSession();
+    }
     if (g_winSession) {
         // Recover an orphaned session left after Stop without full teardown.
         if (!g_winActive)
             AbortRunSession();
         else
-            return false; // active session still owns the transport
+        {
+            WinReapStaleActiveSessionIfNeeded();
+            /* Supersede a live transport (e.g. debug inferior left stopped after GDB exit). */
+            if (g_winSession && g_winActive)
+                EndRunSession();
+        }
     }
 
     const std::uint64_t gen = g_winNextGeneration++;
@@ -572,11 +554,28 @@ bool BeginRunSession()
     g_winActive = false;
     g_winIsDebug = false;
     g_winDebugInferiorRunning = false;
-    g_winPendingRunBanner = false;
-    g_winRunStartValid = false;
     return true;
 #else
     return false;
+#endif
+}
+
+void PrepareRunSessionDisplay()
+{
+#if defined(__WXMAC__)
+    if (g_clearScrollback)
+        g_clearScrollback();
+    if (g_setActiveGen)
+        g_setActiveGen(g_coord.currentGeneration);
+    if (g_showPanel)
+        g_showPanel();
+#elif defined(__WXMSW__)
+    if (g_clearScrollback)
+        g_clearScrollback();
+    if (g_setActiveGen)
+        g_setActiveGen(g_winCurrentGeneration);
+    if (g_showPanel)
+        g_showPanel();
 #endif
 }
 
@@ -589,28 +588,12 @@ void ActivateRunSession()
         gettimeofday(&tv, nullptr);
         g_runStartSec = static_cast<double>(tv.tv_sec) + static_cast<double>(tv.tv_usec) / 1000000.0;
     }
-    if (g_clearScrollback)
-        g_clearScrollback();
-    if (g_setActiveGen)
-        g_setActiveGen(g_coord.currentGeneration);
-    if (g_showPanel)
-        g_showPanel();
     /* Match Win/Linux external-console activate: on_launch focuses the pane. */
     const wxString policy = g_coord.isDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
 #elif defined(__WXMSW__)
     g_winActive = true;
-    if (!g_winIsDebug) {
-        g_winRunStartTime = std::chrono::steady_clock::now();
-        g_winRunStartValid = true;
-    }
-    if (g_clearScrollback)
-        g_clearScrollback();
-    if (g_setActiveGen)
-        g_setActiveGen(g_winCurrentGeneration);
-    if (g_showPanel)
-        g_showPanel();
     const wxString policy = g_winIsDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
@@ -627,8 +610,6 @@ void AbortRunSession()
     g_coord.isDebug = false;
     g_coord.debugInferiorRunning = false;
 #elif defined(__WXMSW__)
-    g_winPendingRunBanner = false;
-    g_winRunStartValid = false;
     g_winActive = false;
     if (g_winSession) {
         // Close is synchronous for the Windows backend and joins the reader.
@@ -658,12 +639,6 @@ void EndRunSession()
 #elif defined(__WXMSW__)
     // Same teardown semantics as AbortRunSession for this milestone:
     // close first (synchronous), then destroy callback context.
-    const std::uint64_t bannerGen = g_winCurrentGeneration;
-    const bool wantRunBanner = g_winPendingRunBanner && g_winPendingRunBannerGen == bannerGen
-                               && !g_winIsDebug && bannerGen != 0;
-    const uint32_t bannerExitCode = g_winPendingRunExitCode;
-    g_winPendingRunBanner = false;
-
     g_winActive = false;
     if (g_winSession) {
         g_winSession->Close();
@@ -677,11 +652,27 @@ void EndRunSession()
     g_winCurrentGeneration = 0;
     g_winIsDebug = false;
     g_winDebugInferiorRunning = false;
-
-    if (wantRunBanner)
-        WinAppendRunFinishedBanner(bannerGen, bannerExitCode);
 #endif
 }
+
+#if defined(__WXMSW__)
+static void WinReapStaleActiveSessionIfNeeded()
+{
+    if (!g_winSession || !g_winActive)
+        return;
+
+    uint32_t exitCode = 0;
+    if (g_winSession->WaitForExit(0, exitCode))
+    {
+        EndRunSession();
+        return;
+    }
+
+    uint32_t pid = 0;
+    if (!g_winSession->GetChildProcessId(pid) || pid == 0)
+        EndRunSession();
+}
+#endif
 
 void AnnounceRunFinished(int exitCode)
 {
@@ -703,9 +694,6 @@ void AnnounceRunFinished(int exitCode)
         "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
         exitCode, exitCode, elapsed);
     g_appendOutput(g_coord.currentGeneration, line);
-#elif defined(__WXMSW__)
-    if (g_winCurrentGeneration != 0)
-        WinAppendRunFinishedBanner(g_winCurrentGeneration, static_cast<uint32_t>(exitCode));
 #else
     wxUnusedVar(exitCode);
 #endif
@@ -766,6 +754,31 @@ bool IsRunSessionActive()
     return false;
 #endif
 }
+
+bool IsProgramConsoleDebugSession()
+{
+#if defined(__WXMAC__)
+    return g_coord.isDebug && g_coord.active && g_session;
+#elif defined(__WXMSW__)
+    return g_winIsDebug && g_winActive && g_winSession;
+#else
+    return false;
+#endif
+}
+
+void ReapStaleWindowsActiveSession()
+{
+#if defined(__WXMSW__)
+    WinReapStaleActiveSessionIfNeeded();
+#endif
+}
+
+#if defined(__WXMSW__)
+bool IsWindowsProgramConsoleTransportHeld()
+{
+    return g_winSession != nullptr;
+}
+#endif
 
 bool AllowInputFocusSteal()
 {
@@ -855,6 +868,7 @@ bool BeginDebugSession(wxString& outSlavePath)
 
 void ActivateDebugSession()
 {
+    PrepareRunSessionDisplay();
     ActivateRunSession();
 }
 
@@ -981,6 +995,9 @@ bool SendPanelInput(const void* data, size_t len)
     return g_session && g_session->SendInput(data, len);
 #elif defined(__WXMSW__)
     if (!g_winActive || !g_winSession)
+        return false;
+    uint32_t exitCode = 0;
+    if (g_winSession->WaitForExit(0, exitCode))
         return false;
     return g_winSession->SendInput(data, len);
 #else

@@ -2509,6 +2509,39 @@ SQInteger Wiz_WinCMakeInstall(HSQUIRRELVM v)
     return ConstructAndReturnInstance(v, FormatWinCMakeRun(result));
 }
 
+SQInteger Wiz_WinCMakeOgreNext(HSQUIRRELVM v)
+{
+    // this, projectId, operation, explanation, confirmLabel
+    // projectId is ogre-next-deps or ogre-next.
+    // operation is configure, build, or install.
+    // Paths and -D flags are not script arguments.
+    // The compiler id is read here, not passed by Squirrel.
+    ExtractParams5<
+        Wiz*,
+        const wxString *,
+        const wxString *,
+        const wxString *,
+        const wxString *
+    > extractor(v);
+
+    if (!extractor.Process("Wiz::WinCMakeOgreNext"))
+        return extractor.ErrorMessage();
+
+    const WinCMakeRunResult result =
+        RunWinCMakeOgreNext(
+            extractor.p0->GetWizardWindow(),
+            extractor.p0->GetCompilerID(),
+            *extractor.p1,
+            *extractor.p2,
+            *extractor.p3,
+            *extractor.p4);
+
+    return ConstructAndReturnInstance(
+        v,
+        FormatWinCMakeRun(result));
+}
+
+
 SQInteger Wiz_WinOgreTools(HSQUIRRELVM v)
 {
     ExtractParams2<Wiz*, const wxString *> extractor(v);
@@ -3034,6 +3067,12 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("WinDepBuild"), Wiz_WinDepBuild, _SC("Wiz::WinDepBuild"));
         BindMethod(v, _SC("WinDepInstall"), Wiz_WinDepInstall, _SC("Wiz::WinDepInstall"));
 #endif
+
+BindMethod(v, _SC("WinCMakeOgreNext"),
+           Wiz_WinCMakeOgreNext,
+           _SC("Wiz::WinCMakeOgreNext"));
+
+
 
         BindDefaultInstanceCmp<FileTreeData>(v);
         // Put the class in the root table. This must be last!
