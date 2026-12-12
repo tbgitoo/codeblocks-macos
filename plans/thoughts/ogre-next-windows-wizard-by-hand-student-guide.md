@@ -1730,17 +1730,29 @@ The Mac template has no `[OGRE_NEXT_BIN]`, so that extra `Replace` changes nothi
 Open `src/plugins/scriptedwizard/resources/ogre/wizard.script` and find `OgreWinQueueDll`. It adds one `cmd /c copy /Y` after the link, into `$(TARGET_OUTPUT_DIR)`. Do not edit that file. Paste this copy into the OGRE-Next script, above `BeginWinOgreNext`:
 
 ```javascript
+function OgreNextWinCmdPath(path)
+{
+    local out = path;
+    out.Replace(_T("/"), _T("\\"));
+    return out;
+}
+
 function OgreNextWinQueueDll(project, dir, name)
 {
     if (dir.IsEmpty())
         return;
 
-    local path = dir + wxFILE_SEP_PATH + name;
+    local path = OgreNextWinCmdPath(dir);
+    if (path.Length() > 0 && path.Mid(path.Length() - 1, 1) != _T("\\"))
+        path += _T("\\");
+    path += name;
 
     if (!IO.FileExists(path))
         return;
 
-    project.AddCommandsAfterBuild(_T("cmd /c copy /Y \"") + path + _T("\" \"$(TARGET_OUTPUT_DIR)") + name + _T("\""));
+    // $(TARGET_OUTPUT_DIR) already ends with '\'. In cmd.exe that backslash
+    // escapes the closing quote, and the DLL name becomes a second source.
+    project.AddCommandsAfterBuild(_T("cmd /c copy /Y \"") + path + _T("\" \"$(TARGET_OUTPUT_DIR).\\") + name + _T("\""));
 }
 ```
 
@@ -1883,8 +1895,8 @@ function SetupWinOgreNextProject(project)
 
     project.AddCommandsAfterBuild(
         _T("cmd /c copy /Y \"")
-        + OgreNextJoin(OgreNextInstall, _T("Media/models/ogrehead.mesh"))
-        + _T("\" \"$(PROJECT_DIR)/ogrehead.mesh\""));
+        + OgreNextWinCmdPath(OgreNextJoin(OgreNextInstall, _T("Media/models/ogrehead.mesh")))
+        + _T("\" \"$(PROJECT_DIR).\\ogrehead.mesh\""));
 
     return true;
 }
