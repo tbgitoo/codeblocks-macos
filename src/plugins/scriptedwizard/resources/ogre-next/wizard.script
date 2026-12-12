@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 // OGRE-Next project wizard
 //
-// macOS only. Acquires the pinned dependency and engine checkouts, applies
+// macOS and Windows. Acquires the pinned dependency and engine checkouts, applies
 // the packaged patches, configures, builds, and installs both trees, then
 // generates an ordinary C++ project against the installed engine SDK.
 //
@@ -770,7 +770,6 @@ function GetGeneratedFile(file_index)
     local buffer = IO.ReadFileContents(path);
     buffer.Replace(_T("[OGRE_NEXT_MEDIA]"), OgreNextJoin(OgreNextInstall, _T("Media")));
     buffer.Replace(_T("[OGRE_NEXT_TEXTURES]"), OgreNextJoin(OgreNextInstall, _T("Media/materials/textures")));
-    buffer.Replace(_T("[OGRE_NEXT_BIN]"), OgreNextJoin(OgreNextInstall, _T("bin/Release")));
     return filename + _T(";") + buffer;
 }
 
@@ -783,7 +782,10 @@ function SetupProject(project)
 {
 
 if (PLATFORM == PLATFORM_MSW)
-    return SetupWinOgreNextProject(project);
+{
+    ShowError(_("The Windows project is added in a later step. Press Cancel."));
+    return false;
+}
 
     if (!OgreNextAllReady())
         return false;
@@ -933,8 +935,7 @@ function OnLeave_OgreNextWinAcquireEngine(fwd)
     local explanation = _("Code::Blocks will check out the pinned OGRE-Next engine sources.\n\nDestination:\n") + OgreNextEngineSource + _("\n\nThe commit is fixed. This step downloads source only.");
     return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
 }
-    return OgreNextWinAcquire(_T("ogre-next"), explanation, _("Download OGRE-Next"));
-}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Wizard pages
 ////////////////////////////////////////////////////////////////////////////////
@@ -942,52 +943,48 @@ function BeginWinOgreNext()
 {
     local intro = _("Welcome to the OGRE-Next project wizard.\n\nThis creates a C++ project for OGRE-Next 3.0.0.\n\nI'm not doing anything useful yet. Your wizard truly\n\nPress Cancel.");
     Wizard.AddInfoPage(_T("OgreNextWinIntro"), intro);
-local reason = OgreNextWinResolvePaths();
-if (!reason.IsEmpty())
-{
-    Wizard.AddInfoPage(_T("OgreNextWinPaths"), reason);
-    return;
-}
 
-local gitReason = OgreNextWinGitBlock();
-if (!gitReason.IsEmpty())
-{
-    Wizard.AddInfoPage(_T("OgreNextWinGit"), gitReason);
-    return;
-}
+    local reason = OgreNextWinResolvePaths();
+    if (!reason.IsEmpty())
+    {
+        Wizard.AddInfoPage(_T("OgreNextWinPaths"), reason);
+        return;
+    }
 
-if (!OgreNextWinCheckoutReady(_T("ogre-next-deps"), OgreNextDepsSource))
-{
-    Wizard.AddInfoPage(
-        _T("OgreNextWinAcquireDeps"),
-        _("The pinned dependency checkout is not present.\n\nDestination:\n    ") + OgreNextDepsSource + _("\n\nPress Next to download it."));
-}
+    local gitReason = OgreNextWinGitBlock();
+    if (!gitReason.IsEmpty())
+    {
+        Wizard.AddInfoPage(_T("OgreNextWinGit"), gitReason);
+        return;
+    }
 
-if (!OgreNextWinPatchState(_T("ogre-next-deps-mingw"), OgreNextDepsSource).Matches(_T("already_applied")))
-{
-    Wizard.AddInfoPage(
-        _T("OgreNextWinPatchDeps"),
-        _("The dependency checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
-}
+    if (!OgreNextWinCheckoutReady(_T("ogre-next-deps"), OgreNextDepsSource))
+    {
+        Wizard.AddInfoPage(
+            _T("OgreNextWinAcquireDeps"),
+            _("The pinned dependency checkout is not present.\n\nDestination:\n    ") + OgreNextDepsSource + _("\n\nPress Next to download it."));
+    }
 
-if (!OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
-{
-    Wizard.AddInfoPage(
-        _T("OgreNextWinAcquireEngine"),
-        _("The pinned OGRE-Next checkout is not present.\n\nDestination:\n    ") + OgreNextEngineSource + _("\n\nPress Next to download it."));
-}
+    if (!OgreNextWinPatchState(_T("ogre-next-deps-mingw"), OgreNextDepsSource).Matches(_T("already_applied")))
+    {
+        Wizard.AddInfoPage(
+            _T("OgreNextWinPatchDeps"),
+            _("The dependency checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
+    }
 
-if (!OgreNextWinPatchState(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource).Matches(_T("already_applied")))
-{
-    Wizard.AddInfoPage(
-        _T("OgreNextWinPatchEngine"),
-        _("The engine checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
-}
+    if (!OgreNextWinCheckoutReady(_T("ogre-next"), OgreNextEngineSource))
+    {
+        Wizard.AddInfoPage(
+            _T("OgreNextWinAcquireEngine"),
+            _("The pinned OGRE-Next checkout is not present.\n\nDestination:\n    ") + OgreNextEngineSource + _("\n\nPress Next to download it."));
+    }
 
-
-
-    Wizard.AddProjectPathPage();
-    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
+    if (!OgreNextWinPatchState(_T("ogre-next-v3-0-mingw"), OgreNextEngineSource).Matches(_T("already_applied")))
+    {
+        Wizard.AddInfoPage(
+            _T("OgreNextWinPatchEngine"),
+            _("The engine checkout needs the MinGW patch.\n\nPress Next to review it. Declining does not start configuration."));
+    }
 }
 
 function BeginWizard()
@@ -1084,5 +1081,7 @@ function OnLeave_ProjectPathPage(fwd)
     return !fwd || OgreNextAllReady();
 }
 
+function OnLeave_CompilerPage(fwd)
+{
     return !fwd || OgreNextAllReady();
 }
