@@ -1628,17 +1628,6 @@ function SetupTarget(target, is_debug)
                 }
             }
         }
-
-        if (PLATFORM == PLATFORM_MAC)
-        {
-            // still need the resource fork hack to run unbundled wxWidgets applications:
-            local rezflags = _T("/Developer/Tools/Rez -d __DARWIN__ -t APPL Carbon.r -o");
-
-            if (!IsNull(target))
-            {
-                target.AddCommandsAfterBuild(rezflags + _T(" $(TARGET_OUTPUT_FILE)"));
-            }
-        }
     }
     else if (PLATFORM == PLATFORM_MSW)
     {
