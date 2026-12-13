@@ -1590,7 +1590,12 @@ function SetupTarget(target, is_debug)
     /* For Linux / Mac */
     if (PLATFORM != PLATFORM_MSW)
     {
-        if (ChoiceWxUnixLib == 1)
+        if (PLATFORM == PLATFORM_MAC && WizType == wizTarget && ChoiceWxUnixLib == 0)
+        {
+            target.AddCompilerOption(_T("`") + WxMacConfig + _T(" --cxxflags`"));
+            target.AddLinkerOption(_T("`") + WxMacConfig + _T(" --libs`"));
+        }
+        else if (ChoiceWxUnixLib == 1)
         {
             local flags;
             if (PLATFORM == PLATFORM_MAC)

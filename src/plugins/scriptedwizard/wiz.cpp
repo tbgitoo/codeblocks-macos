@@ -3066,13 +3066,8 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("WinDepConfigure"), Wiz_WinDepConfigure, _SC("Wiz::WinDepConfigure"));
         BindMethod(v, _SC("WinDepBuild"), Wiz_WinDepBuild, _SC("Wiz::WinDepBuild"));
         BindMethod(v, _SC("WinDepInstall"), Wiz_WinDepInstall, _SC("Wiz::WinDepInstall"));
+        BindMethod(v, _SC("WinCMakeOgreNext"), Wiz_WinCMakeOgreNext, _SC("Wiz::WinCMakeOgreNext"));
 #endif
-
-BindMethod(v, _SC("WinCMakeOgreNext"),
-           Wiz_WinCMakeOgreNext,
-           _SC("Wiz::WinCMakeOgreNext"));
-
-
 
         BindDefaultInstanceCmp<FileTreeData>(v);
         // Put the class in the root table. This must be last!
