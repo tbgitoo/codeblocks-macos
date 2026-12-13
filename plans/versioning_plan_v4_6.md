@@ -1,6 +1,6 @@
 # Code::Blocks v4.6 — wxWidgets project wizard modernization on Apple Silicon
 
-**Status: IN PROGRESS (v4.6).** **M1–M6 DONE** on test Mac (runtime **2025-12-12**): Homebrew wx-config wizard path, build/link/run, no Rez, **None** GUI and **wxSmith**, **Debug and Release** on configurations exercised by acceptance. **M7** remaining (advanced Unix lib, empty/PCH, **wizTarget**, any untested GUI matrix cells). **M8** (Windows/Linux regression) not started. Ancillary: `wxsmith/main.cpp` About **`__WXMAC__`**; optional-author copy in `wizard.xrc`; `WxMacConfig` **lifetime** fix in `wizard.script`.
+**Status: COMPLETE (v4.6).** Milestones **M1–M8 DONE.** Apple Silicon macOS runtime acceptance on Homebrew wxWidgets **3.2.10**; **M8** Windows/Linux **source-level** regression review (**PASS WITH RESERVATIONS** — no Win/Linux runtime tests). See sections **10** (milestones), **11** (criteria), **14** (Definition of Done). Deferred: **v4.6.1** Windows wizard work; Linux wizard modernization; wxFormBuilder; Linux `wizTarget` default wx-config.
 
 **Guiding question:** what is the smallest coherent change that makes the existing wxWidgets project wizard produce a project that builds, links, and runs on a modern Homebrew-based Apple Silicon Mac— including **wxSmith** projects—without manual repair, while leaving Windows and Linux wizard behaviour unchanged?
 
@@ -347,10 +347,10 @@ Inside `if (PLATFORM != PLATFORM_MSW)` (or tighter `PLATFORM == PLATFORM_MAC` ne
 | **M4** | Remove Rez post-build | New macOS projects: zero `Rez`/`Carbon.r` commands | **DONE** (runtime **2025-12-12**; build no longer invokes `/Developer/Tools/Rez`) |
 | **M5** | Ordinary wx app | None; Frame and/or Dialog; Debug **and** Release **Build → Run**; no manual `.cbp` repair | **DONE** (2025-12-12): **None** GUI; **Frame and Dialog**; **Debug + Release** |
 | **M6** | wxSmith end-to-end | Editor opens; **Build → Run** succeeds | **DONE** (2025-12-12): end-to-end sign-off; **Debug + Release**; About shows **Mac** (`wxsmith/main.cpp`) |
-| **M7** | Other macOS wizard options (not wxFormBuilder) | Empty project / PCH if still offered; Frame vs Dialog; advanced vs default Unix lib on Mac; `wizTarget` parity | **NOT DONE** |
-| **M8** | Regression protection | macOS logic gated; MSW `WxPath` + version list + `SetupProject` MSW branch unchanged; Linux bare `wx-config` + `--version=` unchanged | **NOT DONE** |
+| **M7** | Other macOS wizard options (not wxFormBuilder) | Empty project / PCH if still offered; Frame vs Dialog; advanced vs default Unix lib on Mac; `wizTarget` parity | **DONE** — runtime on test Mac (section 10, **M7 runtime acceptance**); `wizTarget` default fix in `wizard.script` |
+| **M8** | Regression protection | macOS logic gated; MSW `WxPath` + version list + `SetupProject` MSW branch unchanged; Linux bare `wx-config` + `--version=` unchanged | **DONE** — **PASS WITH RESERVATIONS** (source review only; section 10, **M8 source-level regression review**) |
 
-**Prior investigation (superseded on test Mac):** wxSmith loads and edits; wx 3.2.10 via `wx-config`; compile **now passes** after M2–M4 wizard work (section 10).
+**Historical investigation (pre-v4.6):** wxSmith loads and edits; wx 3.2.10 via `wx-config`; compile failures from bare `wx-config` backticks and missing Rez-era assumptions — **resolved** by M1–M7 on the test Mac (section 3 baseline retained as history).
 
 ### M1 implementation baseline (DONE)
 
@@ -511,12 +511,73 @@ Suitable for ordinary **Apple Clang** C++ (`-D__WXMAC__`, `-DWXUSINGDLL`, etc. p
 
 **Runtime (2025-12-12):** New wxSmith project builds through link/run without `zsh: … /Developer/Tools/Rez`.
 
-### M5 / M6 runtime notes (2025-12-12)
+### M5 / M6 runtime notes (test Mac)
 
 - **M6:** wxSmith project — visual editor, **Build → Run**, **Debug and Release**; About platform label correct after `wxsmith/main.cpp` fix.
 - **M5:** **None** GUI builder (no wxSmith/wxFB) — **Frame and Dialog**, **Build → Run**, **Debug and Release**; default Unix wx-config / absolute backtick path as M3.
-- **Cross-cutting:** **Release and Debug** succeed on **all wizard configurations exercised** during acceptance (per test Mac sign-off).
-- **Still M7:** **advanced** Unix lib mode; empty project + PCH; **wizTarget** (Frame/Dialog under None covered under M5).
+
+### M7 runtime acceptance (test Mac)
+
+**Test platform:** Apple Silicon macOS; Homebrew wxWidgets **3.2.10** (via M2-selected `wx-config`, typically `/opt/homebrew/bin/wx-config`).
+
+**Advanced Unix configuration (dynamic wxWidgets libraries):**
+
+- **Debug:** Build → Run **PASS**; absolute `wx-config` backtick flags verified in generated configuration.
+- **Release:** Build → Run **PASS**; absolute `wx-config` backtick flags verified.
+
+**Advanced Unix configuration (static linking):**
+
+- Homebrew wxWidgets on the tested installation does **not** support the requested static variant.
+- Recorded as **NOT APPLICABLE** — static linking was **not** successfully tested and is **not** claimed.
+
+**Precompiled headers (PCH):**
+
+- **Debug:** Build → Run **PASS**.
+- **Release:** Build → Run **PASS**.
+- No claim of compilation-speed improvement.
+- PCH artifact reuse was **not** explicitly verified.
+
+**Empty project:**
+
+- Project generation **PASS** (no source files, as expected).
+- Build → Run acceptance **not required** for empty projects.
+- Compiler/linker configuration for the empty project was **not** separately verified beyond successful generation.
+
+**wxWidgets build target wizard (`wizTarget`):**
+
+- **Initial test:** new target lacked default-mode `` `wx-config --cxxflags` `` / `` `--libs` `` (project and target levels).
+- **Root cause:** `RunTargetWizard()` invokes `SetupTarget()` only, not `SetupProject()`, where default macOS options were added.
+- **Fix:** `wizard.script` — default backticks on the new target when `PLATFORM_MAC && wizTarget && ChoiceWxUnixLib == 0`.
+- **After fix:** target compiled, linked, and ran; build log showed Homebrew wx include paths, libraries, frameworks, and **arm64** compilation.
+- **Runtime note:** test reused existing **console Hello World** sources in the host project — **not** a wizard-generated wx GUI application. Target-specific **wx GUI** Build → Run is **not** claimed.
+
+**M7 matrix (also covered under M5/M6):** Frame vs Dialog under **None** GUI — Build → Run **Debug + Release** (recorded under M5).
+
+### M8 source-level regression review (DONE)
+
+**Result:** **PASS WITH RESERVATIONS.**
+
+Read-only review of v4.6 wx wizard changes in `wizard.script`, `wizard.xrc`, `wxsmith/main.cpp`, and related `wizTarget` / `SetupProject` / `SetupTarget` infrastructure (`wiz.cpp` Ogre binding fix noted as ancillary). Compared against the **pre-v4.6 Git baseline** in this repository; **not** an independently verified SVN **r14050** file-by-file checkout.
+
+**No introduced Windows or Linux wxWidgets wizard regressions identified (source inspection):**
+
+- Windows `wxVersionPage` and **WxPath** / `include/wx/wx.h` validation unchanged.
+- Windows MSVC / MinGW `SetupProject` / `SetupTarget` branches unchanged.
+- Linux default `` `wx-config --cflags` `` / `` `--libs` `` and advanced `` --version=LibWxVer `` paths preserved in explicit non-Mac `else` branches.
+- macOS Homebrew discovery, validation, and `WxMacConfig` backticks isolated under `PLATFORM_MAC` (and mac-only wizard pages).
+- M7 `wizTarget` default-mode correction is **macOS-only** (`wizTarget` + `ChoiceWxUnixLib == 0`).
+- wxSmith and wxFormBuilder wizard integration paths unchanged in scope.
+- No wx-specific SDK or `cbExpandBackticks` changes for v4.6.
+
+**M8 limitations (not runtime proof):**
+
+- Windows wizard **runtime** testing **not** performed.
+- Linux wizard **runtime** testing **not** performed.
+- No cross-compilation or platform simulation.
+- **Pre-existing** Linux `wizTarget` + default wx-config omission **unchanged** and **outside v4.6** scope.
+- Ancillary Ogre-related `wiz.cpp` changes were **not** Windows runtime-tested as part of this wxWidgets review.
+
+Source-level compatibility **does not** constitute runtime verification on Windows or Linux.
 
 ---
 
@@ -533,9 +594,9 @@ On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless noted):
 7. `.cbp` uses **absolute** `wx-config` in backticks; build log shows **expanded** wx flags (e.g. `-I` paths like observed Homebrew layout).
 8. **No** `Rez` / `Carbon.r` post-build commands in new projects.
 9. **No** new PATH subsystem; **no** wx-specific compiler profile.
-10. **Windows and Linux** wizard behaviour unchanged (M8).
+10. **Windows and Linux** wizard behaviour unchanged (**M8** — **source-level** review **PASS WITH RESERVATIONS**; Win/Linux **runtime** not tested).
 
-**Runtime required.**
+**Runtime required** for macOS acceptance criteria **1–9**. Criterion **10** satisfied by **M8 source review** only (see section 10).
 
 **Not required for v4.6 acceptance:** wxFormBuilder install, launch, association, or dedicated Build → Run sign-off for wxFormBuilder projects.
 
@@ -543,10 +604,10 @@ On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless noted):
 
 | Option | Acceptance | Status (test Mac) |
 |--------|------------|-------------------|
-| Default vs advanced Unix lib | Both work on Mac with absolute wx-config; advanced **without** `--version=` | Advanced **not** signed off |
-| Empty project + PCH | Build if still advertised | **Not** signed off |
-| Frame vs Dialog (None GUI) | Build → Run | **DONE** (2025-12-12) |
-| Target-only wizard | Same wx-config and version policy | **Not** signed off |
+| Default vs advanced Unix lib | Both work on Mac with absolute wx-config; advanced **without** `--version=` | **DONE** — default (M3/M5/M6); advanced **dynamic** Debug + Release; static variant **N/A** on tested Homebrew install |
+| Empty project + PCH | Build if still advertised | **DONE** — empty generation; PCH projects Debug + Release Build → Run (no PCH speed/reuse claim) |
+| Frame vs Dialog (None GUI) | Build → Run | **DONE** — Debug + Release |
+| Target-only wizard (`wizTarget`) | Same wx-config policy; default mode emits flags on new target | **DONE** after macOS default-mode fix; console-source runtime only (not wx GUI target) |
 
 ---
 
@@ -573,11 +634,12 @@ On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless noted):
 |-------|------------------|
 | `MacBrewInstall` formula when multiple wx formulae exist | **M2 corrected:** install missing **`wxwidgets@3.2`** first, else **`wxwidgets`**; no relink |
 | wx-config path selection on dual-install Mac | **M2 corrected:** discovery order (linked → formulae); usability validation with **existing `-I` dirs** |
-| Whether advanced Unix options need UI constraints on Mac beyond dropping `--version=` | M3/M7 |
-| PATH hypothesis for bare `wx-config` | M3 debug log; not proven in prose |
+| Whether advanced Unix options need UI constraints on Mac beyond dropping `--version=` | **M7 closed:** dynamic advanced path accepted; static **N/A** on test install |
+| PATH hypothesis for bare `wx-config` | Mitigated on Mac by absolute `WxMacConfig` (M3); not proven as root cause in prose |
 | Mapping detected `wx-config --version` to internal template/`WxVersion` branches on Mac | **M2 resolved:** `WxMacSyncVersionState()` from detected string |
-| Empty project / PCH on macOS clang | M7 if offered |
-| `wizTarget` macOS page parity | **M2 resolved** (same `WxMacRegisterIntroPages`); M7 for advanced UI |
+| Empty project / PCH on macOS clang | **M7 closed** (see **M7 runtime acceptance**) |
+| `wizTarget` macOS page parity | **M7 closed:** intro/discovery parity (M2); default wx-config on new target (macOS fix) |
+| Linux `wizTarget` + default wx-config | **Deferred** (pre-existing; unchanged by v4.6) |
 | Squirrel IO probe without exit-code field | **M2 resolved:** content-only validation documented in `WxMacValidateConfig` |
 
 **Resolved by policy (no longer open):** user-selectable 3.0–3.3 vs installed wx on Mac; wxFormBuilder v4.6 acceptance.
@@ -588,15 +650,29 @@ On the **tested Apple Silicon Mac** (Finder-launched Code::Blocks unless noted):
 
 ## 14. Definition of Done
 
-**v4.6 is DONE** when section **11** criteria **1–10** pass on the tested Apple Silicon Mac, milestones **M1–M8** are complete with evidence, and production changes stay scoped to `wxwidgets/` wizard resources (`wizard.script`, minimal `wizard.xrc` if needed, template fixes such as `wxsmith/main.cpp`), with Windows/Linux unchanged per **M8**.
+**v4.6 implementation and acceptance: COMPLETE.**
 
-**Progress (2025-12-12):** criteria **1–9** met on test Mac (including **5** None GUI and **6** wxSmith, **Debug + Release**); **10** open (**M8**). **v4.6 Done** awaits **M7** (remaining option matrix) + **M8** or documented deferral of non-macOS smoke tests.
+Milestones **M1–M8** are **DONE** with evidence in section **10**. Production changes stay scoped to `wxwidgets/` wizard resources (`wizard.script`, minimal `wizard.xrc`, template fix `wxsmith/main.cpp`), plus documented ancillary fixes outside that folder where noted (e.g. `wiz.cpp` build guard).
 
-**Excluded from Done:** wxFormBuilder modernization milestones.
+**Closure statement:**
 
-Done statement (target):
+Code::Blocks v4.6 completes the Apple Silicon macOS modernization of the existing wxWidgets scripted wizard.
 
-*The existing wxWidgets scripted wizard gained a macOS Homebrew discovery and install path, validates and displays the installed wx version through wx-config, emits absolute wx-config backtick options that expand under Finder-launched Code::Blocks, drops obsolete Rez post-build steps, and produces ordinary and wxSmith wxWidgets applications that build and run on Apple Silicon without manual project repair—while Windows and Linux wizard flows remain as before.*
+Homebrew wxWidgets discovery and validation, absolute wx-config compiler/linker configuration, ordinary wxWidgets and wxSmith project generation, and removal of obsolete Rez commands have been verified on the tested Mac.
+
+Advanced dynamic configuration, PCH, empty project generation, and wxWidgets target creation have also passed their applicable M7 acceptance checks.
+
+Windows and Linux wizard compatibility was reviewed at source level only, with no introduced regression identified. Runtime compatibility on those platforms remains unverified.
+
+**Excluded from v4.6 (unchanged):** wxFormBuilder modernization milestones.
+
+### Deferred beyond v4.6 (not in acceptance)
+
+- **Windows wizard modernization:** **v4.6.1**.
+- **Linux wizard modernization:** deferred (no version assigned).
+- **wxFormBuilder modernization** and external `.fbp` association: deferred (future idea in section 2).
+- **Linux `wizTarget` default-mode** wx-config on new targets: deferred (pre-existing gap; macOS-only fix in v4.6).
+- **SDK** `cbExpandBackticks` / global PATH redesign: not required for v4.6 (wizard-local absolute `wx-config` repair sufficed on macOS).
 
 ---
 
