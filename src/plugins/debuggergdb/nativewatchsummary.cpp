@@ -521,12 +521,11 @@ cb::shared_ptr<cbWatch> FindLibstdcxxPointer(const cb::shared_ptr<GDBWatch> &wat
 
 bool HasLibstdcxxStringFingerprint(const cb::shared_ptr<GDBWatch> &watch)
 {
+    // _M_dataplus._M_p plus the length is the stable cxx11 layout.
+    // The local-buffer union is optional: GDB often omits it on a struct field.
     if (!FindLibstdcxxPointer(watch))
         return false;
-    if (!FindNamedDescendant(watch, wxT("_M_string_length")))
-        return false;
-    return static_cast<bool>(FindNamedDescendant(watch, wxT("_M_local_buf")))
-        || static_cast<bool>(FindNamedDescendant(watch, wxT("_M_allocated_capacity")));
+    return static_cast<bool>(FindNamedDescendant(watch, wxT("_M_string_length")));
 }
 
 bool TypeAllowsLibstdcxxString(const cb::shared_ptr<GDBWatch> &watch)
@@ -580,6 +579,57 @@ bool TryLibstdcxxStringSummary(const cb::shared_ptr<GDBWatch> &watch, wxString &
     return true;
 }
 
+/** GDB prints `"..."` or `"text"...` when it omits the characters. That is not the string. */
+bool IsGdbOmittedStringValue(const wxString &value)
+{
+    wxString s = value;
+    s.Trim(true);
+    s.Trim(false);
+    if (s.empty())
+        return true;
+    if (s == wxT("...") || s == wxT("{...}") || s == wxT("\"...\""))
+        return true;
+    if (s == wxT("\"\"") || s == wxT("''"))
+        return true;
+    // `"hello"...` — the quote closes before the ellipsis.
+    if (s.EndsWith(wxT("...")))
+        return true;
+    if (s.EndsWith(wxT("\"\"")))
+        return true;
+    return false;
+}
+
+/** Characters between the outermost quotes, if any. `""` is length 0. */
+bool QuotedPayloadLength(const wxString &value, size_t &out)
+{
+    const int first = value.Find(wxT('"'));
+    const int last = value.Find(wxT('"'), true);
+    if (first == wxNOT_FOUND || last <= first)
+        return false;
+    out = static_cast<size_t>(last - first - 1);
+    return true;
+}
+
+/** Use the raw-field summary when the current value is missing, empty, or shorter. */
+bool ShouldUseRawSummary(const wxString &existing, const wxString &summary)
+{
+    wxString s = existing;
+    s.Trim(true);
+    s.Trim(false);
+    if (s == summary)
+        return false;
+    if (IsGdbOmittedStringValue(s))
+        return true;
+
+    size_t existingLen = 0;
+    size_t summaryLen = 0;
+    if (!QuotedPayloadLength(s, existingLen) || !QuotedPayloadLength(summary, summaryLen))
+        return true;
+    // A longer quoted value came from a pretty-printer that saw more than the
+    // truncated raw dump. A shorter one, including `""`, did not.
+    return existingLen < summaryLen;
+}
+
 } // namespace
 
 bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch)
@@ -587,17 +637,29 @@ bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch)
     if (!watch)
         return false;
 
-    // Already has a non-empty parent value (e.g. pretty-printer prefix) — leave alone.
+    bool applied = false;
+
+    // `""`, `"..."`, and a value with no quoted text are not the string.
+    // A quoted value that is already at least as long as the raw fields is
+    // left alone. Children are still visited.
     wxString existing;
     watch->GetValue(existing);
-    if (!existing.empty())
-        return false;
-
     wxString summary;
-    if (!TryAppleLibcxxStringSummary(watch, summary)
-        && !TryLibstdcxxStringSummary(watch, summary))
-        return false;
+    if ((TryAppleLibcxxStringSummary(watch, summary)
+         || TryLibstdcxxStringSummary(watch, summary))
+        && ShouldUseRawSummary(existing, summary))
+    {
+        watch->SetValue(summary);
+        applied = true;
+    }
 
-    watch->SetValue(summary);
-    return true;
+    for (int i = 0; i < watch->GetChildCount(); ++i)
+    {
+        cb::shared_ptr<GDBWatch> child =
+            cb::static_pointer_cast<GDBWatch>(watch->GetChild(i));
+        if (TryNativeWatchSummary(child))
+            applied = true;
+    }
+
+    return applied;
 }

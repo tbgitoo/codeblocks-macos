@@ -34,6 +34,14 @@ wxString ParentValue(const cb::shared_ptr<GDBWatch> &w)
     return v;
 }
 
+wxString ChildValue(const cb::shared_ptr<cbWatch> &child)
+{
+    wxString value;
+    if (child)
+        child->GetValue(value);
+    return value;
+}
+
 } // namespace
 
 SUITE(NativeWatchSummaryLibcxxString)
@@ -273,6 +281,103 @@ TEST(WrongTypeDeclines)
     w->SetType(wxT("int"));
     CHECK(ParseGDBWatchValue(w, dump));
     CHECK(!TryNativeWatchSummary(w));
+}
+
+TEST(StringFieldInsideStruct)
+{
+    const wxString field = LibstdcxxDump(wxT("0xf2927ffb10 \"blublua\""), wxT("7"),
+                                         wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
+    const wxString dump = wxT("{name = ") + field + wxT(", age = 5}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
+    w->SetType(wxT("Character"));
+    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK(ParentValue(w).empty());
+
+    cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
+    CHECK(name);
+    CHECK_EQUAL(wxT("\"blublua\""), ChildValue(name));
+    CHECK(name->GetChildCount() > 0);
+}
+
+TEST(EllipsisOnStringFieldIsReplaced)
+{
+    const wxString field = LibstdcxxDump(wxT("0xf2927ffb10 \"blublua\""), wxT("7"),
+                                         wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
+    const wxString dump = wxT("{name = ") + field + wxT("}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
+    CHECK(ParseGDBWatchValue(w, dump));
+
+    cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
+    CHECK(name);
+    name->SetValue(wxT("\"...\""));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("\"blublua\""), ChildValue(name));
+    CHECK(name->GetChildCount() > 0);
+}
+
+TEST(RealPrettyPrintedFieldIsKept)
+{
+    const wxString field = LibstdcxxDump(wxT("0xf2927ffb10 \"blublua\""), wxT("7"),
+                                         wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
+    const wxString dump = wxT("{name = ") + field + wxT("}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
+    CHECK(ParseGDBWatchValue(w, dump));
+
+    cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
+    CHECK(name);
+    // Longer than the raw dump: a pretty-printer saw more than _M_p.
+    name->SetValue(wxT("\"keep-this-longer-text\""));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("\"keep-this-longer-text\""), ChildValue(name));
+}
+
+TEST(EmptyQuotesOnStringFieldAreReplaced)
+{
+    const wxString field = LibstdcxxDump(wxT("0xc82dfff9c0 \"blublua\""), wxT("7"),
+                                         wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
+    const wxString dump = wxT("{name = ") + field + wxT("}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
+    CHECK(ParseGDBWatchValue(w, dump));
+
+    cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
+    CHECK(name);
+    name->SetValue(wxT("\"\""));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("\"blublua\""), ChildValue(name));
+    CHECK(name->GetChildCount() > 0);
+}
+
+TEST(StringFieldWithoutLocalBuffer)
+{
+    const wxString dump =
+        wxT("{name = {_M_dataplus = {_M_p = 0xc82dfff9c0 \"blublua\"}, _M_string_length = 7}}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
+    CHECK(ParseGDBWatchValue(w, dump));
+
+    cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
+    CHECK(name);
+    name->SetValue(wxT("\"...\""));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("\"blublua\""), ChildValue(name));
+}
+
+TEST(StringFieldInsideNestedStruct)
+{
+    const wxString field = LibstdcxxDump(wxT("0x1 \"hello\""), wxT("5"),
+                                         wxT("\"hello\\000\\000\\000\\000\\000\\000\\000\\000\\000\\000\""));
+    const wxString dump = wxT("{person = {name = ") + field + wxT("}}");
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("scene")));
+    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(TryNativeWatchSummary(w));
+
+    cb::shared_ptr<cbWatch> person = w->FindChild(wxT("person"));
+    CHECK(person);
+    CHECK(ChildValue(person).empty());
+    cb::shared_ptr<cbWatch> name = person->FindChild(wxT("name"));
+    CHECK(name);
+    CHECK_EQUAL(wxT("\"hello\""), ChildValue(name));
+    CHECK(name->GetChildCount() > 0);
 }
 
 } // SUITE
