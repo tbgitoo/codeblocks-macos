@@ -31,6 +31,7 @@ private:
     void OnSize(wxSizeEvent& event);
     void OnIdle(wxIdleEvent& event);
     void OnInputFocusTimer(wxTimerEvent& event);
+    void OnClearOutput(wxCommandEvent& event);
     void FlushPending();
     void ApplyResize();
     bool SendKeyToPty(const wxKeyEvent& event);

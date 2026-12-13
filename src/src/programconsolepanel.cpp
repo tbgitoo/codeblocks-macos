@@ -1,6 +1,8 @@
 #include "sdk_precomp.h"
 
 #ifndef CB_PRECOMP
+    #include <wx/artprov.h>
+    #include <wx/bmpbuttn.h>
     #include <wx/sizer.h>
     #include "cbeditor.h"
     #include "configmanager.h"
@@ -57,6 +59,8 @@ wxString StripLeadingBlankLines(wxString text)
 #endif
 
 ProgramConsolePanel* g_panel = nullptr;
+
+enum { idProgramConsole_Clear = wxID_HIGHEST + 1 };
 
 void HookClear()
 {
@@ -119,6 +123,7 @@ BEGIN_EVENT_TABLE(ProgramConsolePanel, wxPanel)
     EVT_SIZE(ProgramConsolePanel::OnSize)
     EVT_IDLE(ProgramConsolePanel::OnIdle)
     EVT_TIMER(wxID_ANY, ProgramConsolePanel::OnInputFocusTimer)
+    EVT_BUTTON(idProgramConsole_Clear, ProgramConsolePanel::OnClearOutput)
 END_EVENT_TABLE()
 
 ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
@@ -145,7 +150,16 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
     m_stc->StyleSetFont(wxSCI_STYLE_DEFAULT, font);
     m_stc->StyleClearAll();
 
+    wxBitmap clearBmp = wxArtProvider::GetBitmap(wxART_DELETE, wxART_BUTTON);
+    auto* btnClear = new wxBitmapButton(this, idProgramConsole_Clear, clearBmp);
+    btnClear->SetToolTip(_("Clear output"));
+
+    auto* toolRow = new wxBoxSizer(wxHORIZONTAL);
+    toolRow->AddStretchSpacer();
+    toolRow->Add(btnClear, 0, wxALL | wxALIGN_CENTER_VERTICAL, 2);
+
     auto* sizer = new wxBoxSizer(wxVERTICAL);
+    sizer->Add(toolRow, 0, wxEXPAND);
     sizer->Add(m_stc, 1, wxEXPAND);
     SetSizer(sizer);
 
@@ -173,6 +187,15 @@ ProgramConsolePanel::~ProgramConsolePanel()
         g_panel = nullptr;
 #if defined(__WXMAC__) || defined(__WXMSW__)
     ProgramConsole::BindPanelHooks(nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr);
+#endif
+}
+
+void ProgramConsolePanel::OnClearOutput(wxCommandEvent& /*event*/)
+{
+    ClearScrollback();
+#if defined(__WXMAC__) || defined(__WXMSW__)
+    if (m_stc)
+        m_stc->SetFocus();
 #endif
 }
 
