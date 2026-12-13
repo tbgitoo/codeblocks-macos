@@ -316,20 +316,27 @@ TEST(EllipsisOnStringFieldIsReplaced)
     CHECK(name->GetChildCount() > 0);
 }
 
-TEST(RealPrettyPrintedFieldIsKept)
+TEST(ShorterReassignmentUpdatesSummary)
 {
-    const wxString field = LibstdcxxDump(wxT("0xf2927ffb10 \"blublua\""), wxT("7"),
-                                         wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
-    const wxString dump = wxT("{name = ") + field + wxT("}");
+    const wxString firstField = LibstdcxxDump(wxT("0xf2927ffb10 \"spongebob\""), wxT("9"),
+                                              wxT("\"spongebob\\000\\000\\000\\000\\000\\000\""));
+    const wxString secondField = LibstdcxxDump(wxT("0x8ad55ff850 \"blublua\""), wxT("7"),
+                                               wxT("\"blublua\\000\\000\\000\\000\\000\\000\\000\\000\""));
     cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("spongebob")));
-    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(ParseGDBWatchValue(w, wxT("{name = ") + firstField + wxT("}")));
+    CHECK(TryNativeWatchSummary(w));
 
     cb::shared_ptr<cbWatch> name = w->FindChild(wxT("name"));
     CHECK(name);
-    // Longer than the raw dump: a pretty-printer saw more than _M_p.
-    name->SetValue(wxT("\"keep-this-longer-text\""));
+    CHECK_EQUAL(wxT("\"spongebob\""), ChildValue(name));
+
+    // Same watch node, next stop. The child keeps its old summary until this pass.
+    CHECK(ParseGDBWatchValue(w, wxT("{name = ") + secondField + wxT("}")));
     CHECK(TryNativeWatchSummary(w));
-    CHECK_EQUAL(wxT("\"keep-this-longer-text\""), ChildValue(name));
+    name = w->FindChild(wxT("name"));
+    CHECK(name);
+    CHECK_EQUAL(wxT("\"blublua\""), ChildValue(name));
+    CHECK(name->GetChildCount() > 0);
 }
 
 TEST(EmptyQuotesOnStringFieldAreReplaced)

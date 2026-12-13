@@ -12,11 +12,9 @@
 #include "debugger_defs.h"
 
 /** Try to set a semantic value on an already-parsed watch and on every
- *  descendant. An empty value, `""`, or GDB's omitted-string marker is
- *  replaced when the raw children contain the characters. A quoted value
- *  that already holds at least as much text as the raw fields is left
- *  unchanged. Children are still visited. Returns true if any summary was
- *  applied. Children are never removed. */
+ *  descendant. A summary that matches the raw length replaces the previous
+ *  value, including a longer one left from the last stop. Children are still
+ *  visited. Returns true if any summary was applied. Children are never removed. */
 bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch);
 
 #endif // NATIVEWATCHSUMMARY_H
