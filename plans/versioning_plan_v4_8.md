@@ -1,6 +1,6 @@
 # Code::Blocks v4.8 — OpenCV 5 project wizard modernization on Apple Silicon
 
-**Status: In progress (implementation).** **M1–M3 DONE.** M4–M6 open. Runtime acceptance of the wizard remains **open** until M6.
+**Status: In progress (implementation).** **M1–M5 DONE.** M6–M7 open. Full wizard acceptance remains **open** until M6.
 
 **Guiding question:** what is the smallest coherent change that makes **File → New → Project → OpenCV project** produce an ordinary C++ project that **builds and runs** against **Homebrew OpenCV 5** on Apple Silicon macOS—without manual SDK configuration—while leaving **Windows and Linux** wizard behaviour unchanged?
 
@@ -362,7 +362,7 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 
 **Delivered (tree):** `OpenCVMacResolvePkgConfig` (brew `bin` sibling, then `/opt/homebrew` and `/usr/local` fallbacks); `OpenCVMacRunPkgConfig` via `/usr/bin/env PKG_CONFIG_PATH=…`; `--modversion opencv5` major **5** and `--cflags opencv5` probes; stores `OpenCVMacPkgConfig` and `OpenCVMacPkgConfigPath` for later milestones.
 
-### M4 — `SetupProject` macOS flags
+### M4 — `SetupProject` macOS flags — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -372,7 +372,9 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Acceptance** | Generated `.cbp` contains project-local compiler/linker options only (no global CB compiler profile edits). |
 | **Boundary** | Do not switch Linux to pkg-config. |
 
-### M5 — Modern macOS sample + packaging
+**Delivered (tree):** `SetupProject` macOS branch sets `OpenCVMacInclude`, `OpenCVMacLib`, `-std=c++17`, and the three link libraries (SDL3-style minimal set from M1).
+
+### M5 — Modern macOS sample + packaging — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -381,6 +383,8 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Dependencies** | M1 sample draft. |
 | **Acceptance** | New macOS projects contain only `main.cpp` in tree; no dependency on `.jpg`. |
 | **Boundary** | Do not replace Windows `opencv/files/main.cpp` unless separately requested. |
+
+**Delivered (tree):** `files_mac/main.cpp` (synthetic `Mat`, `highgui`, C++17 API); `GetFilesDir()` returns `opencv/files_mac` on macOS; `Makefile.am` installs `dist_files_mac_DATA`.
 
 ### M6 — Build and Run acceptance (macOS)
 

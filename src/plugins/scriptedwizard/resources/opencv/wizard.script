@@ -473,7 +473,9 @@ function OnLeave_CompilerPage(fwd)
 // return the files this project contains
 function GetFilesDir()
 {
-     return _T("opencv/files");
+    if (PLATFORM == PLATFORM_MAC)
+        return _T("opencv/files_mac");
+    return _T("opencv/files");
 }
 
 // setup the already created project
@@ -481,9 +483,15 @@ function SetupProject(project)
 {
     if (PLATFORM == PLATFORM_MAC)
     {
-        // Prefix was accepted on the way through the wizard. Link flags: v4.8 M4.
-        if (OpenCVMacInclude.IsEmpty() || OpenCVMacLib.IsEmpty())
+        if (OpenCVMacPrefix.IsEmpty() || OpenCVMacInclude.IsEmpty() || OpenCVMacLib.IsEmpty())
             return false;
+
+        project.AddIncludeDir(OpenCVMacInclude);
+        project.AddLibDir(OpenCVMacLib);
+        project.AddCompilerOption(_T("-std=c++17"));
+        project.AddLinkLib(_T("opencv_highgui"));
+        project.AddLinkLib(_T("opencv_imgproc"));
+        project.AddLinkLib(_T("opencv_core"));
     }
     else if (PLATFORM == PLATFORM_MSW)
     {
