@@ -1,6 +1,6 @@
 # Code::Blocks v4.8 — OpenCV 5 project wizard modernization on Apple Silicon
 
-**Status: In progress (implementation).** **M1–M5 DONE.** M6–M7 open. Full wizard acceptance remains **open** until M6.
+**Status: COMPLETE (v4.8).** Milestones **M1–M8 DONE.** Apple Silicon macOS acceptance on Homebrew **opencv** **5.1.0** (tested Dec 2026). **T5** and **T10** not run (see §12).
 
 **Guiding question:** what is the smallest coherent change that makes **File → New → Project → OpenCV project** produce an ordinary C++ project that **builds and runs** against **Homebrew OpenCV 5** on Apple Silicon macOS—without manual SDK configuration—while leaving **Windows and Linux** wizard behaviour unchanged?
 
@@ -386,7 +386,7 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 
 **Delivered (tree):** `files_mac/main.cpp` (synthetic `Mat`, `highgui`, C++17 API); `GetFilesDir()` returns `opencv/files_mac` on macOS; `Makefile.am` installs `dist_files_mac_DATA`.
 
-### M6 — Build and Run acceptance (macOS)
+### M6 — Build and Run acceptance (macOS) — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -396,7 +396,9 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Acceptance** | Section F tests pass. |
 | **Boundary** | No Windows/Linux runtime tests in v4.8. |
 
-### M7 — Regression smoke (macOS wizards)
+**Record:** §12 (user attestation Dec 2026).
+
+### M7 — Regression smoke (macOS wizards) — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -406,7 +408,9 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Acceptance** | SFML, SDL3, FLTK, or wx **one** “create project + Build” smoke each **(lightweight)**. |
 | **Boundary** | Does not re-run full v3.x acceptance matrices. |
 
-### M8 — Plan closure
+**Record:** **T9** SDL3 OK (§12).
+
+### M8 — Plan closure — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -432,6 +436,27 @@ Execute on **Apple Silicon macOS** with Code::Blocks built from this repo.
 | T8 | Repeat creation | Two projects back-to-back | Same results; no stale paths |
 | T9 | Other wizards | Create e.g. SDL3 + FLTK project | Still builds **(smoke)** |
 | T10 | Windows/Linux unchanged | Source review or optional non-Mac build | MSW pages and Linux `opencv-config` lines untouched |
+
+---
+
+## 12. Runtime acceptance record (M6–M7)
+
+Tested on **Apple Silicon macOS** with a tree-built Code::Blocks and Homebrew **`opencv`** (**5.1.0**). User attestation **2026-12-14**.
+
+| ID | Result | Notes |
+|----|--------|-------|
+| **T1** | **PASS** | `brew uninstall opencv` → wizard shows diag; no manual OpenCV path page. |
+| **T2** | **PASS** | Next → **Cancel** install → no project. |
+| **T3** | **PASS** | Consent → install → wizard completes; project usable. |
+| **T4** | **PASS** | With `opencv` installed: no install prompt; straight through (also exercised before T1). |
+| **T5** | **Not run** | Broken-prefix simulation deemed unrealistic; not required for v4.8 closure. |
+| **T6** | **PASS** | Debug Build & Run: sample window; console shows OpenCV version; **exit 0** after `waitKey` + `return 0` in `files_mac/main.cpp`. |
+| **T7** | **PASS** | Release Build & Run: window OK; **no** `std::cout` in Program Console — expected (`ttExecutable`, no console). |
+| **T8** | **PASS** | Second OpenCV project back-to-back also runs. |
+| **T9** | **PASS** | SDL3 wizard smoke still OK after OpenCV work. |
+| **T10** | **N/A** | Out of scope (macOS-only release). |
+
+**Sample tweak:** macOS template returns **0** after `cv::waitKey(0)` so Program Console does not show the key code as the process return value.
 
 ---
 

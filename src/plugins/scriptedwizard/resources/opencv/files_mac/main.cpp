@@ -13,5 +13,6 @@ int main()
     cv::namedWindow("OpenCV sample", cv::WINDOW_AUTOSIZE);
     cv::imshow("OpenCV sample", img);
     std::cout << "OpenCV " << CV_VERSION << " — press a key in the image window.\n";
-    return cv::waitKey(0);
+    cv::waitKey(0);
+    return 0;
 }

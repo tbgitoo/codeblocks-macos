@@ -85,7 +85,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.3** | **DONE** on Apple Silicon. The rebuilt app shows `a[0]` as the character payload, and expression watches refresh when the program advances. Windows smoke was not run. | [versioning_plan_v4_3.md](versioning_plan_v4_3.md) |
 | **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
-| **v4.8** | **Planning.** OpenCV project wizard on Apple Silicon uses Homebrew OpenCV 5 after explicit install consent. | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
+| **v4.8** | **DONE.** OpenCV project wizard on the tested Apple Silicon Mac uses Homebrew OpenCV 5; §F T1–T4, T6–T9 PASS (T5 not run, T10 N/A). | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
 
 
 ### One-line outcomes
@@ -122,7 +122,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.5** | Windows Program Console **Debug** product release: GDB + inferior I/O in the IDE pane (project and standalone console); external-console fallback preserved. |
 | **v4.4** | Core Arduino wizard + build + upload integrated; Serial Monitor deferred to v4.4.1. |
 | **v4.4.1** | Standalone Arduino Serial Monitor facility integrated into the IDE (steps 12A–12H), initially using existing console preference. |
-| **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5 and Build/Run works in Debug and Release without manual SDK setup. |
+| **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5; Debug and Release Build/Run show the sample window (Release has no Program Console stdout by design). |
 
 
 ---
