@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: Planning.** No implementation milestones started. Runtime acceptance is **not** claimed.
+**Status: In progress.** **M1** runtime probe **DONE** (2026-12-14). Wizard milestones **M2+** not started. IDE acceptance **not** claimed.
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -175,7 +175,48 @@ Planning-time queries on the test Mac (Homebrew **6.12.1** family):
 
 **C++ standard (P):** Qt6 requires **C++17** minimum; generated projects should set **`-std=c++17`** project-wide.
 
-**Runtime (R):** Confirm `Run` from `bin/Debug` finds Qt frameworks without extra `DYLD`/`QT_PLUGIN_PATH` for a bare Widgets app on Homebrew layout.
+**Runtime (verified M1):** Debug binary from IDE-style build loads Qt frameworks via absolute Homebrew install names; no extra **`DYLD_*`** / **`QT_PLUGIN_PATH`** required for the probe app **(R)** — full GUI **Run** from IDE remains **M8**.
+
+#### D.1 M1 measured results (test Mac, Apple Silicon, 2026-12-14)
+
+| Item | Result |
+|------|--------|
+| `brew --prefix --installed qtbase` | `/opt/homebrew/opt/qtbase` |
+| Formula version | **6.12.1** (`pkg-config --modversion Qt6Widgets`) |
+| `pkg-config` executable | `/opt/homebrew/bin/pkg-config` (brew `bin` sibling) |
+| `pkg-config --cflags Qt6Widgets` | `-F/opt/homebrew/lib` + `-I…/include/Qt{Widgets,Gui,Core}` + `-I…/lib/Qt*.framework` + `-DQT_*_LIB` + `-I…/share/qt/mkspecs/macx-clang` |
+| `pkg-config --libs Qt6Widgets` | `-F/opt/homebrew/lib -framework QtWidgets -framework QtGui -framework QtCore` |
+| **`Qt6MacMoc` (primary)** | **`/opt/homebrew/opt/qtbase/share/qt/libexec/moc`** (`moc 6.12.1`) |
+| `$(brew --prefix qttools)/bin/moc` | **Absent** (`qttools` not installed) **(O)** |
+| `PATH` `moc` | **Absent** **(O)** |
+| Header check | `include/QtWidgets/QApplication` present |
+| `Qt6Widgets.pc` | `lib/pkgconfig/Qt6Widgets.pc` present |
+
+**`moc` command line (CLI + CB, confirmed):**
+
+```text
+<Qt6MacMoc> $(pkg-config --cflags Qt6Widgets) -I"<project-dir>/" \
+  -o "<project-dir>/moc_mainwindow.cpp" "<project-dir>/mainwindow.h"
+```
+
+(Probe used frozen `-F/-I/-D` flags equivalent to pkg-config output; **`-I$(PROJECT_DIR)`** needed so `"mainwindow.h"` resolves when moc runs with a cwd under `obj/`.)
+
+**CLI three-file + MOC build:** **PASS** — `plans/qt6_m1_probe/build_cli.sh` → `_cli_out/qt6_m1_cli` links and launches **(O)**.
+
+**Code::Blocks hand `.cbp` probe:** `plans/qt6_m1_probe/qt6_m1.cbp` (documents §E.6 shape). Batch **`--build` / `--rebuild`** via `/Applications/CodeBlocks.app`.
+
+| Topic | Observation **(R)** |
+|-------|---------------------|
+| **GNU GCC** compiler id (`supportsPCH=true`) | Per-file **custom build** on `mainwindow.h` runs **`moc`**; **Debug** and **Release** link **PASS** after second pass (see below). |
+| **LLVM Clang** compiler id (default macOS profile) | **`supportsPCH` false** → `GetCompileFileCommand` **does not run custom build on `.h` units** **(S)** — **`moc` never invoked**; link fails without meta-object. **M7 must not rely on header custom build with Clang unless profile differs or mechanism changes.** |
+| **Cold start / missing `moc_*.cpp`** | If `moc_mainwindow.cpp` is absent, `IsObjectOutdated` **skips** the unit (**return false** when source timestamp unreadable) **(S)** while link still expects `moc_mainwindow.o`. **Mitigation for M7:** ship template **empty** `moc_mainwindow.cpp`, and/or document **second Build** after first-time generation. |
+| **Incrementality (T13)** | With GCC + header custom build, **`moc` re-ran on every consecutive `--build` with no edits** in probe — header step treated outdated (PCH-style object path vs custom output). Treat **T13** as **LIMITATION** unless M7 adopts timestamped **pre-build** script. |
+| **Header edit (T12)** | After `touch mainwindow.h`, **`moc` re-ran** — **PASS** **(O)**. |
+| **Spaces in path (T14)** | Copy under `plans/qt6_m1_probe/with spaces/` — **`moc` + compile + link PASS** **(O)**. |
+| **Linker frameworks** | Use **`-framework QtWidgets`** as **one** linker option each (not split tokens). |
+| **`TARGET_OBJECT_DIR` unit path** | Unit `obj/Debug/moc_mainwindow.cpp` **duplicates** object dir → `obj/Debug/obj/Debug/*.o` **(O)**; prefer root-level generated name or macro path in **M7**. |
+
+**Dyld (Debug `bin/Debug/qt6_m1`):** `otool -L` → `@rpath`-less absolute **`/opt/homebrew/opt/qtbase/lib/Qt*.framework/...`** entries.
 
 ---
 
@@ -307,15 +348,26 @@ qt6/wizard.script
 
 ## F. Implementation milestones
 
-### M1 — Homebrew Qt6 + MOC + CLI build probe — **(R)**
+### M1 — Homebrew Qt6 + MOC + CLI build probe — **DONE**
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | Confirm **qtbase** layout; **`moc` probe order** (libexec, qttools, PATH); **CLI** `moc mainwindow.h` → compile **moc_*.cpp** + three-file app + framework link; note **incremental** behaviour in a **minimal hand-crafted `.cbp`** mirroring §E.6 **(R)**. |
-| **Files** | None (commands); append results to §D / §H. |
-| **Dependencies** | `brew install qtbase` on test Mac (if absent); **`qttools`** only if libexec probe fails. |
-| **Acceptance** | Documented **`Qt6MacMoc`** absolute path; pkg-config cflags/libs; CLI Debug-style build succeeds; written notes on custom-build timestamp / **T13–T14** expectations. |
+| **Files** | Probe artifacts under `plans/qt6_m1_probe/`; results in **§D.1** / **§F.1**. |
+| **Dependencies** | `qtbase` **6.12.1** already on test Mac; **`qttools`** not required. |
+| **Acceptance** | **§D.1** filled; CLI **PASS**; CB notes for Clang vs GCC, cold start, T13 limitation. |
 | **Boundary** | No wizard code. |
+
+#### F.1 M1 locked decisions (for M3–M7)
+
+1. **`Qt6MacMoc`:** `<qtbase-prefix>/share/qt/libexec/moc` (absolute string in generated custom build / probes).
+2. **`qttools`:** **fallback only**; not needed when libexec **`moc`** exists **(O)**.
+3. **Validation:** same file checks as §E.3; use `dirname(brew)/pkg-config` + `PKG_CONFIG_PATH=<prefix>/lib/pkgconfig` (mirror OpenCV M1).
+4. **`moc` flags:** pkg-config **`--cflags Qt6Widgets`** (or equivalent frozen flags) **plus** **`-I<prefix>/…`** or **`-I$(PROJECT_DIR)`** for the sample header.
+5. **Link (M5):** prefer pkg-config **`--libs Qt6Widgets`** (frameworks) **(O)**; linker options **one `-framework Name` per line**.
+6. **MOC wiring (M7):** §E.6 custom build on **`mainwindow.h`** is **insufficient alone** for default **LLVM Clang** (**`supportsPCH` false** **(S)**). Choose before M7: **(a)** target **pre-build** `moc` with shell timestamp compare, **(b)** document/require **GNU GCC**, **(c)** other **(S)**-backed hook — probe **PASS** only with **GCC** compiler id.
+7. **Generated `moc_mainwindow.cpp`:** ship **empty placeholder** in template and/or accept **two-step** first build; avoid `obj/Debug/` **relative unit paths** that nest under `object_output`.
+8. **Incrementality:** do **not** claim **T13 PASS** with header-only custom build; **moc** may run every build **(O)**.
 
 ### M2 — Registration + `qt6` skeleton
 
@@ -438,25 +490,25 @@ qt6/wizard.script
 
 | Risk / question | Severity | Notes |
 |-----------------|----------|-------|
-| **Framework link via backticks** | Medium **(R)** | M1 + M5 must confirm CB expands `-F` / `-framework` correctly. |
-| **`moc` include flags** | Medium **(R)** | M1: minimal `-I` / pkg-config fragments so `moc` parses `QWidget` / `Q_OBJECT`. |
-| **Custom-build incrementality** | Medium **(R)** | Header custom step may not compare against **`moc_*.cpp`** timestamp; **T12/T13** required before claims. |
-| **`TARGET_OBJECT_DIR` in `AddFile` paths** | Medium **(R)** | If IDE rejects macro paths, use per-target object dir layout from wizard defaults. |
-| **`Clean` vs generated `.cpp` in tree** | Medium **(R)** | **T11/T18** — user may need Rebuild if Clean leaves stale `moc_*.cpp`. |
-| **`qttools` fallback** | Low **(R)** | Extra deps/size; use only when libexec / PATH probes fail **(O)**. |
+| **Framework link via backticks** | Medium **(R)** | M1 CB probe used explicit flags; backtick expansion still **M5**. |
+| **`moc` include flags** | Low **(O)** | M1: pkg-config cflags + `-I$(PROJECT_DIR)` sufficient for sample. |
+| **Clang + header custom build** | **High** **(S)+(O)** | Default **LLVM Clang** skips `.h` custom build; **M7** must address (**§F.1** item 6). |
+| **Custom-build incrementality** | Medium **(O)** | **T13 LIMITATION:** `moc` may run every build with GCC header custom build; **T12** passes on header edit. |
+| **Missing `moc_*.cpp` on first build** | Medium **(S)+(O)** | `IsObjectOutdated` skips absent sources; placeholder file or second **Build** (**§F.1** item 7). |
+| **`TARGET_OBJECT_DIR` in `AddFile` paths** | Medium **(O)** | Nested `obj/Debug/obj/Debug` when unit path includes `obj/Debug/`; use macro or basename (**§D.1**). |
+| **`Clean` vs generated `.cpp` in tree** | Medium **(R)** | **T11/T18** — still IDE acceptance. |
+| **`qttools` fallback** | Low **(O)** | Not needed on M1 Mac; libexec **`moc`** sufficient. |
 | **Second `Q_OBJECT` class** | Low UX | User copies §E.6 pattern manually; no scanner. |
 | **Qt5 `gcc*` compiler filter** | Low | Qt6 should use `*` on macOS. |
 | **Win/Linux lose Qt wizards** | Product | Intended; release notes. |
-| **Qt6 cocoa platform plugins** | Medium **(R)** | M1 Run from IDE `bin/Debug` / `bin/Release`. |
+| **Qt6 cocoa platform plugins** | Low **(O)** | M1 CLI/background launch OK; full IDE **Run** still **M8**. |
 | **Formula / Qt 6.x bump** | Low | Validate major **6** via pkg-config; **`moc` path** under new Cellar **(R)**. |
 
-**Decisions for M1:**
+**Open after M1 (for M5–M7):**
 
-1. **pkg-config backticks** vs frozen flags from probe.
-2. Exact **`moc`** command line (libexec path, includes, output macro).
-3. **Incremental** behaviour: document CB limitation or confirm **T13** pass.
-4. **`qttools`** required or fallback-only after libexec **(O)**.
-5. Keep **old qt4/qt5 dirs** in install tarball vs strip later.
+1. **pkg-config backticks** in `.cbp` vs frozen flags from wizard probe.
+2. **M7 MOC mechanism** resolving Clang **`supportsPCH`** (**§F.1** item 6).
+3. Keep **old qt4/qt5 dirs** in install tarball vs strip later.
 
 ---
 
