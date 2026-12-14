@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: Planning locked; implementation in progress.** **M1** runtime probe **DONE** (2026-12-14). **M2** registration + `qt6/` skeleton **DONE** (2026-12-14). **M3+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
+**Status: Planning locked; implementation in progress.** **M1**–**M3** **DONE** (2026-12-14). **M4** prefix + pkg-config probes **DONE** (2026-12-14). **M5+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -474,7 +474,7 @@ qt6/wizard.script
 | **Boundary** | SetupProject may stub. |
 | **Delivered** | Removed global `qt4`/`qt4dll`/`qt5` registration; `RegisterWizard(..., qt6)` under `PLATFORM_MAC` only; `qt6/` with `wizard.script` (intro, `Qt6KindPage`, path, compiler; `GetFilesDir` → `files_standard` / `files_moc`; stub `SetupProject`), icons from qt5, template stubs, `Makefile.am` + `Makefile.in`; `SUBDIRS` + `configure.ac` entries. |
 
-### M3 — macOS Homebrew scaffolding
+### M3 — macOS Homebrew scaffolding — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -483,8 +483,9 @@ qt6/wizard.script
 | **Dependencies** | M2 (**`Qt6KindPage`** already present). |
 | **Acceptance** | Missing **`qtbase`** → diag + install; decline → no project; **`moc`** **not** required for forward on **standard** (**T21**, **T31**); MOC + missing **`moc`** → block with explanation (**T30**), **no** auto **`qttools`** install. |
 | **Boundary** | No pkg-config **backtick** emission; no MOC **pre-build** wiring. |
+| **Delivered** | **`Qt6Mac*`** globals; **`Qt6MacPrefixDecision`** (§E.3 file checks + **`Qt6MacPkgConfigPath`** stub); **`Qt6MacResolveMoc`** (libexec → installed **`qttools`** → **`PATH`**); diag / brew choice / **`qtbase`** install; **`OnLeave_CompilerPage`** gate; **`SetupProject`** requires accepted prefix. pkg-config **`--modversion` / cflags probes:** **M4**. |
 
-### M4 — Prefix validation + pkg-config probes
+### M4 — Prefix validation + pkg-config probes — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -492,7 +493,8 @@ qt6/wizard.script
 | **Files** | `qt6/wizard.script` |
 | **Dependencies** | M1. |
 | **Acceptance** | Good keg accepted; empty/wrong tree rejected. |
-| **Boundary** | MSW/Linux N/A. |
+| **Boundary** | MSW/Linux N/A; no compile/link **backticks** in **`.cbp`**. |
+| **Delivered** | **`Qt6MacResolvePkgConfig`**, **`Qt6MacRunPkgConfig`**, failure/major-6 helpers; **`Qt6MacPrefixDecision`** runs **§E.3** file + **`--modversion` / `--cflags` / `--libs Qt6Widgets`** with **`PKG_CONFIG_PATH`**; sets **`Qt6MacPkgConfig`** + **`Qt6MacPkgConfigPath`** for **M5**; **`SetupProject`** requires validated pkg-config globals. |
 
 ### M5 — `SetupProject` flags
 

@@ -6,6 +6,14 @@
 
 Qt6ProjectKind <- 0; // 0 = standard, 1 = MOC support
 
+Qt6MacPrefix         <- _T("");
+Qt6MacMoc            <- _T("");
+Qt6MacPkgConfig      <- _T("");
+Qt6MacPkgConfigPath  <- _T("");
+Qt6MacState          <- _T("");
+Qt6MacAccess         <- _T("");
+Qt6MacExecutable     <- _T("");
+
 function BeginWizard()
 {
     Qt6ProjectKind = 0;
@@ -19,6 +27,11 @@ function BeginWizard()
                       _("When you're ready to proceed, please click \"Next\"...");
 
     Wizard.AddInfoPage(_T("Qt6Intro"), intro_msg);
+
+    local reason = Qt6MacBlockReason();
+    if (!reason.IsEmpty())
+        Wizard.AddInfoPage(_T("Qt6MacDiag"), Qt6MacPageText(reason));
+
     Wizard.AddGenericSingleChoiceListPage(_T("Qt6KindPage"),
         _("Choose the Qt6 project configuration:"),
         _T("Standard Qt6 application;Qt6 application with MOC support"),
@@ -34,6 +47,369 @@ function OnLeave_Qt6KindPage(fwd)
     return true;
 }
 
+function Qt6ReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function Qt6MacClear()
+{
+    Qt6MacPrefix = _T("");
+    Qt6MacMoc = _T("");
+    Qt6MacPkgConfig = _T("");
+    Qt6MacPkgConfigPath = _T("");
+}
+
+function Qt6MacOutputLooksLikeFailure(output)
+{
+    if (output.IsEmpty())
+        return true;
+    local lower = output.Lower();
+    if (lower.Find(_T("no such file")) != -1)
+        return true;
+    if (lower.Find(_T("command not found")) != -1)
+        return true;
+    if (lower.Find(_T("permission denied")) != -1)
+        return true;
+    if (lower.Find(_T("not found")) != -1 && lower.Find(_T("package")) != -1)
+        return true;
+    if (output.Find(_T("sh:")) == 0 || output.Find(_T("/bin/sh:")) == 0)
+        return true;
+    return false;
+}
+
+function Qt6MacParentDir(path)
+{
+    local slash = -1;
+    local i = path.Length() - 1;
+    while (i >= 0)
+    {
+        if (path.GetChar(i) == '/')
+        {
+            slash = i;
+            break;
+        }
+        --i;
+    }
+    if (slash <= 0)
+        return _T("");
+    return path.Mid(0, slash);
+}
+
+function Qt6MacResolvePkgConfig(brewExecutable)
+{
+    if (!brewExecutable.IsEmpty())
+    {
+        local brewBin = Qt6MacParentDir(brewExecutable);
+        if (!brewBin.IsEmpty())
+        {
+            local candidate = brewBin + _T("/pkg-config");
+            if (IO.FileExists(candidate))
+                return candidate;
+        }
+    }
+    if (IO.FileExists(_T("/opt/homebrew/bin/pkg-config")))
+        return _T("/opt/homebrew/bin/pkg-config");
+    if (IO.FileExists(_T("/usr/local/bin/pkg-config")))
+        return _T("/usr/local/bin/pkg-config");
+    return _T("");
+}
+
+function Qt6MacRunPkgConfig(pkgConfigExe, pkgConfigPath, args)
+{
+    return IO.ExecuteAndGetOutputAndError(
+        _T("/usr/bin/env PKG_CONFIG_PATH=\"") + pkgConfigPath + _T("\" \"") +
+        pkgConfigExe + _T("\" ") + args, true);
+}
+
+function Qt6MacVersionMajorIsSix(versionOut)
+{
+    local ver = versionOut;
+    local nl = ver.Find(_T("\n"));
+    if (nl != -1)
+        ver = ver.Mid(0, nl);
+    if (ver.IsEmpty())
+        return false;
+    local dot = ver.Find(_T("."));
+    local major = ver;
+    if (dot != -1)
+        major = ver.Mid(0, dot);
+    return major == _T("6");
+}
+
+function Qt6MacMocLooksRunnable(mocPath)
+{
+    if (mocPath.IsEmpty() || !IO.FileExists(mocPath))
+        return false;
+    local out = IO.ExecuteAndGetOutputAndError(_T("\"") + mocPath + _T("\" -v"), true);
+    if (out.IsEmpty())
+        return false;
+    local lower = out.Lower();
+    if (lower.Find(_T("command not found")) != -1)
+        return false;
+    if (lower.Find(_T("no such file")) != -1)
+        return false;
+    if (lower.Find(_T("moc")) != -1)
+        return true;
+    return !out.IsEmpty();
+}
+
+// Fill Qt6MacMoc when a usable moc is found (§D.1 probe order).
+function Qt6MacResolveMoc(qtbasePrefix)
+{
+    Qt6MacMoc = _T("");
+    if (qtbasePrefix.IsEmpty())
+        return;
+
+    local candidate = qtbasePrefix + _T("/share/qt/libexec/moc");
+    if (Qt6MacMocLooksRunnable(candidate))
+    {
+        Qt6MacMoc = candidate;
+        return;
+    }
+
+    local toolsReport = Wizard.MacBrewFormula(_T("qttools"));
+    if (Qt6ReportField(toolsReport, _T("state")).Matches(_T("installed")))
+    {
+        local toolsPrefix = Qt6ReportField(toolsReport, _T("prefix"));
+        candidate = toolsPrefix + _T("/bin/moc");
+        if (Qt6MacMocLooksRunnable(candidate))
+        {
+            Qt6MacMoc = candidate;
+            return;
+        }
+    }
+
+    local pathOut = IO.ExecuteAndGetOutputAndError(_T("/usr/bin/env sh -c 'command -v moc 2>/dev/null'"), true);
+    local nl = pathOut.Find(_T("\n"));
+    if (nl != -1)
+        pathOut = pathOut.Mid(0, nl);
+    if (Qt6MacMocLooksRunnable(pathOut))
+        Qt6MacMoc = pathOut;
+}
+
+// Empty string: this prefix may be written into the project.
+// Anything else: do not create a project.
+function Qt6MacPrefixDecision(prefix)
+{
+    Qt6MacClear();
+    if (prefix.IsEmpty() || (prefix.Find(_T("/")) != 0))
+        return _("Qt6's prefix is not a directory. No project was created.");
+
+    if (!IO.FileExists(prefix + _T("/include/QtWidgets/QApplication")))
+        return _("Qt6 was found, but include/QtWidgets/QApplication is not under ") + prefix + _(". No project was created.");
+
+    local pkgConfigPath = prefix + _T("/lib/pkgconfig");
+    if (!IO.FileExists(pkgConfigPath + _T("/Qt6Widgets.pc")))
+        return _("Qt6 was found, but lib/pkgconfig/Qt6Widgets.pc is not under ") + prefix + _(". No project was created.");
+
+    local pkgConfigExe = Qt6MacResolvePkgConfig(Qt6MacExecutable);
+    if (pkgConfigExe.IsEmpty())
+        return _("pkg-config was not found next to Homebrew and is not at the usual locations. No project was created.");
+
+    local versionOut = Qt6MacRunPkgConfig(pkgConfigExe, pkgConfigPath, _T("--modversion Qt6Widgets"));
+    if (Qt6MacOutputLooksLikeFailure(versionOut) || !Qt6MacVersionMajorIsSix(versionOut))
+        return _("Qt6 was found, but pkg-config does not report a usable Qt6 Widgets (Qt6Widgets) under ") + prefix + _(". No project was created.");
+
+    local cflags = Qt6MacRunPkgConfig(pkgConfigExe, pkgConfigPath, _T("--cflags Qt6Widgets"));
+    if (Qt6MacOutputLooksLikeFailure(cflags))
+        return _("Qt6 was found, but pkg-config --cflags Qt6Widgets failed for ") + prefix + _(". No project was created.");
+
+    local libs = Qt6MacRunPkgConfig(pkgConfigExe, pkgConfigPath, _T("--libs Qt6Widgets"));
+    if (Qt6MacOutputLooksLikeFailure(libs))
+        return _("Qt6 was found, but pkg-config --libs Qt6Widgets failed for ") + prefix + _(". No project was created.");
+
+    Qt6MacPrefix = prefix;
+    Qt6MacPkgConfig = pkgConfigExe;
+    Qt6MacPkgConfigPath = pkgConfigPath;
+    Qt6MacResolveMoc(prefix);
+    return _T("");
+}
+
+function Qt6MacBlockReason()
+{
+    local report = Wizard.MacBrewFormula(_T("qtbase"));
+    Qt6MacState = Qt6ReportField(report, _T("state"));
+    Qt6MacAccess = Qt6ReportField(report, _T("access"));
+    Qt6MacExecutable = Qt6ReportField(report, _T("executable"));
+    if (Qt6MacState.Matches(_T("installed")))
+        return Qt6MacPrefixDecision(Qt6ReportField(report, _T("prefix")));
+    Qt6MacClear();
+    if (Qt6MacState.Matches(_T("missing")))
+        return _("Homebrew reports that qtbase is not installed. This wizard will not create a project.");
+    if (Qt6MacState.Matches(_T("brew_unavailable")))
+        return _("Homebrew could not be used. This wizard will not create a project.");
+    return _("Homebrew could not be asked about qtbase. This wizard will not create a project.");
+}
+
+function Qt6MacPageText(reason)
+{
+    local text = _("Some project templates obtain libraries through Homebrew.\n") +
+                 _("Code::Blocks does not install Homebrew.\n\n");
+    if (Qt6MacAccess.Matches(_T("works")))
+    {
+        text = text + _("Homebrew\n    Found: ") + Qt6MacExecutable +
+               _("\n    Access from Code::Blocks: OK\n\n");
+    }
+    else if (Qt6MacAccess.Matches(_T("present_unusable")))
+    {
+        text = text + _("Homebrew\n    Found: ") + Qt6MacExecutable +
+               _("\n    Access from Code::Blocks: failed\n") +
+               _("That executable was left in place.\n\n");
+    }
+    else
+    {
+        text = text + _("Homebrew\n    Not detected\n\n");
+    }
+
+    if (Qt6MacState.Matches(_T("missing")))
+        text = text + _("qtbase (Qt6 Widgets)\n    Not installed\n\n");
+    else if (Qt6MacAccess.Matches(_T("works")) && !reason.IsEmpty())
+        text = text + reason + _("\n\n");
+
+    text = text + _("No project is created from this page.\n");
+    if (Qt6MacState.Matches(_T("missing")))
+        text = text + _("Press Next to install the qtbase formula with Homebrew.\n") +
+                      _("Cancel on that dialog does not start the install.\n") +
+                      _("Use Cancel on this page to close the wizard.\n");
+    else if (Qt6MacAccess.Matches(_T("works")))
+        text = text + _("Use Cancel to close the wizard.\n");
+    else
+        text = text + _("Press Next to choose an existing brew executable, or to open https://brew.sh.\n") +
+                      _("Use Cancel to close the wizard.\n");
+    return text;
+}
+
+function Qt6MacConsiderBrew(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+    local report = Wizard.MacBrewTry(path, true);
+    local access = Qt6ReportField(report, _T("access"));
+    if (access.Matches(_T("works")))
+    {
+        GetConfigManager().Write(_T("/macos/homebrew/executable"), path);
+        return _T("");
+    }
+    return _("That file did not pass brew --version, so it was not remembered.") +
+           _("\n\n") + Qt6ReportField(report, _T("executable")) +
+           _("\n") + Qt6ReportField(report, _T("version"));
+}
+
+function Qt6MacOfferInstall()
+{
+    local explanation = _("This project needs Qt6 Widgets from Homebrew.\n\n") +
+                        _("Code::Blocks will ask Homebrew to install the formula \"qtbase\".\n") +
+                        _("Nothing is installed until you choose Install qtbase using Homebrew.\n") +
+                        _("Cancel on this dialog does not start Homebrew.");
+    local report = Wizard.MacBrewInstall(_T("qtbase"), explanation, _("Install qtbase using Homebrew"));
+    if (Qt6ReportField(report, _T("success")).Matches(_T("1")))
+    {
+        local reason = Qt6MacBlockReason();
+        if (reason.IsEmpty())
+            return true;
+        ShowMessage(Qt6MacPageText(reason));
+        return false;
+    }
+    if (Qt6ReportField(report, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The install was stopped and is not treated as successful. No project was created."));
+        return false;
+    }
+    if (Qt6ReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The install was stopped. That does not undo files Homebrew may already have written. No project was created."));
+        return false;
+    }
+    if (Qt6ReportField(report, _T("launched")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew did not finish successfully. qtbase was not marked installed. No project was created.\n\n") +
+                  Qt6ReportField(report, _T("output")));
+    }
+    return false;
+}
+
+function OnLeave_Qt6MacDiag(fwd)
+{
+    if (!fwd)
+        return true;
+    if (Qt6MacBlockReason().IsEmpty())
+        return true;
+    if (!Qt6MacAccess.Matches(_T("works")))
+    {
+        local choice = Wizard.MacBrewChoice(
+            _("Code::Blocks will not install Homebrew.\n\nChoose an existing brew executable, or open the Homebrew site."),
+            _("Help me find Homebrew"),
+            _("Installation instructions"));
+        if (choice == 1)
+        {
+            local picked = IO.SelectFile(_("Choose the brew executable"), _T(""), _("All files (*)|*"));
+            local rejected = Qt6MacConsiderBrew(picked);
+            if (!rejected.IsEmpty())
+                ShowError(rejected);
+        }
+        else if (choice == 2)
+        {
+            wxLaunchDefaultBrowser(_T("https://brew.sh"), 0);
+        }
+        if (Qt6MacBlockReason().IsEmpty())
+            return true;
+        return false;
+    }
+    if (Qt6MacState.Matches(_T("missing")))
+        return Qt6MacOfferInstall();
+    return false;
+}
+
+function Qt6MacMocMissingMessage()
+{
+    return _("The Qt6 application with MOC support configuration requires the MOC tool, but no usable moc was found.\n\n") +
+           _("Homebrew qtbase normally installs moc at:\n") +
+           _("    <qtbase-prefix>/share/qt/libexec/moc\n\n") +
+           _("If that file is missing, reinstall qtbase or install the qttools formula yourself with Homebrew.\n") +
+           _("This wizard does not install qttools automatically.\n\n") +
+           _("Choose the Standard Qt6 application configuration, or fix MOC availability, then try again.\n") +
+           _("No project was created.");
+}
+
+function Qt6MacAllowForward()
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+    local reason = Qt6MacBlockReason();
+    if (!reason.IsEmpty())
+    {
+        ShowError(reason);
+        return false;
+    }
+    if (Qt6ProjectKind == 1)
+    {
+        Qt6MacResolveMoc(Qt6MacPrefix);
+        if (Qt6MacMoc.IsEmpty())
+        {
+            ShowError(Qt6MacMocMissingMessage());
+            return false;
+        }
+    }
+    return true;
+}
+
+function OnLeave_CompilerPage(fwd)
+{
+    if (fwd)
+        return Qt6MacAllowForward();
+    return true;
+}
+
 function GetFilesDir()
 {
     if (Qt6ProjectKind == 1)
@@ -41,10 +417,13 @@ function GetFilesDir()
     return _T("qt6/files_standard");
 }
 
-// setup the already created project (M3+ will add Homebrew validation and Qt6 flags)
+// setup the already created project (M5 flags; M7 MOC pre-build)
 function SetupProject(project)
 {
     if (PLATFORM != PLATFORM_MAC)
+        return false;
+
+    if (Qt6MacPrefix.IsEmpty() || Qt6MacPkgConfig.IsEmpty() || Qt6MacPkgConfigPath.IsEmpty())
         return false;
 
     local target = project.GetBuildTarget(Wizard.GetDebugName());
