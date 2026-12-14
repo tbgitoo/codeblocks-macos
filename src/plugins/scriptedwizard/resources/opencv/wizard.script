@@ -24,6 +24,16 @@ RevisionVersion <- GetConfigManager().Read(_T("/opencv_project_wizard/versions/r
 //For OpenCV 2.4.4, this string is "244"
 VersionString   <- _T("")
 
+// macOS: filled only after the installed Homebrew OpenCV tree is accepted
+OpenCVMacPrefix         <- _T("");
+OpenCVMacInclude        <- _T("");
+OpenCVMacLib            <- _T("");
+OpenCVMacPkgConfig      <- _T("");
+OpenCVMacPkgConfigPath  <- _T("");
+OpenCVMacState          <- _T("");
+OpenCVMacAccess         <- _T("");
+OpenCVMacExecutable     <- _T("");
+
 function BeginWizard()
 {
     local intro_msg = _("Welcome to the new OpenCV project wizard!\n\n") +
@@ -31,6 +41,14 @@ function BeginWizard()
                       _("When you're ready to proceed, please click \"Next\"...");
 
     Wizard.AddInfoPage(_T("OpenCVIntro"), intro_msg);
+
+    // On macOS the accepted Homebrew prefix replaces manual OpenCV paths.
+    if (PLATFORM == PLATFORM_MAC)
+    {
+        local reason = OpenCVMacBlockReason();
+        if (!reason.IsEmpty())
+            Wizard.AddInfoPage(_T("OpenCVMacDiag"), OpenCVMacPageText(reason));
+    }
 
     // select the directory where you place the new project files
     Wizard.AddProjectPathPage();
@@ -155,6 +173,303 @@ function OnLeave_VersionSelection(fwd)
     return true;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// macOS Homebrew support
+////////////////////////////////////////////////////////////////////////////////
+
+function OpenCVReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function OpenCVMacClear()
+{
+    OpenCVMacPrefix = _T("");
+    OpenCVMacInclude = _T("");
+    OpenCVMacLib = _T("");
+    OpenCVMacPkgConfig = _T("");
+    OpenCVMacPkgConfigPath = _T("");
+}
+
+function OpenCVMacOutputLooksLikeFailure(output)
+{
+    if (output.IsEmpty())
+        return true;
+    local lower = output.Lower();
+    if (lower.Find(_T("no such file")) != -1)
+        return true;
+    if (lower.Find(_T("command not found")) != -1)
+        return true;
+    if (lower.Find(_T("permission denied")) != -1)
+        return true;
+    if (lower.Find(_T("not found")) != -1 && lower.Find(_T("package")) != -1)
+        return true;
+    if (output.Find(_T("sh:")) == 0 || output.Find(_T("/bin/sh:")) == 0)
+        return true;
+    return false;
+}
+
+function OpenCVMacParentDir(path)
+{
+    local slash = -1;
+    local i = path.Length() - 1;
+    while (i >= 0)
+    {
+        if (path.GetChar(i) == '/')
+        {
+            slash = i;
+            break;
+        }
+        --i;
+    }
+    if (slash <= 0)
+        return _T("");
+    return path.Mid(0, slash);
+}
+
+function OpenCVMacResolvePkgConfig(brewExecutable)
+{
+    if (!brewExecutable.IsEmpty())
+    {
+        local brewBin = OpenCVMacParentDir(brewExecutable);
+        if (!brewBin.IsEmpty())
+        {
+            local candidate = brewBin + _T("/pkg-config");
+            if (IO.FileExists(candidate))
+                return candidate;
+        }
+    }
+    if (IO.FileExists(_T("/opt/homebrew/bin/pkg-config")))
+        return _T("/opt/homebrew/bin/pkg-config");
+    if (IO.FileExists(_T("/usr/local/bin/pkg-config")))
+        return _T("/usr/local/bin/pkg-config");
+    return _T("");
+}
+
+function OpenCVMacRunPkgConfig(pkgConfigExe, pkgConfigPath, args)
+{
+    return IO.ExecuteAndGetOutputAndError(
+        _T("/usr/bin/env PKG_CONFIG_PATH=\"") + pkgConfigPath + _T("\" \"") +
+        pkgConfigExe + _T("\" ") + args, true);
+}
+
+function OpenCVMacVersionMajorIsFive(versionOut)
+{
+    local ver = versionOut;
+    local nl = ver.Find(_T("\n"));
+    if (nl != -1)
+        ver = ver.Mid(0, nl);
+    if (ver.IsEmpty())
+        return false;
+    local dot = ver.Find(_T("."));
+    local major = ver;
+    if (dot != -1)
+        major = ver.Mid(0, dot);
+    return major == _T("5");
+}
+
+// Empty string: this prefix may be written into the project.
+// Anything else: do not create a project.
+function OpenCVMacPrefixDecision(prefix)
+{
+    OpenCVMacClear();
+    if (prefix.IsEmpty() || (prefix.Find(_T("/")) != 0))
+        return _("OpenCV's prefix is not a directory. No project was created.");
+
+    local includeDir = prefix + _T("/include/opencv5");
+    local libDir = prefix + _T("/lib");
+    local pkgConfigPath = prefix + _T("/lib/pkgconfig");
+    if (!IO.FileExists(includeDir + _T("/opencv2/opencv.hpp")))
+        return _("OpenCV was found, but include/opencv5/opencv2/opencv.hpp is not under ") + prefix + _(". No project was created.");
+    if (!IO.FileExists(pkgConfigPath + _T("/opencv5.pc")))
+        return _("OpenCV was found, but lib/pkgconfig/opencv5.pc is not under ") + prefix + _(". No project was created.");
+    if (!IO.FileExists(libDir + _T("/libopencv_core.dylib")))
+        return _("OpenCV was found, but libopencv_core.dylib is not under ") + prefix + _("/lib. No project was created.");
+
+    local pkgConfigExe = OpenCVMacResolvePkgConfig(OpenCVMacExecutable);
+    if (pkgConfigExe.IsEmpty())
+        return _("pkg-config was not found next to Homebrew and is not at the usual locations. No project was created.");
+
+    local versionOut = OpenCVMacRunPkgConfig(pkgConfigExe, pkgConfigPath, _T("--modversion opencv5"));
+    if (OpenCVMacOutputLooksLikeFailure(versionOut) || !OpenCVMacVersionMajorIsFive(versionOut))
+        return _("OpenCV was found, but pkg-config does not report a usable OpenCV 5 (opencv5) under ") + prefix + _(". No project was created.");
+
+    local cflags = OpenCVMacRunPkgConfig(pkgConfigExe, pkgConfigPath, _T("--cflags opencv5"));
+    if (OpenCVMacOutputLooksLikeFailure(cflags))
+        return _("OpenCV was found, but pkg-config --cflags opencv5 failed for ") + prefix + _(". No project was created.");
+
+    OpenCVMacPrefix = prefix;
+    OpenCVMacInclude = includeDir;
+    OpenCVMacLib = libDir;
+    OpenCVMacPkgConfig = pkgConfigExe;
+    OpenCVMacPkgConfigPath = pkgConfigPath;
+    return _T("");
+}
+
+function OpenCVMacBlockReason()
+{
+    local report = Wizard.MacBrewFormula(_T("opencv"));
+    OpenCVMacState = OpenCVReportField(report, _T("state"));
+    OpenCVMacAccess = OpenCVReportField(report, _T("access"));
+    OpenCVMacExecutable = OpenCVReportField(report, _T("executable"));
+    if (OpenCVMacState.Matches(_T("installed")))
+        return OpenCVMacPrefixDecision(OpenCVReportField(report, _T("prefix")));
+    OpenCVMacClear();
+    if (OpenCVMacState.Matches(_T("missing")))
+        return _("Homebrew reports that OpenCV is not installed. This wizard will not create a project.");
+    if (OpenCVMacState.Matches(_T("brew_unavailable")))
+        return _("Homebrew could not be used. This wizard will not create a project.");
+    return _("Homebrew could not be asked about OpenCV. This wizard will not create a project.");
+}
+
+function OpenCVMacPageText(reason)
+{
+    local text = _("Some project templates obtain libraries through Homebrew.\n") +
+                 _("Code::Blocks does not install Homebrew.\n\n");
+    if (OpenCVMacAccess.Matches(_T("works")))
+    {
+        text = text + _("Homebrew\n    Found: ") + OpenCVMacExecutable +
+               _("\n    Access from Code::Blocks: OK\n\n");
+    }
+    else if (OpenCVMacAccess.Matches(_T("present_unusable")))
+    {
+        text = text + _("Homebrew\n    Found: ") + OpenCVMacExecutable +
+               _("\n    Access from Code::Blocks: failed\n") +
+               _("That executable was left in place.\n\n");
+    }
+    else
+    {
+        text = text + _("Homebrew\n    Not detected\n\n");
+    }
+
+    if (OpenCVMacState.Matches(_T("missing")))
+        text = text + _("OpenCV\n    Not installed\n\n");
+    else if (OpenCVMacAccess.Matches(_T("works")) && !reason.IsEmpty())
+        text = text + reason + _("\n\n");
+
+    text = text + _("No project is created from this page.\n");
+    if (OpenCVMacState.Matches(_T("missing")))
+        text = text + _("Press Next to install the opencv formula with Homebrew.\n") +
+                      _("Homebrew may install many dependencies and take several minutes.\n") +
+                      _("Cancel on that dialog does not start the install.\n") +
+                      _("Use Cancel on this page to close the wizard.\n");
+    else if (OpenCVMacAccess.Matches(_T("works")))
+        text = text + _("Use Cancel to close the wizard.\n");
+    else
+        text = text + _("Press Next to choose an existing brew executable, or to open https://brew.sh.\n") +
+                      _("Use Cancel to close the wizard.\n");
+    return text;
+}
+
+function OpenCVMacConsiderBrew(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+    local report = Wizard.MacBrewTry(path, true);
+    local access = OpenCVReportField(report, _T("access"));
+    if (access.Matches(_T("works")))
+    {
+        GetConfigManager().Write(_T("/macos/homebrew/executable"), path);
+        return _T("");
+    }
+    return _("That file did not pass brew --version, so it was not remembered.") +
+           _("\n\n") + OpenCVReportField(report, _T("executable")) +
+           _("\n") + OpenCVReportField(report, _T("version"));
+}
+
+function OpenCVMacOfferInstall()
+{
+    local explanation = _("This project needs OpenCV 5.\n\n") +
+                        _("Code::Blocks will ask Homebrew to install the formula \"opencv\".\n") +
+                        _("That formula has many dependencies and the install can take several minutes.\n") +
+                        _("Nothing is installed until you choose Install OpenCV using Homebrew.\n") +
+                        _("Cancel on this dialog does not start Homebrew.");
+    local report = Wizard.MacBrewInstall(_T("opencv"), explanation, _("Install OpenCV using Homebrew"));
+    if (OpenCVReportField(report, _T("success")).Matches(_T("1")))
+    {
+        local reason = OpenCVMacBlockReason();
+        if (reason.IsEmpty())
+            return true;
+        ShowMessage(OpenCVMacPageText(reason));
+        return false;
+    }
+    if (OpenCVReportField(report, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The install was stopped and is not treated as successful. No project was created."));
+        return false;
+    }
+    if (OpenCVReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The install was stopped. That does not undo files Homebrew may already have written. No project was created."));
+        return false;
+    }
+    if (OpenCVReportField(report, _T("launched")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew did not finish successfully. OpenCV was not marked installed. No project was created.\n\n") +
+                  OpenCVReportField(report, _T("output")));
+    }
+    return false;
+}
+
+function OnLeave_OpenCVMacDiag(fwd)
+{
+    if (!fwd)
+        return true;
+    if (OpenCVMacBlockReason().IsEmpty())
+        return true;
+    if (!OpenCVMacAccess.Matches(_T("works")))
+    {
+        local choice = Wizard.MacBrewChoice(
+            _("Code::Blocks will not install Homebrew.\n\nChoose an existing brew executable, or open the Homebrew site."),
+            _("Help me find Homebrew"),
+            _("Installation instructions"));
+        if (choice == 1)
+        {
+            local picked = IO.SelectFile(_("Choose the brew executable"), _T(""), _("All files (*)|*"));
+            local rejected = OpenCVMacConsiderBrew(picked);
+            if (!rejected.IsEmpty())
+                ShowError(rejected);
+        }
+        else if (choice == 2)
+        {
+            wxLaunchDefaultBrowser(_T("https://brew.sh"), 0);
+        }
+        if (OpenCVMacBlockReason().IsEmpty())
+            return true;
+        return false;
+    }
+    if (OpenCVMacState.Matches(_T("missing")))
+        return OpenCVMacOfferInstall();
+    return false;
+}
+
+function OpenCVMacAllowForward()
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+    local reason = OpenCVMacBlockReason();
+    if (reason.IsEmpty())
+        return true;
+    ShowError(reason);
+    return false;
+}
+
+function OnLeave_CompilerPage(fwd)
+{
+    if (fwd)
+        return OpenCVMacAllowForward();
+    return true;
+}
+
 // return the files this project contains
 function GetFilesDir()
 {
@@ -164,7 +479,13 @@ function GetFilesDir()
 // setup the already created project
 function SetupProject(project)
 {
-    if (PLATFORM == PLATFORM_MSW)
+    if (PLATFORM == PLATFORM_MAC)
+    {
+        // Prefix was accepted on the way through the wizard. Link flags: v4.8 M4.
+        if (OpenCVMacInclude.IsEmpty() || OpenCVMacLib.IsEmpty())
+            return false;
+    }
+    else if (PLATFORM == PLATFORM_MSW)
     {
         // set project options
         project.AddIncludeDir(OpenCVPathInc);
@@ -183,7 +504,7 @@ function SetupProject(project)
         project.AddLinkLib(prefix + _T("core")  + _T("$(CV_VERSION).dll"));
         project.AddLinkLib(prefix + _T("highgui") + _T("$(CV_VERSION).dll"));
     }
-    else // PLATFORM != PLATFORM_MSW
+    else
     {
         // opencv-config based: things are ultra-simple :)
         project.AddCompilerOption(_T("`opencv-config --cxxflags`"));

@@ -1,6 +1,6 @@
 # Code::Blocks v4.8 — OpenCV 5 project wizard modernization on Apple Silicon
 
-**Status: In progress (implementation).** **M1 DONE** (runtime probe on tested Apple Silicon Mac, Homebrew `opencv` **5.1.0_5**). Wizard code and M6 acceptance **not** started. Runtime acceptance of the wizard remains **open** until M6.
+**Status: In progress (implementation).** **M1–M3 DONE.** M4–M6 open. Runtime acceptance of the wizard remains **open** until M6.
 
 **Guiding question:** what is the smallest coherent change that makes **File → New → Project → OpenCV project** produce an ordinary C++ project that **builds and runs** against **Homebrew OpenCV 5** on Apple Silicon macOS—without manual SDK configuration—while leaving **Windows and Linux** wizard behaviour unchanged?
 
@@ -338,7 +338,7 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 4. **Generated project link line (M4):** prefer **SDL3-style** `AddIncludeDir(prefix + "/include/opencv5")`, `AddLibDir(prefix + "/lib")`, `AddLinkLib` for **`opencv_highgui`**, **`opencv_imgproc`**, **`opencv_core`**, plus project-wide **`-std=c++17`** — **not** full `pkg-config --libs opencv5` (avoids linking the entire module graph). Use pkg-config only for **validation** and optionally for cflags parity.
 5. **`pkg-config` path for validation:** `dirname(brew_executable)/pkg-config` with `FileExists` fallback to `/opt/homebrew/bin/pkg-config` / `/usr/local/bin/pkg-config` only if brew probe succeeded (mirror wx absolute-tool pattern).
 
-### M2 — macOS wizard scaffolding
+### M2 — macOS wizard scaffolding — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -348,7 +348,9 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Acceptance** | With OpenCV absent: wizard shows diag, offers install, veto on decline. With OpenCV present (after M1 install): wizard proceeds without manual paths. |
 | **Boundary** | May stub `SetupProject` Mac branch until M3. |
 
-### M3 — Prefix validation and tool path
+**Delivered (tree):** macOS Homebrew flow in `opencv/wizard.script` — diag page, install offer (`MacBrewInstall("opencv")`) with long-install warning, `OnLeave_CompilerPage` gate, Linux `opencv-config` branch preserved, macOS `SetupProject` validates globals only (no link flags until **M4**). File-level prefix checks from M1 §E.1 are in `OpenCVMacPrefixDecision` (pkg-config `--modversion` probe deferred to **M3**).
+
+### M3 — Prefix validation and tool path — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -357,6 +359,8 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 | **Dependencies** | M1 confirmed file paths and pc module id. |
 | **Acceptance** | Incomplete prefix (e.g. empty cellar) rejected with clear message; complete 5.x install accepted. |
 | **Boundary** | No change to MSW/Linux. |
+
+**Delivered (tree):** `OpenCVMacResolvePkgConfig` (brew `bin` sibling, then `/opt/homebrew` and `/usr/local` fallbacks); `OpenCVMacRunPkgConfig` via `/usr/bin/env PKG_CONFIG_PATH=…`; `--modversion opencv5` major **5** and `--cflags opencv5` probes; stores `OpenCVMacPkgConfig` and `OpenCVMacPkgConfigPath` for later milestones.
 
 ### M4 — `SetupProject` macOS flags
 
