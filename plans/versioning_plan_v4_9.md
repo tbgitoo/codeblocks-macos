@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: In progress.** **M1** runtime probe **DONE** (2026-12-14). Wizard milestones **M2+** not started. IDE acceptance **not** claimed.
+**Status: Planning locked; implementation in progress.** **M1** runtime probe **DONE** (2026-12-14). **M2** registration + `qt6/` skeleton **DONE** (2026-12-14). **M3+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -11,8 +11,8 @@
 
 | Configuration | Default | MOC |
 |----------------|---------|-----|
-| **Standard Qt6 application** | **Yes** | No — minimal single-file (or inline widget) sample, no **`Q_OBJECT`**. |
-| **Qt6 application with MOC support** | No | Yes — fixed **level-2** pre-build **`moc`** on **`mainwindow.h` only** (**§E.6**, verified **§D.2**). |
+| **Standard Qt6 application** | **Yes** | No — **`main.cpp` only**: **`QPushButton`** + **`QApplication`**; working window; no **`Q_OBJECT`**. |
+| **Qt6 application with MOC support** | No | Yes — **`mainwindow.*`** with exercised **signal → slot** via meta-object; pre-build **`moc`** on **`mainwindow.h` only** (**§E.6**, verified **§D.2**). |
 
 **Platform scope:** **v4.9 implementation:** Apple Silicon macOS only. **v4.9 registration:** remove QT4 / QT4 (shared) / QT5 everywhere; register **Qt6** only when `PLATFORM == PLATFORM_MAC`. Windows and Linux Qt6 wizards are **explicitly deferred**.
 
@@ -22,6 +22,19 @@ Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**, consistent wit
 
 ## A. Goals and non-goals
 
+### A.1 Locked planning decisions (2026-12-14)
+
+These decisions are **final for v4.9**. Implementation must follow them; do **not** re-open unless a **demonstrated** technical contradiction appears during **M3–M8** (document in **§H**, do not silently drift).
+
+| # | Topic | Decision |
+|---|--------|----------|
+| **1** | **Compiler / linker** | Project-local **pkg-config backticks** (OpenCV v4.8 **MacBrew** validation pattern): **absolute** `pkg-config` path, explicit **`PKG_CONFIG_PATH=<qtbase-prefix>/lib/pkgconfig`**, module **`Qt6Widgets`**, **`-std=c++17`**. **No** global compiler-profile edits. **No** frozen compile/link flag lists unless backtick expansion **demonstrably fails** in a generated **`.cbp`** build (**§E.4**). |
+| **2** | **Standard (default)** | Wizard default **Standard Qt6 application**. Generate **`main.cpp` only** — **`QApplication`**, **`QPushButton`**, visible working window. **No** `Q_OBJECT`, **no** MOC, **no** generated sources, **no** pre-build. **Debug** and **Release** **Build** + **Run** must work (**T6–T8**). |
+| **3** | **MOC (optional)** | Generate **`main.cpp`**, **`mainwindow.h`**, **`mainwindow.cpp`**. **`MainWindow : QWidget`** + **`Q_OBJECT`**; sample **must exercise MOC** (custom **signal → slot** with **observable** UI effect on interaction — not a bare **`Q_OBJECT`** stub). **Target-level pre-build** **`moc`** (**§E.6**, **§D.2**): **`moc_mainwindow.cpp`**, Apple Clang + GNU GCC, Debug/Release, Clean/Rebuild, spaces in path, header edits re-run **`moc`**. **`moc` every build** acceptable. **No** auto `Q_OBJECT` discovery, **no** qmake/CMake/uic/rcc, **no** global build-system changes. |
+| **4** | **Kind persistence** | **Do not** remember last **`Qt6ProjectKind`**. Every wizard run resets to **Standard** (`Qt6ProjectKind = 0` in **`BeginWizard`**). **No** extra user settings (**T22**). |
+| **5** | **Homebrew** | Both kinds: **`qtbase`** via established **`Wizard.MacBrew*`** (detect, validate, install with consent). **Standard** must **not** require **`moc`**. **MOC** kind: prefer **`<qtbase>/share/qt/libexec/moc`**; accept other **usable** paths from the same probe order (**§D.1**); **validate `moc` before** MOC project creation; **block** MOC if missing with clear explanation. **Do not** auto-install **`qttools`** or meta-**`qt`**. |
+| **6** | **Wizard structure** | **One** **Qt6 project** menu entry; **one** kind-selection page (**§E.2**). **Retire** QT4 / QT4 (shared) / QT5 on **all** platforms. Qt6 registered **`PLATFORM_MAC` only**; Win/Linux Qt6 **deferred**. |
+
 ### Goals (v4.9)
 
 1. **Remove** from the New Project dialog on **all** platforms: **QT4 project**, **QT4 (shared) project**, **QT5 project**.
@@ -29,10 +42,11 @@ Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**, consistent wit
 3. On Apple Silicon macOS: detect/install **`qtbase`** via **`Wizard.MacBrew*`** (explicit consent); validate **Widgets** prefix (**§E.3**). **`moc`** required **only** when the user selects **MOC support** (**§E.2**).
 4. Generated **ordinary C++** project with **project-local** compiler/linker options (no `$(#qt5)` / `$(#qt4)` requirement on macOS).
 5. **User choice** controls templates, dependencies, and **`SetupProject`** (**§E.2**, **§E.5**): **standard** (default) vs **with MOC**.
-6. **Standard configuration:** minimal Widgets app — **`QApplication`**, visible widget, **no** **`Q_OBJECT`**, **no** pre-build **`moc`**, **no** generated MOC sources.
-7. **MOC configuration (optional):** `main.cpp` + **`MainWindow`** with **`Q_OBJECT`**; **target pre-build** runs **`moc`** on **`mainwindow.h` only** (**§E.6**); not automatic **`Q_OBJECT`** discovery.
-8. **Debug** and **Release** **Build** and **Run** succeed for **both** configurations.
-9. **Preserve** existing `.cbp` projects from old Qt wizards (no migration, no global profile edits).
+6. **Standard configuration:** **`main.cpp` only** — **`QApplication`** + **`QPushButton`** working sample (**§A.1 #2**); **no** **`Q_OBJECT`**, **no** pre-build **`moc`**, **no** generated MOC sources.
+7. **MOC configuration (optional):** **`mainwindow.*`** + **`main.cpp`**; **signal/slot** demo proves meta-object wiring (**§A.1 #3**); **target pre-build** **`moc`** on **`mainwindow.h` only** (**§E.6**).
+8. **Compiler/link:** pkg-config **backticks** + **C++17** project-locally (**§A.1 #1**); validate prefix with **`MacBrew*`** + **`pkg-config`** probes (**§E.3**).
+9. **Debug** and **Release** **Build** and **Run** succeed for **both** configurations.
+10. **Preserve** existing `.cbp` projects from old Qt wizards (no migration, no global profile edits).
 
 ### Non-goals
 
@@ -44,10 +58,13 @@ Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**, consistent wit
 | **Second Qt6 wizard** menu entry for MOC vs standard | Single wizard; **one** choice page (**§E.2**). |
 | **Automatic** `Q_OBJECT` discovery across the project | MOC path wires **one** known header only. |
 | **Requiring `moc` for standard projects** | Standard path needs **`qtbase`** only. |
+| **Automatic `brew install qttools`** | User fixes **`moc`** availability manually; wizard **blocks** MOC projects only (**§A.1 #5**). |
+| **Persisting `Qt6ProjectKind` across wizard runs** | Always default **Standard** (**§A.1 #4**). |
+| **Frozen compile/link flags by default** | Use pkg-config **backticks** unless proven broken (**§A.1 #1**). |
 | **`.ui` / `.qrc` / uic / rcc** | Out of scope. |
 | **General** Qt build-system integration in the IDE | No compiler-profile or SDK-wide MOC rules. |
 | **qt_helper** plugin + custom Makefile (Qt4 model) | Legacy integration; Qt5-style direct IDE build preferred. |
-| **qmake6** / CMake project generation as the primary deliverable | Investigate in M1; adopt only if direct compile is insufficient for v4.9 sample. |
+| **qmake6** / CMake project generation as the primary deliverable | **Rejected** — direct IDE build + optional pre-build **moc** (**§A.1 #3**). |
 | Bundling Qt6 in CodeBlocks.app / DMG | External Homebrew only. |
 | Building Qt from source | Homebrew bottles only. |
 | OGRE-style SDK trees, patches, installers | Not applicable. |
@@ -69,13 +86,9 @@ Evidence: **(S)** repository; **(O)** observed on developer Mac during planning 
 
 ### B.1 Wizard registration — (S)
 
-```43:45:src/plugins/scriptedwizard/resources/config.script
-    RegisterWizard(wizProject,     _T("qt4"),          _("QT4 project"),           _("GUI"));
-    RegisterWizard(wizProject,     _T("qt4dll"),       _("QT4 (shared) project"),  _("GUI"));
-    RegisterWizard(wizProject,     _T("qt5"),          _("QT5 project"),           _("GUI"));
-```
+**Pre–M2 (historical):** QT4 / QT4 (shared) / QT5 were registered without platform guards on all platforms.
 
-No platform guards: all three appear on **macOS, Windows, and Linux**.
+**Post–M2 (tree):** those three lines **removed**; **`qt6`** registered only when **`PLATFORM == PLATFORM_MAC`** (**§E.1**). Win/Linux show **no** Qt wizard entries.
 
 **Platform-guard precedent (OGRE-Next):** (S)
 
@@ -177,10 +190,10 @@ Planning-time queries on the test Mac (Homebrew **6.12.1** family):
 | Need | Homebrew formula | Notes |
 |------|------------------|--------|
 | **Qt6Core/Gui/Widgets** link + headers | **`qtbase`** | Wizard **`MacBrewFormula("qtbase")`** + install offer. |
-| **`moc` executable** | **`qtbase`** (typical) **(O)** | Probe order in **M1:** `<qtbase-prefix>/share/qt/libexec/moc` → `<qttools-prefix>/bin/moc` if installed → `PATH` **(R)**. Do **not** treat “missing from `qtbase/bin`” as “moc unavailable”. |
-| **Fallback dev tools** | **`qttools`** **(P)** | Second install offer **only** when all probes fail **(R)**; not default. |
+| **`moc` executable** | **`qtbase`** (typical) **(O)** | Probe order (**§A.1 #5**): `<qtbase-prefix>/share/qt/libexec/moc` → `<qttools-prefix>/bin/moc` **if user already installed `qttools`** → `PATH`. Do **not** treat “missing from `qtbase/bin`” as “moc unavailable”. |
+| **User remedy if `moc` missing** | Manual **(product)** | Wizard **explains** and **blocks MOC project**; user may install **`qttools`** (or fix **`qtbase`**) **themselves**. **No** **`MacBrewInstall("qttools")`** in v4.9. |
 
-**Conclusion (planning):** v4.9 requires **`qtbase` + absolute path to `moc`**. On Homebrew Apple Silicon, **`moc` is expected from `qtbase`’s `share/qt/libexec/`** **(O)** without **`qttools`**. Reserve **`qttools`** for corrupt/missing libexec or documented alternate layouts **(R)**. Do **not** offer meta-**`qt`** by default.
+**Conclusion (planning):** All projects need **`qtbase`**. **MOC** projects additionally need a **validated absolute `moc` path**. On Homebrew Apple Silicon, **`moc` is expected from `qtbase`’s `share/qt/libexec/`** **(O)** without **`qttools`**. Do **not** offer meta-**`qt`** or automatic **`qttools`** install.
 
 **C++ standard (P):** Qt6 requires **C++17** minimum; generated projects should set **`-std=c++17`** project-wide.
 
@@ -208,7 +221,7 @@ Planning-time queries on the test Mac (Homebrew **6.12.1** family):
   -o "<project-dir>/moc_mainwindow.cpp" "<project-dir>/mainwindow.h"
 ```
 
-(Probe used frozen `-F/-I/-D` flags equivalent to pkg-config output; **`-I$(PROJECT_DIR)`** needed so `"mainwindow.h"` resolves when moc runs with a cwd under `obj/`.)
+(M1 CLI probe used flags equivalent to **`pkg-config --cflags Qt6Widgets`**; wizard pre-build will use the **same pkg-config invocation** as compile/link (**§E.4**) plus **`-I"$(PROJECT_DIR)"`** so **`mainwindow.h`** resolves when **`moc`** cwd is under **`obj/`.)
 
 **CLI three-file + MOC build:** **PASS** — `plans/qt6_m1_probe/build_cli.sh` → `_cli_out/qt6_m1_cli` links and launches **(O)**.
 
@@ -239,7 +252,7 @@ Planning-time queries on the test Mac (Homebrew **6.12.1** family):
   -o "$(PROJECT_DIR)moc_mainwindow.cpp" "$(PROJECT_DIR)mainwindow.h"
 ```
 
-- **`<moc-cflags>`:** frozen from M1 pkg-config probe (or wizard-stored fragments).
+- **`<moc-cflags>`:** output of **`env PKG_CONFIG_PATH=… "<Qt6MacPkgConfig>" --cflags Qt6Widgets`** embedded in the pre-build shell line (same **`PKG_CONFIG_PATH`** / absolute **`pkg-config`** as **§E.4**), not a separate frozen flag list unless pre-build expansion fails in **M7**.
 - **Output at project root:** one **`moc_mainwindow.cpp`** unit shared by Debug/Release; **`moc` runs per target build** (acceptable for v4.9 — **T13:** always re-run **OK**).
 - **Optional alternate:** `-o "$(TARGET_OBJECT_DIR)moc_mainwindow.cpp"` requires **`/bin/mkdir -p "$(TARGET_OBJECT_DIR)" &&`** before **`moc`** **(O)** and per-target compile units — **not** the v4.9 default (nested-unit pitfalls **(O)**).
 
@@ -302,9 +315,9 @@ function OnLeave_Qt6KindPage(fwd)
 }
 ```
 
-**Alternatives (not default):** custom radiobox page + `wizard.xrc` (wxSmith model); checkbox on info page — only if generic list proves unclear in UX review.
-
 **Placement:** after intro, **before** project path (user commits to template shape before path/compiler).
+
+**Persistence (**§A.1 #4**):** reset **`Qt6ProjectKind = 0`** at **`BeginWizard`**; **no** `Wizard` config keys or user settings for “last kind”.
 
 | `Qt6ProjectKind` | Templates copied | **`qtbase`** | **`moc`** probe | Pre-build | Wizard block if `moc` missing |
 |------------------|------------------|--------------|-----------------|-----------|-------------------------------|
@@ -316,13 +329,12 @@ function OnLeave_Qt6KindPage(fwd)
 - Globals: `Qt6MacPrefix`, `Qt6MacMoc`, `Qt6MacPkgConfig`, `Qt6MacPkgConfigPath`, brew report fields.
 - `BeginWizard`: reset **`Qt6ProjectKind = 0`**; optional **`Qt6MacDiag`** when **`Qt6MacBlockReason()`** ( **`qtbase`** ) non-empty.
 - `Wizard.MacBrewFormula("qtbase")` — not meta-**`qt`**.
-- **`Qt6MacResolveMoc(prefix)`** — run when prefix accepted; store **`Qt6MacMoc`** if found (**§D.1**). **`qttools`** install offer **only** if user chose **MOC** and libexec / PATH probes fail **(R)**.
-- `OnLeave_CompilerPage` → **`Qt6MacAllowForward()`**: always requires **`qtbase`** validation; requires **`Qt6MacMoc`** **iff** **`Qt6ProjectKind == 1`**.
-- **Do not** persist **`Qt6ProjectKind`** in user config for v4.9 (avoids stale MOC toggle — **T22**); optional “remember” deferred.
+- **`Qt6MacResolveMoc(prefix)`** — when prefix accepted; store **`Qt6MacMoc`** if probe succeeds (**§D.1**). If user chose **MOC** and no usable **`moc`**: diag / compiler-page message explains remedy (**`qtbase`** reinstall, manual **`qttools`**, etc.) — **no** wizard-driven **`qttools`** install.
+- `OnLeave_CompilerPage` → **`Qt6MacAllowForward()`**: always requires **`qtbase`** validation; requires validated **`Qt6MacMoc`** **iff** **`Qt6ProjectKind == 1`** (**T30**, **T31**).
 
 ### E.2.1 macOS Homebrew flow (summary)
 
-See table above; install copy explains **`qtbase`** for all projects; add **`moc` / `qttools`** wording only on **MOC** path or when **`Qt6KindPage`** selection is **MOC**.
+See table above; install copy offers **`qtbase`** only (**`MacBrewInstall("qtbase")`**). **MOC**-specific copy mentions **`moc`** requirement and **manual** tooling if probes fail — **not** an automatic **`qttools`** brew step.
 
 ### E.3 Prefix validation — (proposed, M1 confirms)
 
@@ -337,19 +349,21 @@ After `brew --prefix --installed qtbase`:
 
 Reject prefix if any fail (incomplete/corrupt keg).
 
-### E.4 Compiler and linker configuration — (proposed default)
+### E.4 Compiler and linker configuration — **locked (§A.1 #1)**
 
-**Preferred (pending M1):** project-local **backtick** options with absolute **`pkg-config`** and `PKG_CONFIG_PATH=<prefix>/lib/pkgconfig`:
+**Default (implementation M5):** project-local **backtick** options mirroring OpenCV v4.8 **validation** helpers (`OpenCVMacResolvePkgConfig`, `OpenCVMacRunPkgConfig` **(S)**) and emitting:
 
-- `project.AddCompilerOption("`env PKG_CONFIG_PATH=… \"/opt/homebrew/bin/pkg-config\" --cflags Qt6Widgets`")`
-- `project.AddLinkerOption("`env PKG_CONFIG_PATH=… \"…/pkg-config\" --libs Qt6Widgets`")`
+- `project.AddCompilerOption("`env PKG_CONFIG_PATH=\"<Qt6MacPkgConfigPath>\" \"<Qt6MacPkgConfig>\" --cflags Qt6Widgets`")`
+- `project.AddLinkerOption("`env PKG_CONFIG_PATH=\"<Qt6MacPkgConfigPath>\" \"<Qt6MacPkgConfig>\" --libs Qt6Widgets`")`
 - `project.AddCompilerOption("-std=c++17")`
 
-**Rationale:** Homebrew Qt6 on macOS exposes **framework** flags through pkg-config **(O)**; manual `-lQt6Widgets` is a poor match. This differs from OpenCV v4.8 (minimal `.dylib` list) but matches **gtk/raylib** pkg-config wizard patterns **(S)**.
+**Wizard globals:** `<Qt6MacPkgConfig>` = absolute **`pkg-config`** (`dirname(brew)/pkg-config` with fallbacks **(S)**); `<Qt6MacPkgConfigPath>` = `<qtbase-prefix>/lib/pkgconfig`. Populated during **`Qt6MacPrefixDecision`** (same run used for **`--modversion` / `--cflags` / `--libs` probes** in **§E.3**).
 
-**Fallback (R):** If Code::Blocks backtick expansion mishandles `-F` / `-framework`, split into explicit `AddCompilerOption` / linker options recorded from a one-time probe in the wizard (wx-style validation).
+**Rationale:** Homebrew Qt6 on macOS exposes **framework** link flags via **`Qt6Widgets.pc`** **(O)**; **`-lQt6Widgets`** is wrong on macOS. M1 CB probes used equivalent **cflags/libs**; **M5** confirms **backtick** expansion in real wizard-generated **`.cbp`** files (**T32**).
 
-**Do not** use bare `pkg-config` on PATH without `PKG_CONFIG_PATH` when validating an alternate prefix.
+**Fallback only if demonstrated:** If **M5** shows Code::Blocks mishandles **`-F` / `-framework`** inside backticks, emit **one-time probed** explicit options into the project (document failure mode in **§H**). **Do not** use frozen flags preemptively.
+
+**Do not** use bare `pkg-config` on PATH without **`PKG_CONFIG_PATH`** when validating an alternate prefix. **No** global compiler-profile modifications.
 
 **Compiler page:** use `AddCompilerPage(..., _T("*"), …)` not `gcc*` only (Apple Clang profiles on macOS).
 
@@ -370,22 +384,22 @@ Template **copy** (not **`SetupProject`**): wizard resource step selects **`file
 
 **Shared rules:** no `.ui`, `.qrc`, Designer; **`-std=c++17`**; same Qt6 link flags (**§E.4**) for both kinds.
 
-#### E.5.1 Standard Qt6 application (default) — `files_standard/`
+#### E.5.1 Standard Qt6 application (default) — `files_standard/` **(§A.1 #2)**
 
 | File | Role |
 |------|------|
-| **`main.cpp`** | **`QApplication`**, **`QPushButton`** (or minimal **`QWidget`**) with **`show()`**; pointer-to-member **`connect`** to **`quit`**; **no** **`Q_OBJECT`**. |
+| **`main.cpp`** | **`QApplication`**; **`QPushButton`** with **`show()`**; **`connect`** to **`QApplication::quit`** (pointer-to-member or **`QObject::connect`**); **no** **`Q_OBJECT`**, **no** custom signals/slots requiring MOC. |
 
-**Project units:** **`main.cpp` only**. No **`mainwindow.*`**, no **`moc_*`**, no **`<ExtraCommands before>`** for MOC.
+**Project units:** **`main.cpp` only**. No **`mainwindow.*`**, no **`moc_*`**, no **`<ExtraCommands before>`** for MOC. **M6** must ensure **Run** shows an interactive quit button on test Mac (**T7–T8**).
 
-#### E.5.2 Qt6 application with MOC — `files_moc/`
+#### E.5.2 Qt6 application with MOC — `files_moc/` **(§A.1 #3)**
 
 | File | Role |
 |------|------|
-| **`main.cpp`** | **`QApplication`**, **`MainWindow`**, **`show()`**, **`exec()`**. |
-| **`mainwindow.h`** | **`MainWindow : QWidget`** + **`Q_OBJECT`** — **only** MOC input; not a compile unit. |
-| **`mainwindow.cpp`** | UI + Quit **`connect`**. |
-| **`moc_mainwindow.cpp`** | Placeholder; overwritten by pre-build (**§E.6**). |
+| **`main.cpp`** | **`QApplication`**, construct **`MainWindow`**, **`show()`**, **`exec()`**. |
+| **`mainwindow.h`** | **`MainWindow : QWidget`** + **`Q_OBJECT`**; declares at least **one custom signal** and **one slot** (e.g. **`clickedCustom()`** → **`onCustomClicked()`**). **Only** MOC input header; **not** a compile unit. |
+| **`mainwindow.cpp`** | Layout + control (e.g. button) that **emits the custom signal**; slot **updates UI observably** (label text, window title, enabled state, etc.) so removing/breaking MOC fails at link or runtime. Avoid relying solely on **`QPushButton::clicked` → `qApp::quit`** without a **custom** signal/slot pair. |
+| **`moc_mainwindow.cpp`** | Placeholder at copy time; overwritten by pre-build (**§E.6**). |
 
 **Wizard copy step:** `GetFilesDir()` + copy **`files_standard`** or **`files_moc`** subtree based on **`Qt6ProjectKind`** (pattern: OGRE/SDL template dirs **(S)**).
 
@@ -442,14 +456,14 @@ qt6/wizard.script
 1. **`Qt6MacMoc`:** `<qtbase-prefix>/share/qt/libexec/moc` (absolute string in pre-build command).
 2. **`qttools`:** **fallback only**; not needed when libexec **`moc`** exists **(O)**.
 3. **Validation:** same file checks as §E.3; use `dirname(brew)/pkg-config` + `PKG_CONFIG_PATH=<prefix>/lib/pkgconfig` (mirror OpenCV M1).
-4. **`moc` flags:** pkg-config **`--cflags Qt6Widgets`** (frozen in wizard) **plus** **`-I"$(PROJECT_DIR)"`** in pre-build.
-5. **Link (M5):** prefer pkg-config **`--libs Qt6Widgets`** (frameworks) **(O)**; linker options **one `-framework Name` per line**.
+4. **Pre-build `moc` includes:** same **`PKG_CONFIG_PATH` + absolute `pkg-config --cflags Qt6Widgets`** as **§E.4** in the shell pre-build line, **plus** **`-I"$(PROJECT_DIR)"`** (**§D.2**).
+5. **Link (M5):** pkg-config **`--libs Qt6Widgets`** via **backticks** (**§E.4**); if expanded to explicit options, **one `-framework Name` per linker option** **(O)**.
 6. **MOC wiring (M7, kind == 1 only):** **target `AddCommandsBeforeBuild`** per Debug/Release (**§E.6**); output **`$(PROJECT_DIR)moc_mainwindow.cpp`**.
 7. **Templates:** **`files_standard/`** (single **`main.cpp`**); **`files_moc/`** (+ **`moc_mainwindow.cpp`** placeholder).
 8. **Incrementality (T13, MOC only):** **`moc` every build** — **PASS by design**.
 9. **Optional MOC:** **`Qt6MacAllowForward`** requires **`Qt6MacMoc`** only when **`Qt6ProjectKind == 1`**; standard path needs **`qtbase`** only.
 
-### M2 — Registration + `qt6` skeleton
+### M2 — Registration + `qt6` skeleton — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -458,16 +472,17 @@ qt6/wizard.script
 | **Dependencies** | None. |
 | **Acceptance** | macOS: only **Qt6** in GUI list; Win/Linux: **no** Qt entries; project builds in tree. |
 | **Boundary** | SetupProject may stub. |
+| **Delivered** | Removed global `qt4`/`qt4dll`/`qt5` registration; `RegisterWizard(..., qt6)` under `PLATFORM_MAC` only; `qt6/` with `wizard.script` (intro, `Qt6KindPage`, path, compiler; `GetFilesDir` → `files_standard` / `files_moc`; stub `SetupProject`), icons from qt5, template stubs, `Makefile.am` + `Makefile.in`; `SUBDIRS` + `configure.ac` entries. |
 
 ### M3 — macOS Homebrew scaffolding
 
 | Field | Content |
 |-------|---------|
-| **Purpose** | Diag page, install offer, `OnLeave_CompilerPage` gate (copy SDL3/OpenCV structure). |
+| **Purpose** | Diag page, **`MacBrewInstall("qtbase")`** offer, `OnLeave_CompilerPage` → **`Qt6MacAllowForward()`** (SDL3/OpenCV structure); **MOC** vs **standard** gate per **§A.1 #5**. |
 | **Files** | `qt6/wizard.script` |
-| **Dependencies** | M2. |
-| **Acceptance** | Missing **`qtbase`** → diag + install; decline → no project; **`moc`** **not** required for forward on **standard** selection. |
-| **Boundary** | No link/MOC wiring; add **`Qt6KindPage`**. |
+| **Dependencies** | M2 (**`Qt6KindPage`** already present). |
+| **Acceptance** | Missing **`qtbase`** → diag + install; decline → no project; **`moc`** **not** required for forward on **standard** (**T21**, **T31**); MOC + missing **`moc`** → block with explanation (**T30**), **no** auto **`qttools`** install. |
+| **Boundary** | No pkg-config **backtick** emission; no MOC **pre-build** wiring. |
 
 ### M4 — Prefix validation + pkg-config probes
 
@@ -483,21 +498,21 @@ qt6/wizard.script
 
 | Field | Content |
 |-------|---------|
-| **Purpose** | Emit pkg-config backtick cflags/libs + `-std=c++17`; Debug/Release target types. |
+| **Purpose** | Emit **§E.4** pkg-config **backtick** cflags/libs + **`-std=c++17`**; Debug **`ttConsoleOnly`** / Release **`ttExecutable`** (OpenCV/SDL3 pattern). |
 | **Files** | `qt6/wizard.script` |
 | **Dependencies** | M4. |
-| **Acceptance** | `.cbp` has project-local Qt6 flags only. |
-| **Boundary** | No global vars. |
+| **Acceptance** | `.cbp` has project-local Qt6 flags only (**T32**); **Build** succeeds for **standard** template without hand-edits (**T7** prerequisite once templates final). |
+| **Boundary** | No MOC pre-build; no global vars. |
 
 ### M6 — Sample templates + packaging (both kinds)
 
 | Field | Content |
 |-------|---------|
-| **Purpose** | **`files_standard/`** and **`files_moc/`** per **§E.5**; wizard copies correct tree from **`Qt6ProjectKind`**; `Makefile.am` installs both. |
+| **Purpose** | Finalize **`files_standard/`** (**§E.5.1**) and **`files_moc/`** (**§E.5.2** signal/slot demo); **`Makefile.am`** installs both; align stubs with locked copy in **M2** tree. |
 | **Files** | `qt6/files_standard/*`, `qt6/files_moc/*`, `qt6/Makefile.am` |
-| **Dependencies** | M1 probes (MOC sample); plan §E.5.1 text for standard. |
-| **Acceptance** | Both trees install; **T20**-ready copy switch in wizard (may stub copy until M7). |
-| **Boundary** | Pre-build wiring stub until M7. |
+| **Dependencies** | **§A.1 #2–#3**. |
+| **Acceptance** | **T19** tree shape; MOC sample demonstrates custom signal/slot (**T33**); both install via **`make install`**. |
+| **Boundary** | Pre-build command string may remain stub until M7. |
 
 ### M7 — `SetupProject`: Qt6 flags + optional MOC pre-build
 
@@ -559,14 +574,16 @@ qt6/wizard.script
 | ID | Scenario | Expected |
 |----|----------|----------|
 | **T23** | Select **MOC** on **Qt6KindPage** | MOC templates copied |
-| **T24** | **Debug** Build & Run | Pre-build **`moc`**; app runs; meta-object linked |
+| **T24** | **Debug** Build & Run | Pre-build **`moc`**; app runs; custom **signal/slot** works (**T33**) |
 | **T25** | **Release** Build & Run | Same as T24 |
 | **T26** | **Clean**, then **Rebuild** | **`moc`** regenerates; build succeeds (**§D.2**) |
 | **T27** | Edit **`mainwindow.h`**, Build | **`moc` re-runs**; app runs |
 | **T28** | **Repeated Build** (no edits) | Succeeds; **`moc` each build** OK (**T13** / by design) |
 | **T29** | Project path with **spaces** | Pre-build + compile succeed |
-| **T30** | **`moc` missing**, MOC selected **(R)** | Wizard **blocks**; clear message; **`qttools`** only if probe policy says so |
+| **T30** | **`moc` missing**, MOC selected | Wizard **blocks**; clear message; **no** automatic **`qttools`** install (**§A.1 #5**) |
 | **T31** | **`moc` missing**, **Standard** selected | Project creation **not** blocked by **`moc`** |
+| **T32** | Inspect **`.cbp`** after wizard | Compiler/linker lines use **`env PKG_CONFIG_PATH=…`** backticks + **`-std=c++17`** only (**§E.4**) |
+| **T33** | **MOC** sample **Run** | User action triggers **custom signal → slot**; observable UI change (not quit-only) |
 
 ### G.4 Wizard behaviour and regression
 
@@ -583,48 +600,49 @@ qt6/wizard.script
 
 | Risk / question | Severity | Notes |
 |-----------------|----------|-------|
-| **Framework link via backticks** | Medium **(R)** | M1 CB probe used explicit flags; backtick expansion still **M5**. |
+| **Framework link via backticks** | Medium **(R)** | **Locked** to backticks (**§A.1 #1**); **M5 / T32** must confirm; fallback only if demonstrated broken. |
 | **`moc` include flags** | Low **(O)** | M1: pkg-config cflags + `-I$(PROJECT_DIR)` sufficient for sample. |
 | **Pre-build always runs `moc`** | Low **(product)** | Accepted for v4.9; **T13** documents **PASS by design**. |
 | **Shared `moc_mainwindow.cpp` across targets** | Low **(O)** | Debug then Release overwrites same file; OK while **`moc` runs per target build**. |
 | **`TARGET_OBJECT_DIR` output + mkdir** | Low **(O)** | Optional alternate; default **`$(PROJECT_DIR)`** output avoids nested object paths (**§D.2**). |
 | **`Clean` vs generated `.cpp` in tree** | Medium **(R)** | **T11/T18** — still IDE acceptance. |
-| **`qttools` fallback** | Low **(O)** | Not needed on M1 Mac; libexec **`moc`** sufficient. |
+| **`moc` missing on user machine** | Low **(product)** | **Block MOC** + explain; user installs **`qttools`** manually if needed — wizard does **not** brew it. |
 | **User picks MOC without understanding** | Low UX | Kind page copy explains trade-off; default **Standard**. |
 | **Second `Q_OBJECT` class** | Low UX | User copies §E.6 pattern manually; no scanner. |
-| **Standard vs MOC template drift** | Low | Keep shared Quit/UI behaviour where practical for comparable smoke tests. |
+| **Standard vs MOC template drift** | Low | Standard: **`QPushButton` quit**; MOC: separate **signal/slot** demo — intentional (**§E.5**). |
 | **Qt5 `gcc*` compiler filter** | Low | Qt6 should use `*` on macOS. |
 | **Win/Linux lose Qt wizards** | Product | Intended; release notes. |
 | **Qt6 cocoa platform plugins** | Low **(O)** | M1 CLI/background launch OK; full IDE **Run** still **M8**. |
 | **Formula / Qt 6.x bump** | Low | Validate major **6** via pkg-config; **`moc` path** under new Cellar **(R)**. |
 
-**Open for implementation (M5–M7):**
+**Remaining implementation verification (not planning forks):**
 
-1. **pkg-config backticks** in `.cbp` vs frozen flags from wizard probe.
-2. **Standard sample** exact widget: **`QPushButton`** in **`main.cpp`** vs tiny **`QWidget`** subclass without **`Q_OBJECT`** — pick one in M6.
-3. **Remember last `Qt6ProjectKind`** in config — **deferred** (v4.9 resets to **Standard** each run).
-4. Keep **old qt4/qt5 dirs** in install tarball vs strip later.
+1. **M5 / T32:** pkg-config **backtick** expansion with **`-F` / `-framework`** on Apple Clang + GNU GCC.
+2. **M6 / T33:** MOC template **signal/slot** UX on test Mac (manual acceptance).
+3. **M8:** Full IDE **Run** (not only CLI/**background** launch) for cocoa plugins **(R)**.
+4. **Packaging:** keep **old qt4/qt5 dirs** in install tarball vs strip later (non-blocking).
 
 ---
 
 ## I. Explicit stopping conditions
 
-**Planning stops after this document and overview update.** Do **not** implement, install `qtbase`, build IDE, unregister wizards, or commit until authorized.
+**Planning (this pass):** complete after **§A.1** and dependent sections updated. **No further planning forks** unless **M3–M8** discovers a **demonstrated** contradiction with **§A.1** (record in **§H**, request user decision).
 
-**Implementation complete** when **M8** passes on the test Mac (documented **(R)** reservations acceptable where tests record limitation, not silent failure).
+**Implementation:** do **not** proceed past authorized milestones without explicit user go-ahead. **Implementation complete** when **M8** passes on the test Mac (documented **(R)** reservations acceptable where tests record limitation, not silent failure).
 
 ---
 
 ## J. Definition of Done (v4.9)
 
-1. **Registration:** QT4 / QT4 (shared) / QT5 **removed** globally; **one** **Qt6** registered **macOS only**.
-2. **Homebrew:** **`qtbase`** for all projects; **`moc`** validated **only** for **MOC** configuration; **`qttools`** fallback per **§D.1**.
-3. **Choice page:** **Standard** default; **`Qt6KindPage`** controls templates and **`SetupProject`** branch.
-4. **Standard project:** minimal **`main.cpp`**; **no** MOC pre-build (**T6–T8**, **T19**, **T21**).
-5. **MOC project:** **§E.5.2** + pre-build (**§E.6**); **T23–T30** recorded in §G.
-6. **Wizard UX:** **T11**, **T20**, **T22** PASS.
-7. **Regression:** **T15–T16**; sibling **MacBrew** smoke (**M9**).
-8. **Plans:** mark **COMPLETE**; update `versioning_plan.md` index.
+1. **Registration:** QT4 / QT4 (shared) / QT5 **removed** globally; **one** **Qt6** registered **macOS only** (**§A.1 #6**).
+2. **Homebrew:** **`qtbase`** + **`MacBrew*`** for all projects; **`moc`** validated **only** for **MOC**; **no** auto **`qttools`** (**§A.1 #5**).
+3. **Choice page:** **Standard** default every run (**§A.1 #4**); **`Qt6KindPage`** controls templates and **`SetupProject`** branch.
+4. **Flags:** pkg-config **backticks** + **C++17** project-locally (**§A.1 #1**, **T32**).
+5. **Standard project:** **`main.cpp`** + **`QPushButton`** only; **no** MOC pre-build (**T6–T8**, **T19**, **T21**).
+6. **MOC project:** **§E.5.2** signal/slot demo + pre-build (**§E.6**); **T23–T33** recorded in §G.
+7. **Wizard UX:** **T11**, **T20**, **T22** PASS.
+8. **Regression:** **T15–T16**; sibling **MacBrew** smoke (**M9**).
+9. **Plans:** mark **COMPLETE**; update `versioning_plan.md` index.
 
 ---
 

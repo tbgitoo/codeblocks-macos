@@ -40,9 +40,8 @@ function RegisterWizards()
     if (PLATFORM == PLATFORM_MAC || PLATFORM == PLATFORM_MSW)
     	RegisterWizard(wizProject, _T("ogre-next"), _("OGRE-Next project"), _("2D/3D Graphics"));
     RegisterWizard(wizProject,     _T("plugins"),      _("Code::Blocks plugin"),   _("Code::Blocks"));
-    RegisterWizard(wizProject,     _T("qt4"),          _("QT4 project"),           _("GUI"));
-    RegisterWizard(wizProject,     _T("qt4dll"),       _("QT4 (shared) project"),  _("GUI"));
-    RegisterWizard(wizProject,     _T("qt5"),          _("QT5 project"),           _("GUI"));
+    if (PLATFORM == PLATFORM_MAC)
+        RegisterWizard(wizProject, _T("qt6"),          _("Qt6 project"),           _("GUI"));
     RegisterWizard(wizProject,     _T("raylib"),     _("raylib project"),      _("2D/3D Graphics"));
     // SDL 1 stays on Unix. macOS and Windows do not register it.
     if (PLATFORM != PLATFORM_MAC && PLATFORM != PLATFORM_MSW)

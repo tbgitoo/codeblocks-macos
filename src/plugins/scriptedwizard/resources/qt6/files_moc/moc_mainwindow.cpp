@@ -1,0 +1,1 @@
+// Placeholder until target pre-build runs moc (v4.9 MOC configuration).

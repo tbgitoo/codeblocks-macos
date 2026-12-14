@@ -87,7 +87,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
 | **v4.8** | **DONE.** OpenCV project wizard on the tested Apple Silicon Mac uses Homebrew OpenCV 5; §F T1–T4, T6–T9 PASS (T5 not run, T10 N/A). | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
-| **v4.9** | **In progress** — **M1** done; **optional MOC** (standard default + pre-build path); wizard **M2+** pending. | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
+| **v4.9** | **Planning locked** (§A.1); **M1**–**M2** done; implementation **M3+** pending. | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 
 
 ### One-line outcomes

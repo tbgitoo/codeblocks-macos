@@ -1,0 +1,65 @@
+////////////////////////////////////////////////////////////////////////////////
+//
+// Qt6 project wizard (Apple Silicon macOS — Homebrew qtbase)
+//
+////////////////////////////////////////////////////////////////////////////////
+
+Qt6ProjectKind <- 0; // 0 = standard, 1 = MOC support
+
+function BeginWizard()
+{
+    Qt6ProjectKind = 0;
+
+    if (PLATFORM != PLATFORM_MAC)
+        return;
+
+    local intro_msg = _("Welcome to the Qt6 project wizard!\n\n") +
+                      _("This wizard will guide you to create a new project using\n") +
+                      _("the Qt6 Widgets library via Homebrew on macOS.\n\n") +
+                      _("When you're ready to proceed, please click \"Next\"...");
+
+    Wizard.AddInfoPage(_T("Qt6Intro"), intro_msg);
+    Wizard.AddGenericSingleChoiceListPage(_T("Qt6KindPage"),
+        _("Choose the Qt6 project configuration:"),
+        _T("Standard Qt6 application;Qt6 application with MOC support"),
+        Qt6ProjectKind);
+    Wizard.AddProjectPathPage();
+    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
+}
+
+function OnLeave_Qt6KindPage(fwd)
+{
+    if (fwd)
+        Qt6ProjectKind = Wizard.GetListboxSelection(_T("GenericChoiceList"));
+    return true;
+}
+
+function GetFilesDir()
+{
+    if (Qt6ProjectKind == 1)
+        return _T("qt6/files_moc");
+    return _T("qt6/files_standard");
+}
+
+// setup the already created project (M3+ will add Homebrew validation and Qt6 flags)
+function SetupProject(project)
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return false;
+
+    local target = project.GetBuildTarget(Wizard.GetDebugName());
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttConsoleOnly);
+        target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+    }
+
+    target = project.GetBuildTarget(Wizard.GetReleaseName());
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttExecutable);
+        target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+    }
+
+    return true;
+}

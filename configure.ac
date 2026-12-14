@@ -548,6 +548,7 @@ AC_CONFIG_FILES([Makefile
 	src/plugins/scriptedwizard/resources/qt4/Makefile
 	src/plugins/scriptedwizard/resources/qt4dll/Makefile
 	src/plugins/scriptedwizard/resources/qt5/Makefile
+	src/plugins/scriptedwizard/resources/qt6/Makefile
 	src/plugins/scriptedwizard/resources/sdl/Makefile
 	src/plugins/scriptedwizard/resources/sdl3/Makefile
 	src/plugins/scriptedwizard/resources/sfml/Makefile

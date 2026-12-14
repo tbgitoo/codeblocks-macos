@@ -34,6 +34,7 @@ SUBDIRS = arduino \
 	qt4 \
 	qt4dll \
 	qt5 \
+	qt6 \
 	$(sdl_wizard_dir) \
 	raylib \
 	sdl3 \
