@@ -87,7 +87,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
 | **v4.8** | **DONE.** OpenCV project wizard on the tested Apple Silicon Mac uses Homebrew OpenCV 5; §F T1–T4, T6–T9 PASS (T5 not run, T10 N/A). | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
-| **v4.9** | **In progress** — **M1** Homebrew Qt6 + MOC probe **DONE**; wizard **M2+** pending. | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
+| **v4.9** | **In progress** — **M1** done; **optional MOC** (standard default + pre-build path); wizard **M2+** pending. | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 
 
 ### One-line outcomes
@@ -125,7 +125,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.4** | Core Arduino wizard + build + upload integrated; Serial Monitor deferred to v4.4.1. |
 | **v4.4.1** | Standalone Arduino Serial Monitor facility integrated into the IDE (steps 12A–12H), initially using existing console preference. |
 | **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5; Debug and Release Build/Run show the sample window (Release has no Program Console stdout by design). |
-| **v4.9** | QT4/QT5 entries removed everywhere; on Apple Silicon macOS, Qt6 project uses Homebrew `qtbase` and Build/Run shows a minimal Widgets window. |
+| **v4.9** | QT4/QT5 entries removed everywhere; one Qt6 wizard on Apple Silicon (Homebrew `qtbase`); default standard Widgets sample; optional MOC configuration with pre-build `moc`. |
 
 
 ---
