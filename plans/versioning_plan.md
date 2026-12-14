@@ -30,6 +30,8 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.2.1 (upstream only the proven one-file OGRE and Assimp fixes)
   → v4.2.2 (Windows Tools -> OGRE: import, tools folder, SampleBrowser, setup)
   → v4.3 (Apple Silicon GDB watches that call functions, fixed in the sister repo)
+  → v4.7 (Mathis Windows Ogre-Next wizard release)
+  → v4.8 (OpenCV 5 project wizard on Apple Silicon)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -83,6 +85,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.3** | **DONE** on Apple Silicon. The rebuilt app shows `a[0]` as the character payload, and expression watches refresh when the program advances. Windows smoke was not run. | [versioning_plan_v4_3.md](versioning_plan_v4_3.md) |
 | **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
+| **v4.8** | **Planning.** OpenCV project wizard on Apple Silicon uses Homebrew OpenCV 5 after explicit install consent. | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
 
 
 ### One-line outcomes
@@ -119,6 +122,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.5** | Windows Program Console **Debug** product release: GDB + inferior I/O in the IDE pane (project and standalone console); external-console fallback preserved. |
 | **v4.4** | Core Arduino wizard + build + upload integrated; Serial Monitor deferred to v4.4.1. |
 | **v4.4.1** | Standalone Arduino Serial Monitor facility integrated into the IDE (steps 12A–12H), initially using existing console preference. |
+| **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5 and Build/Run works in Debug and Release without manual SDK setup. |
 
 
 ---
