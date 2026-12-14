@@ -1,6 +1,6 @@
 # Code::Blocks v4.8 — OpenCV 5 project wizard modernization on Apple Silicon
 
-**Status: Planning.** No implementation milestones are started in this document. Runtime acceptance is **not** claimed until executed on the tested Apple Silicon Mac with a real Homebrew `opencv` install.
+**Status: In progress (implementation).** **M1 DONE** (runtime probe on tested Apple Silicon Mac, Homebrew `opencv` **5.1.0_5**). Wizard code and M6 acceptance **not** started. Runtime acceptance of the wizard remains **open** until M6.
 
 **Guiding question:** what is the smallest coherent change that makes **File → New → Project → OpenCV project** produce an ordinary C++ project that **builds and runs** against **Homebrew OpenCV 5** on Apple Silicon macOS—without manual SDK configuration—while leaving **Windows and Linux** wizard behaviour unchanged?
 
@@ -291,15 +291,52 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 
 ## E. Implementation milestones
 
-### M1 — Homebrew OpenCV layout probe (runtime)
+### M1 — Homebrew OpenCV layout probe (runtime) — **DONE**
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | Confirm on the test Mac: prefix layout, `opencv5.pc` module name, `pkg-config` paths, whether `opencv-config` exists, minimal link set for highgui sample, dyld behaviour Debug/Release. |
-| **Files** | None (manual commands); results recorded in this plan or implementation notes. |
-| **Dependencies** | User-run `brew install opencv` on test machine (not part of planning agent work). |
+| **Files** | None (manual commands); results in **section E.1** below. |
+| **Dependencies** | `brew install opencv` on test Mac (**executed** 2026-12-14; bottle **5.1.0_5**, ~182 MB formula + heavy deps). |
 | **Acceptance** | Written answers for: header path, pc file name, `--cflags/--libs` samples, `opencv_version` output, successful **command-line** compile/link/run of draft sample. |
 | **Boundary** | No wizard code changes. |
+
+#### E.1 M1 measured results (test Mac, Apple Silicon)
+
+| Item | Result |
+|------|--------|
+| `brew --prefix --installed opencv` | `/opt/homebrew/opt/opencv` |
+| Formula version | **5.1.0** (`opencv_version` → `5.1.0`) |
+| Header root | `$(prefix)/include/opencv5/` — e.g. `opencv2/opencv.hpp`, `opencv2/core.hpp` |
+| pkg-config file | `$(prefix)/lib/pkgconfig/opencv5.pc` only (no per-module `.pc` files) |
+| pkg-config module id | **`opencv5`** (`pkg-config --modversion opencv5` → `5.1.0`) |
+| `pkg-config --cflags opencv5` | `-I/opt/homebrew/opt/opencv/include/opencv5` |
+| `pkg-config --libs opencv5` | ~1014 bytes; **all** built modules (`-lopencv_stitching` … `-lopencv_xphoto`); links **OK** but over-broad for a hello-world wizard |
+| `opencv-config` | **Absent** — not in `$(prefix)/bin`, not on `PATH` (current wizard non-MSW branch cannot work on macOS) |
+| Other tools in `bin/` | `opencv_version`, `setup_vars_opencv5.sh`, utilities (`opencv_annotation`, …) — not needed for wizard |
+| `pkg-config` executable | `/opt/homebrew/bin/pkg-config` (pkgconf **3.0.11**) |
+| Symlink | `/opt/homebrew/lib/pkgconfig/opencv5.pc` → Cellar `.pc` (default `pkg-config` works without `PKG_CONFIG_PATH` in a full shell — wizard should still set **`PKG_CONFIG_PATH=$(prefix)/lib/pkgconfig`** when validating an accepted prefix) |
+| `PKG_CONFIG_PATH`-only probe | `env -i PATH=… PKG_CONFIG_PATH=$(prefix)/lib/pkgconfig pkg-config --libs opencv5` succeeds |
+
+**Draft sample** (plan §D.5 shape): command-line compile with **Apple Clang** `/usr/bin/g++`, **`-std=c++17`**.
+
+| Link mode | Command shape | Link | Runtime |
+|-----------|---------------|------|---------|
+| **A — full pkg-config** | `--cflags` + `--libs opencv5` | **OK** | Dylibs under `/opt/homebrew/opt/opencv/lib/libopencv_*.501.dylib` with **absolute** install names |
+| **B — minimal (SDL3-style)** | `-I…/include/opencv5 -L…/lib -lopencv_highgui -lopencv_imgproc -lopencv_core` | **OK** | Loads only `libopencv_highgui/imgproc/core.501.dylib` (+ system libs) |
+| **C — Debug-like flags** | B + `-g -O2` | **OK** | (not run separately) |
+
+`otool -D` on `libopencv_highgui.dylib` → `/opt/homebrew/opt/opencv/lib/libopencv_highgui.501.dylib` (absolute id). No extra **rpath** required for Run from an arbitrary output directory **when linking against Homebrew dylibs** (same pattern as SFML v3.0).
+
+**GUI run:** `/tmp/opencv_m1_min` launched briefly on the test Mac (background smoke); imshow window expected when a display is available. Full IDE **Build → Run** remains **M6**.
+
+#### E.2 M1 locked decisions (for M3–M4)
+
+1. **Formula token:** `opencv` (unchanged).
+2. **Accept install when:** `brew --prefix --installed opencv` plus file checks on `include/opencv5/opencv2/opencv.hpp`, `lib/pkgconfig/opencv5.pc`, and `pkg-config --modversion opencv5` major **5** (via `IO.ExecuteAndGetOutputAndError` + `PKG_CONFIG_PATH`).
+3. **Do not use** `opencv-config` or `--ldstaticflags` on macOS.
+4. **Generated project link line (M4):** prefer **SDL3-style** `AddIncludeDir(prefix + "/include/opencv5")`, `AddLibDir(prefix + "/lib")`, `AddLinkLib` for **`opencv_highgui`**, **`opencv_imgproc`**, **`opencv_core`**, plus project-wide **`-std=c++17`** — **not** full `pkg-config --libs opencv5` (avoids linking the entire module graph). Use pkg-config only for **validation** and optionally for cflags parity.
+5. **`pkg-config` path for validation:** `dirname(brew_executable)/pkg-config` with `FileExists` fallback to `/opt/homebrew/bin/pkg-config` / `/usr/local/bin/pkg-config` only if brew probe succeeded (mirror wx absolute-tool pattern).
 
 ### M2 — macOS wizard scaffolding
 
@@ -325,7 +362,7 @@ BeginWizard / OnLeave_* / GetFilesDir / SetupProject
 
 | Field | Content |
 |-------|---------|
-| **Purpose** | Emit absolute backtick `pkg-config` lines (+ optional `-std=c++17`); return `false` if globals empty. |
+| **Purpose** | Emit project-local **include dir**, **lib dir**, **`-std=c++17`**, and minimal **`opencv_highgui` / `opencv_imgproc` / `opencv_core`** link libs (M1 §E.2); return `false` if globals empty. |
 | **Files** | `opencv/wizard.script` |
 | **Dependencies** | M3. |
 | **Acceptance** | Generated `.cbp` contains project-local compiler/linker options only (no global CB compiler profile edits). |
@@ -403,11 +440,12 @@ Execute on **Apple Silicon macOS** with Code::Blocks built from this repo.
 | **IO.ExecuteAndGetOutputAndError exit code** | Low | wx v4.6 validates by output shape, not exit code—same approach. |
 | **Compiler `-O2 -s` on Release with large OpenCV** | Low | Pre-existing wizard behaviour; out of scope unless link fails. |
 
-**Decisions required before or during M1:**
+**Decisions (M1 resolved / open):**
 
-1. Confirm pkg-config module name: **`opencv5`** vs another id in `opencv5.pc`.
-2. Choose **pkg-config backticks** vs **explicit include/lib + minimal libs** for generated projects.
-3. Whether to add project-wide **`WarningsOn`** (opencv wizard never did; optional).
+1. ~~pkg-config module name~~ → **`opencv5`** **(M1 DONE)**.
+2. ~~pkg-config backticks vs minimal libs~~ → **minimal libs + include/lib dirs** for generated projects; pkg-config for validation only **(M1 DONE)**.
+3. **`WarningsOn`** — still optional; opencv wizard never called it.
+4. **Install duration / side effects** — `brew install opencv` on the test Mac upgraded many deps (SDL3, ffmpeg, …); wizard install copy should warn that the formula is large **(UX, M2)**.
 
 ---
 
