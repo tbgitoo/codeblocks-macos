@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: Planning locked; implementation in progress.** **M1**–**M3** **DONE** (2026-12-14). **M4** prefix + pkg-config probes **DONE** (2026-12-14). **M5+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
+**Status: Planning locked; implementation in progress.** **M1**–**M6** **DONE** (2026-12-14). **M7** MOC pre-build **DONE** (2026-12-14). **M8+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -496,7 +496,7 @@ qt6/wizard.script
 | **Boundary** | MSW/Linux N/A; no compile/link **backticks** in **`.cbp`**. |
 | **Delivered** | **`Qt6MacResolvePkgConfig`**, **`Qt6MacRunPkgConfig`**, failure/major-6 helpers; **`Qt6MacPrefixDecision`** runs **§E.3** file + **`--modversion` / `--cflags` / `--libs Qt6Widgets`** with **`PKG_CONFIG_PATH`**; sets **`Qt6MacPkgConfig`** + **`Qt6MacPkgConfigPath`** for **M5**; **`SetupProject`** requires validated pkg-config globals. |
 
-### M5 — `SetupProject` flags
+### M5 — `SetupProject` flags — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -505,8 +505,9 @@ qt6/wizard.script
 | **Dependencies** | M4. |
 | **Acceptance** | `.cbp` has project-local Qt6 flags only (**T32**); **Build** succeeds for **standard** template without hand-edits (**T7** prerequisite once templates final). |
 | **Boundary** | No MOC pre-build; no global vars. |
+| **Delivered** | **`Qt6MacPkgConfigBacktick`**; **`SetupProject`** adds **`--cflags` / `--libs Qt6Widgets`** backticks with **`Qt6MacPkgConfigPath`** + absolute **`Qt6MacPkgConfig`**, and **`-std=c++17`**; shared by standard and MOC kinds; Debug/Release target types unchanged. |
 
-### M6 — Sample templates + packaging (both kinds)
+### M6 — Sample templates + packaging (both kinds) — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -515,8 +516,9 @@ qt6/wizard.script
 | **Dependencies** | **§A.1 #2–#3**. |
 | **Acceptance** | **T19** tree shape; MOC sample demonstrates custom signal/slot (**T33**); both install via **`make install`**. |
 | **Boundary** | Pre-build command string may remain stub until M7. |
+| **Delivered** | **Standard:** **`main.cpp`** only — **`QPushButton`** quit, window title. **MOC:** **`greetRequested`** signal → **`onGreetRequested`** slot updates **`QLabel`** + title (**T33**); **`moc_mainwindow.cpp`** placeholder comment; **`Makefile.am`** unchanged (already lists both trees). |
 
-### M7 — `SetupProject`: Qt6 flags + optional MOC pre-build
+### M7 — `SetupProject`: Qt6 flags + optional MOC pre-build — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -525,6 +527,7 @@ qt6/wizard.script
 | **Dependencies** | M4–M6, **§D.2**; **`Qt6KindPage`** from M3. |
 | **Acceptance** | **T6–T7** (standard default) and **T23–T30** (MOC) without hand-edits. |
 | **Boundary** | Single-header MOC only when MOC kind selected. |
+| **Delivered** | **`Qt6MacMocBeforeBuildCmd`** (absolute **`moc`**, pkg-config **cflags** backtick, **`$(PROJECT_DIR)`** paths); Debug + Release **`AddCommandsBeforeBuild`**; **`Qt6MacConfigureMocProjectFiles`** (`mainwindow.h` not compiled, **`moc_mainwindow.cpp`** compiled); standard kind unchanged. |
 
 ### M8 — macOS acceptance (manual)
 

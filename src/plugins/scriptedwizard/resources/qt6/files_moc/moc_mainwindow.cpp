@@ -1,1 +1,2 @@
-// Placeholder until target pre-build runs moc (v4.9 MOC configuration).
+// Placeholder until target pre-build runs moc (§E.6 / M7).
+// The first successful build replaces this file via AddCommandsBeforeBuild.

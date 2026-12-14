@@ -417,7 +417,36 @@ function GetFilesDir()
     return _T("qt6/files_standard");
 }
 
-// setup the already created project (M5 flags; M7 MOC pre-build)
+// Project-local pkg-config backticks (§E.4).
+function Qt6MacPkgConfigBacktick(args)
+{
+    return _T("`env PKG_CONFIG_PATH=\"") + Qt6MacPkgConfigPath + _T("\" \"") +
+           Qt6MacPkgConfig + _T("\" ") + args + _T("`");
+}
+
+// Target pre-build moc command (§D.2 / §E.6).
+function Qt6MacMocBeforeBuildCmd()
+{
+    return _T("\"") + Qt6MacMoc + _T("\" ") +
+           Qt6MacPkgConfigBacktick(_T("--cflags Qt6Widgets")) +
+           _T(" -I\"$(PROJECT_DIR)\" -o \"$(PROJECT_DIR)moc_mainwindow.cpp\" \"$(PROJECT_DIR)mainwindow.h\"");
+}
+
+function Qt6MacConfigureMocProjectFiles(project)
+{
+    local count = project.GetFilesCount();
+    local i = 0;
+    while (i < count)
+    {
+        local file = project.GetFile(i);
+        if (file.relativeFilename.Matches(_T("*mainwindow.h")))
+            file.compile = false;
+        else if (file.relativeFilename.Matches(_T("*moc_mainwindow.cpp")))
+            file.compile = true;
+        ++i;
+    }
+}
+
 function SetupProject(project)
 {
     if (PLATFORM != PLATFORM_MAC)
@@ -426,11 +455,27 @@ function SetupProject(project)
     if (Qt6MacPrefix.IsEmpty() || Qt6MacPkgConfig.IsEmpty() || Qt6MacPkgConfigPath.IsEmpty())
         return false;
 
+    project.AddCompilerOption(Qt6MacPkgConfigBacktick(_T("--cflags Qt6Widgets")));
+    project.AddLinkerOption(Qt6MacPkgConfigBacktick(_T("--libs Qt6Widgets")));
+    project.AddCompilerOption(_T("-std=c++17"));
+
+    local mocCmd = _T("");
+    if (Qt6ProjectKind == 1)
+    {
+        Qt6MacResolveMoc(Qt6MacPrefix);
+        if (Qt6MacMoc.IsEmpty())
+            return false;
+        mocCmd = Qt6MacMocBeforeBuildCmd();
+        Qt6MacConfigureMocProjectFiles(project);
+    }
+
     local target = project.GetBuildTarget(Wizard.GetDebugName());
     if (!IsNull(target))
     {
         target.SetTargetType(ttConsoleOnly);
         target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        if (!mocCmd.IsEmpty())
+            target.AddCommandsBeforeBuild(mocCmd);
     }
 
     target = project.GetBuildTarget(Wizard.GetReleaseName());
@@ -438,6 +483,8 @@ function SetupProject(project)
     {
         target.SetTargetType(ttExecutable);
         target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        if (!mocCmd.IsEmpty())
+            target.AddCommandsBeforeBuild(mocCmd);
     }
 
     return true;
