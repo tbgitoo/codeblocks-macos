@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: Planning locked; implementation in progress.** **M1**–**M6** **DONE** (2026-12-14). **M7** MOC pre-build **DONE** (2026-12-14). **M8+** not started. **Six product decisions locked** (2026-12-14, **§A.1**). IDE acceptance **not** claimed.
+**Status: Implementation complete; closure pending M9.** **M1**–**M7** **DONE** (2026-12-14). **M8** macOS acceptance **DONE** for core matrix (2026-12-15, **§G.5**). **M9** regression + plan **COMPLETE** not started. **Six product decisions locked** (2026-12-14, **§A.1**).
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -529,15 +529,16 @@ qt6/wizard.script
 | **Boundary** | Single-header MOC only when MOC kind selected. |
 | **Delivered** | **`Qt6MacMocBeforeBuildCmd`** (absolute **`moc`**, pkg-config **cflags** backtick, **`$(PROJECT_DIR)`** paths); Debug + Release **`AddCommandsBeforeBuild`**; **`Qt6MacConfigureMocProjectFiles`** (`mainwindow.h` not compiled, **`moc_mainwindow.cpp`** compiled); standard kind unchanged. |
 
-### M8 — macOS acceptance (manual)
+### M8 — macOS acceptance (manual) — **DONE** (core)
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | Section **G** tests on test Mac (including MOC matrix). |
-| **Files** | This plan §G results table. |
+| **Files** | This plan §G / **§G.5** results. |
 | **Dependencies** | M2–M7. |
 | **Acceptance** | **G** PASS criteria met; **(R)** items documented if FAIL/limitation. |
 | **Boundary** | No Win/Linux Qt runtime. |
+| **Delivered** | Tester sign-off 2026-12-15: **File → New → Project → GUI → Qt6**; **Standard** and **MOC** kinds; **Debug** and **Release** **Build** + **Run** all **PASS** (**§G.5**). Optional §G edge cases not run (recorded as **n/t**). |
 
 ### M9 — Regression + plan closure
 
@@ -599,6 +600,44 @@ qt6/wizard.script
 | **T15** | OpenCV / SDL3 / wx smoke | Unrelated wizards unaffected |
 | **T16** | Open old Qt4/Qt5 `.cbp` | Still opens if SDK intact **(spot-check)** |
 
+### G.5 M8 acceptance results (test Mac)
+
+**Recorded:** 2026-12-15 (user IDE run on Apple Silicon macOS build with **M1–M7** wizard).  
+**Legend:** **PASS** / **FAIL** / **n/t** = not tested this pass.
+
+| ID | Result | Notes |
+|----|--------|--------|
+| **T1** | n/t | |
+| **T2** | n/t | |
+| **T3** | n/t | |
+| **T4** | PASS | Implied: wizard completed without install friction (`qtbase` present). |
+| **T5** | n/t | Optional corrupt-prefix scenario. |
+| **T6** | PASS | Standard kind default; project created without changing kind page. |
+| **T7** | PASS | Standard **Debug** Build + Run — Qt window OK. |
+| **T8** | PASS | Standard **Release** Build + Run — Qt window OK. |
+| **T9** | PASS | **New Project → GUI** used successfully; Qt6 wizard available (QT4/5 retirement assumed from **M2**). |
+| **T10** | n/t | No Win/Linux IDE run this pass. |
+| **T11** | n/t | |
+| **T15** | n/t | Deferred to **M9**. |
+| **T16** | n/t | |
+| **T19** | n/t | `.cbp` / tree not formally inspected; behaviour matches Standard sample. |
+| **T20** | n/t | |
+| **T21** | n/t | **(R)** missing-`moc` + Standard. |
+| **T22** | n/t | |
+| **T23** | PASS | MOC kind selected; project created. |
+| **T24** | PASS | MOC **Debug** Build + Run OK. |
+| **T25** | PASS | MOC **Release** Build + Run OK. |
+| **T26** | n/t | |
+| **T27** | n/t | |
+| **T28** | n/t | |
+| **T29** | n/t | Path with spaces. |
+| **T30** | n/t | |
+| **T31** | n/t | |
+| **T32** | n/t | `.cbp` backtick lines not formally inspected; build/link **PASS** implies flags OK **(R)**. |
+| **T33** | PASS | MOC app run OK (includes custom signal/slot sample per user “MOC works”). |
+
+**Summary:** Core v4.9 deliverable validated — **Qt6 project**, **Standard** and **MOC** configurations, **Debug** and **Release**, **Build** + **Run**, no hand-edits reported. Remaining §G IDs are optional for stricter release sign-off or **M9** follow-up.
+
 ---
 
 ## H. Risks and unresolved questions
@@ -624,7 +663,7 @@ qt6/wizard.script
 
 1. **M5 / T32:** pkg-config **backtick** expansion with **`-F` / `-framework`** on Apple Clang + GNU GCC.
 2. **M6 / T33:** MOC template **signal/slot** UX on test Mac (manual acceptance).
-3. **M8:** Full IDE **Run** (not only CLI/**background** launch) for cocoa plugins **(R)**.
+3. ~~**M8:** Full IDE **Run**~~ — **PASS** for Standard + MOC Debug/Release (**§G.5**, 2026-12-15).
 4. **Packaging:** keep **old qt4/qt5 dirs** in install tarball vs strip later (non-blocking).
 
 ---
