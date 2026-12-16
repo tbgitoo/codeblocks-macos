@@ -89,7 +89,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
 | **v4.8** | **DONE.** OpenCV project wizard on the tested Apple Silicon Mac uses Homebrew OpenCV 5; §F T1–T4, T6–T9 PASS (T5 not run, T10 N/A). | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
 | **v4.9** | **M1**–**M8** done (core acceptance §G.5); **M9** closure pending. | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
-| **v4.9.1** | **Planning** — MOC outputs under `obj/<target>/`; remove root `moc_mainwindow.cpp` from template. | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
+| **v4.9.1** | **DONE** (tree) — MOC `moc` output under `obj/<target>/`; §F manual check **(R)**. | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 
 
 ### One-line outcomes

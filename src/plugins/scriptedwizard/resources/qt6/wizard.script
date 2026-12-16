@@ -424,16 +424,44 @@ function Qt6MacPkgConfigBacktick(args)
            Qt6MacPkgConfig + _T("\" ") + args + _T("`");
 }
 
-// Target pre-build moc command (§D.2 / §E.6).
+// Target pre-build moc command — output under $(TARGET_OBJECT_DIR) (v4.9.1).
 function Qt6MacMocBeforeBuildCmd()
 {
-    return _T("\"") + Qt6MacMoc + _T("\" ") +
+    return _T("/bin/mkdir -p \"$(TARGET_OBJECT_DIR)\" && \"") + Qt6MacMoc + _T("\" ") +
            Qt6MacPkgConfigBacktick(_T("--cflags Qt6Widgets")) +
-           _T(" -I\"$(PROJECT_DIR)\" -o \"$(PROJECT_DIR)moc_mainwindow.cpp\" \"$(PROJECT_DIR)mainwindow.h\"");
+           _T(" -I\"$(PROJECT_DIR)\" -o \"$(TARGET_OBJECT_DIR)moc_mainwindow.cpp\" \"$(PROJECT_DIR)mainwindow.h\"");
+}
+
+// Drop v4.9 root-level moc_mainwindow.cpp unit if present.
+function Qt6MacStripRootMocUnit(project)
+{
+    local i = 0;
+    local count = project.GetFilesCount();
+    while (i < count)
+    {
+        local file = project.GetFile(i);
+        if (file.relativeFilename == _T("moc_mainwindow.cpp"))
+        {
+            project.RemoveFile(file);
+            count = project.GetFilesCount();
+            continue;
+        }
+        ++i;
+    }
+}
+
+function Qt6MacAddMocGeneratedUnits(project)
+{
+    project.AddFile(Wizard.GetDebugName(),
+        Wizard.GetDebugObjectOutputDir() + _T("moc_mainwindow.cpp"), true, true);
+    project.AddFile(Wizard.GetReleaseName(),
+        Wizard.GetReleaseObjectOutputDir() + _T("moc_mainwindow.cpp"), true, true);
 }
 
 function Qt6MacConfigureMocProjectFiles(project)
 {
+    Qt6MacStripRootMocUnit(project);
+    Qt6MacAddMocGeneratedUnits(project);
     local count = project.GetFilesCount();
     local i = 0;
     while (i < count)
@@ -441,8 +469,6 @@ function Qt6MacConfigureMocProjectFiles(project)
         local file = project.GetFile(i);
         if (file.relativeFilename.Matches(_T("*mainwindow.h")))
             file.compile = false;
-        else if (file.relativeFilename.Matches(_T("*moc_mainwindow.cpp")))
-            file.compile = true;
         ++i;
     }
 }

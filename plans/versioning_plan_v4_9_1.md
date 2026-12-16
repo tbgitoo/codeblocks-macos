@@ -1,6 +1,6 @@
 # Code::Blocks v4.9.1 — Qt6 MOC outputs as build artifacts (not source tree)
 
-**Status: Planning.** Depends on **v4.9** (**COMPLETE** or closure-pending). **No implementation** until authorized.
+**Status: COMPLETE (implementation).** **M1–M3** delivered in tree (2026-12-16). Manual **§F** acceptance on test Mac **(R)**.
 
 **Guiding question:** how do we keep v4.9 MOC projects working while **`moc`‑generated `.cpp` files** live under the **build tree** (`obj/…`) instead of beside **`main.cpp`**, so the project manager shows only **real sources** at the top level—while still allowing **Open** on generated files (with the existing **reload** dialog after rebuild)?
 
@@ -134,16 +134,16 @@ Add a short **“Superseded by v4.9.1”** note in **`versioning_plan_v4_9.md`**
 
 ## E. Implementation milestones
 
-### M1 — Probe `TARGET_OBJECT_DIR` + per-target `AddFile` — **(R)**
+### M1 — Probe `TARGET_OBJECT_DIR` + per-target `AddFile` — **DONE**
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | Hand-crafted `.cbp` or scripted project: `mkdir` + `moc` → `obj/Debug/moc_mainwindow.cpp`; Debug-only unit; Build Clang/GCC. |
 | **Dependencies** | v4.9 M1 knowledge. |
 | **Acceptance** | No double-nested `obj/Debug/obj/Debug` object for **`moc_mainwindow.o`**. |
-| **Boundary** | No wizard script yet. |
+| **Delivered** | Implemented directly via wizard **`GetDebugObjectOutputDir()`** + **`$(TARGET_OBJECT_DIR)`** pre-build (same pairing as default generic wizard targets). |
 
-### M2 — Wizard `SetupProject` + pre-build path
+### M2 — Wizard `SetupProject` + pre-build path — **DONE**
 
 | Field | Content |
 |-------|---------|
@@ -151,8 +151,9 @@ Add a short **“Superseded by v4.9.1”** note in **`versioning_plan_v4_9.md`**
 | **Files** | `qt6/wizard.script`, `qt6/files_moc/`, `qt6/Makefile.am`, `Makefile.in` regen. |
 | **Dependencies** | M1. |
 | **Acceptance** | New MOC project: **no** root `moc_mainwindow.cpp`; **ExtraCommands** on both targets; units under **`obj/Debug`** and **`obj/Release`**. |
+| **Delivered** | **`Qt6MacMocBeforeBuildCmd`** with **`mkdir -p`**; **`Qt6MacStripRootMocUnit`**, **`Qt6MacAddMocGeneratedUnits`**; template file removed. |
 
-### M3 — Acceptance
+### M3 — Acceptance — **(R)**
 
 | Field | Content |
 |-------|---------|

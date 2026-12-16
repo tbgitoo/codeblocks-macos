@@ -399,7 +399,7 @@ Template **copy** (not **`SetupProject`**): wizard resource step selects **`file
 | **`main.cpp`** | **`QApplication`**, construct **`MainWindow`**, **`show()`**, **`exec()`**. |
 | **`mainwindow.h`** | **`MainWindow : QWidget`** + **`Q_OBJECT`**; declares at least **one custom signal** and **one slot** (e.g. **`clickedCustom()`** → **`onCustomClicked()`**). **Only** MOC input header; **not** a compile unit. |
 | **`mainwindow.cpp`** | Layout + control (e.g. button) that **emits the custom signal**; slot **updates UI observably** (label text, window title, enabled state, etc.) so removing/breaking MOC fails at link or runtime. Avoid relying solely on **`QPushButton::clicked` → `qApp::quit`** without a **custom** signal/slot pair. |
-| **`moc_mainwindow.cpp`** | Placeholder at copy time; overwritten by pre-build (**§E.6**). |
+| **`moc_mainwindow.cpp`** | **v4.9:** placeholder at project root (**legacy**). **v4.9.1+:** not in template; generated under **`obj/<target>/`** only ([versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md)). |
 
 **Wizard copy step:** `GetFilesDir()` + copy **`files_standard`** or **`files_moc`** subtree based on **`Qt6ProjectKind`** (pattern: OGRE/SDL template dirs **(S)**).
 
