@@ -40,8 +40,20 @@ namespace ProgramConsole
     DLLIMPORT bool BeginRunSession();
 
     /**
-     * Mark the Run session active after successful child launch:
-     * clear scrollback and switch to the Program Console tab.
+     * Point the pane at the current PTY generation and reveal the tab (no clear).
+     * Call after BeginRunSession and before LaunchOnPty so output is not stale-guarded away.
+     */
+    DLLIMPORT void BindPaneToSessionGeneration();
+
+    /**
+     * Clear scrollback and bind the pane to the current session generation
+     * (used when activating Debug after GDB has the slave path).
+     */
+    DLLIMPORT void PrepareRunSessionDisplay();
+
+    /**
+     * Mark the Run session active after successful child launch: clear scrollback,
+     * start timing, apply Run focus policy.
      */
     DLLIMPORT void ActivateRunSession();
 

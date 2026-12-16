@@ -560,18 +560,14 @@ bool BeginRunSession()
 #endif
 }
 
-void PrepareRunSessionDisplay()
+void BindPaneToSessionGeneration()
 {
 #if defined(__WXMAC__)
-    if (g_clearScrollback)
-        g_clearScrollback();
     if (g_setActiveGen)
         g_setActiveGen(g_coord.currentGeneration);
     if (g_showPanel)
         g_showPanel();
 #elif defined(__WXMSW__)
-    if (g_clearScrollback)
-        g_clearScrollback();
     if (g_setActiveGen)
         g_setActiveGen(g_winCurrentGeneration);
     if (g_showPanel)
@@ -579,9 +575,20 @@ void PrepareRunSessionDisplay()
 #endif
 }
 
+void PrepareRunSessionDisplay()
+{
+#if defined(__WXMAC__) || defined(__WXMSW__)
+    if (g_clearScrollback)
+        g_clearScrollback();
+    BindPaneToSessionGeneration();
+#endif
+}
+
 void ActivateRunSession()
 {
 #if defined(__WXMAC__)
+    if (g_clearScrollback)
+        g_clearScrollback();
     g_coord.active = true;
     {
         timeval tv{};
@@ -593,6 +600,8 @@ void ActivateRunSession()
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
 #elif defined(__WXMSW__)
+    if (g_clearScrollback)
+        g_clearScrollback();
     g_winActive = true;
     const wxString policy = g_winIsDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)

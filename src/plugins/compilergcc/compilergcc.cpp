@@ -1710,6 +1710,9 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
             return DoRunQueue(timer);
         }
 
+        /* M3 stale-guard: pane must match PTY generation before child writes. */
+        ProgramConsole::BindPaneToSessionGeneration();
+
         const long pid = ProgramConsole::LaunchOnPty(cmd->command, dir);
         if (!pid)
         {
@@ -1724,7 +1727,7 @@ int CompilerGCC::DoRunQueue(int timer /*= 100*/)
             return DoRunQueue(timer);
         }
 
-        ProgramConsole::ActivateRunSession(); /* clear scrollback only after successful launch */
+        ProgramConsole::ActivateRunSession();
         process.PID = pid;
         process.pProcess = static_cast<PipedProcess*>(
             ProgramConsole::CreateRunProcessTracker(
