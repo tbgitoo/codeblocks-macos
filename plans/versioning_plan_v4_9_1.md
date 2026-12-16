@@ -1,6 +1,6 @@
 # Code::Blocks v4.9.1 — Qt6 MOC outputs as build artifacts (not source tree)
 
-**Status: COMPLETE (implementation).** **M1–M3** delivered in tree (2026-12-16). Manual **§F** acceptance on test Mac **(R)**.
+**Status: COMPLETE.** **M1–M3** done (2026-12-16). Tester sign-off: MOC Qt6 **works as expected** (**§F.5**). Optional **U5–U7**, **U9–U10** not formally recorded.
 
 **Guiding question:** how do we keep v4.9 MOC projects working while **`moc`‑generated `.cpp` files** live under the **build tree** (`obj/…`) instead of beside **`main.cpp`**, so the project manager shows only **real sources** at the top level—while still allowing **Open** on generated files (with the existing **reload** dialog after rebuild)?
 
@@ -153,13 +153,14 @@ Add a short **“Superseded by v4.9.1”** note in **`versioning_plan_v4_9.md`**
 | **Acceptance** | New MOC project: **no** root `moc_mainwindow.cpp`; **ExtraCommands** on both targets; units under **`obj/Debug`** and **`obj/Release`**. |
 | **Delivered** | **`Qt6MacMocBeforeBuildCmd`** with **`mkdir -p`**; **`Qt6MacStripRootMocUnit`**, **`Qt6MacAddMocGeneratedUnits`**; template file removed. |
 
-### M3 — Acceptance — **(R)**
+### M3 — Acceptance — **DONE**
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | **§F** tests on test Mac. |
 | **Dependencies** | M2. |
 | **Acceptance** | **§F** PASS. |
+| **Delivered** | User verification 2026-12-16 (**§F.5**). |
 
 ---
 
@@ -194,6 +195,16 @@ Add a short **“Superseded by v4.9.1”** note in **`versioning_plan_v4_9.md`**
 | ID | Scenario | Expected |
 |----|----------|----------|
 | **U10** | **Standard** Qt6 wizard | Unchanged (**v4.9** **T19** standard) |
+
+### F.5 Acceptance results (test Mac)
+
+**Recorded:** 2026-12-16 — user report after rebuilding IDE / templates.
+
+| ID | Result | Notes |
+|----|--------|--------|
+| **U1–U4** | PASS | New MOC project: source tree + **Build/Run** as expected (no root **`moc_mainwindow.cpp`**; **`obj/`** outputs). |
+| **U8** | PASS | No reload prompt when generated file not kept open (**implicit** in “works as expected”). |
+| **U5–U7**, **U9**, **U10** | n/t | |
 
 ---
 

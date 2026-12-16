@@ -124,3 +124,4 @@ src/terminal_output_cleaner_selftest.exe
 src/tools/terminal_output_cleaner_test.exe
 src/last_sdk_build.log
 plans/qt6_m1_probe
+.github/

@@ -1,6 +1,6 @@
 # Code::Blocks v4.9 — Qt6 project wizard (Apple Silicon macOS)
 
-**Status: Implementation complete; closure pending M9.** **M1**–**M7** **DONE** (2026-12-14). **M8** macOS acceptance **DONE** for core matrix (2026-12-15, **§G.5**). **M9** regression + plan **COMPLETE** not started. **Six product decisions locked** (2026-12-14, **§A.1**).
+**Status: COMPLETE (v4.9).** **M1**–**M9** **DONE** (2026-12-16). **M8** acceptance **§G.5**; **M9** closure (**T15** wx smoke, plan index). Follow-on **v4.9.1** — [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md). **§A.1** locked (2026-12-14; **#4** amended 2026-12-16).
 
 **Guiding question:** what is the smallest coherent change that **retires** the three obsolete Qt wizards on **all** platforms, adds **one** **Qt6 project** entry that **works on Apple Silicon macOS** via Homebrew, and leaves Windows/Linux **without** a non-functional Qt6 menu item?
 
@@ -540,13 +540,14 @@ qt6/wizard.script
 | **Boundary** | No Win/Linux Qt runtime. |
 | **Delivered** | Tester sign-off 2026-12-15: **File → New → Project → GUI → Qt6**; **Standard** and **MOC** kinds; **Debug** and **Release** **Build** + **Run** all **PASS** (**§G.5**). Optional §G edge cases not run (recorded as **n/t**). |
 
-### M9 — Regression + plan closure
+### M9 — Regression + plan closure — **DONE**
 
 | Field | Content |
 |-------|---------|
 | **Purpose** | One other `MacBrew` wizard smoke; mark plan **COMPLETE**; update `versioning_plan.md`. |
 | **Files** | Plans only. |
 | **Dependencies** | M8. |
+| **Delivered** | 2026-12-16: **T15** PASS (wxWidgets end-to-end, **§G.5**); **`versioning_plan.md`** updated; v4.9 labeled **COMPLETE**. |
 
 ---
 
