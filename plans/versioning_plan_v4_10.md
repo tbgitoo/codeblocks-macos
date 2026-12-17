@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: Planning — M1 ACCEPTED (2026-12-17).** M2+ not started.
+**Status: M1 ACCEPTED (2026-12-17). M2 implemented (code complete); runtime acceptance (R) pending user wizard test.**
 
 **Do not commit**
 
@@ -207,7 +207,34 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Material contradictions | **None blocking** — §B.6 |
 | Source/code changes | **None** (M1 boundary) |
 
-**M1 status: ACCEPTED.** Next milestone: **M2** (not started).
+**M1 status: ACCEPTED.** Next milestone: **M2** — see §B.8–§B.9.
+
+### B.8 M2 Homebrew investigation (read-only, 2025-12-17)
+
+| Topic | Confirmed finding |
+|-------|-------------------|
+| Homebrew version on acceptance Mac | **7.0.21** (`brew --version`). |
+| Core `avr-gcc` / `avr-binutils` | **Absent** — not in Homebrew core. |
+| **`srecord`** | Core formula; supplies **`srec_cat`** when installed. |
+| Allowlisted tap | **`osx-cross/avr`** only (`brew tap` lists `user/repo`). |
+| Add tap command | `brew tap osx-cross/avr` (allowlisted in `AddMacBrewTap`). |
+| Install target (bounded) | **`osx-cross/avr/avr-gcc`** — tap alias **`avr-gcc` → `avr-gcc@9`** today **(S)** upstream `Aliases/avr-gcc` in [osx-cross/homebrew-avr](https://github.com/osx-cross/homebrew-avr); **do not hardcode `@9` for install** — alias may move with tap updates. |
+| Separate binutils formula | **`osx-cross/avr/avr-binutils`** (dependency of GCC; also requires formula trust). |
+| Trust CLI | **`brew trust --formula <full-name>`**; read-only query **`brew trust --json v1`** — trusted formulae appear as quoted strings in JSON (e.g. `"osx-cross/avr/avr-binutils"`). |
+| Trust entire tap | **`brew trust --tap`** exists; **not used** by Code::Blocks — per-formula trust only **(P)**. |
+| Trust allowlist in code | `osx-cross/avr/avr-gcc`, `osx-cross/avr/avr-binutils`, and `osx-cross/avr/avr-gcc@` + digits (versioned siblings) — **not** arbitrary tap formulae. |
+| Alias vs trust at install | **`brew install osx-cross/avr/avr-gcc` loads the resolved formula** (today **`osx-cross/avr/avr-gcc@9`** via `brew formula …` → `Formula/avr-gcc@9.rb`). Trusting the alias alone is **insufficient** — wizard resolves with `brew formula` and requests trust for the versioned name **(S)** M2 fix. |
+
+### B.9 M2 implementation record (source)
+
+| Deliverable | Location |
+|-------------|----------|
+| Tap / trust helpers | `macbrew.{h,cpp}` — `QueryMacBrewTap`, `AddMacBrewTap`, `QueryMacBrewFormulaTrusted`, `TrustMacBrewFormula`. |
+| Squirrel bindings | `wiz.cpp` — `MacBrewTapQuery`, `MacBrewTapAdd`, `MacBrewFormulaTrusted`, `MacBrewTrustFormula`. |
+| AVR wizard gate (macOS only) | `avr/wizard.script` — page **AvrToolchainMac** before compiler; executable probe via `command -v` + `--version`; no `AutoDetectCompiler` (**M3**). |
+| UI | `avr/wizard.xrc` — `AvrToolchainMac` panel. |
+
+**M2 acceptance (R):** user-driven fresh install on Mac without AVR formulae; decline-trust abort; repeat wizard with tools present skips tap/trust/install. **Not recorded yet.**
 
 ---
 
@@ -256,8 +283,8 @@ When **Create Fuse…** (`checkboxExt`) is enabled and the MCU has fuse sections
 `src/plugins/scriptedwizard/macbrew.{h,cpp}`:
 
 - Probe, formula query (`brew --prefix --installed <formula>`), choice dialog, **single-formula install** (`brew install <formula>`).
-- **No** tap, trust, or multi-formula orchestration today **(S)**.
-- Formula token allowlist permits **`/`** and **`@`** in names **(S)** — sufficient for tap-qualified names once trust exists.
+- **M2:** allowlisted **`brew tap osx-cross/avr`**, **`brew trust --formula …`**, and **`brew trust --json v1`** read — §B.8–§B.9; trust/tap targets are **not** a general brew API **(S)**.
+- Formula token allowlist permits **`/`** and **`@`** in names **(S)**.
 
 ### C.5 MCS51 precedent (Run + Homebrew) **(S)** — v3.7
 
@@ -363,7 +390,7 @@ No change to Run behaviour in v4.10 **(P)** (may still attempt host run on `.elf
 
 | Asset | Detection | Install |
 |-------|-----------|---------|
-| AVR GCC toolchain | `avr-gcc` binary + optional brew formulae from tap | Tap **osx-cross/avr** then install **primary meta-formula or documented pair** — **exact names fixed in M2** after `brew formula osx-cross/avr` probe **(E)** — do **not** pin `@9` in code without maintenance note **(P)**. |
+| AVR GCC toolchain | `avr-gcc` binary + optional brew formulae from tap | Tap **`osx-cross/avr`**; trust **`osx-cross/avr/avr-gcc`** + **`osx-cross/avr/avr-binutils`**; install **`osx-cross/avr/avr-gcc`** (alias to current default version, e.g. **`avr-gcc@9`** today — §B.8). |
 | Binutils (if separate formula) | `avr-objcopy --version` | Same tap; trust if required **(U)**. |
 | SRecord | `srec_cat --version` / `brew --prefix --installed srecord` | **`brew install srecord`** (core formula) **(U)**. |
 
@@ -376,8 +403,8 @@ Minimal additions beside existing install/query:
 ```text
 MacBrewTapQuery(tap)     → installed / missing / brew_unavailable
 MacBrewTapAdd(tap)         → consent + sync `brew tap <tap>` (allowlist: osx-cross/avr only)
-MacBrewFormulaTrusted(f)   → parse `brew untrusted` / trust state **(E)** exact CLI in M2
-MacBrewTrustFormula(f)     → consent + `brew trust <f>` (allowlist formulae from tap only)
+MacBrewFormulaTrusted(f)   → **`brew trust --json v1`** **(S)** §B.8
+MacBrewTrustFormula(f)     → consent + **`brew trust --formula <f>`** (allowlist — §B.8)
 ```
 
 Each returns structured report strings for Squirrel (mirror **`FormatMacBrewInstall`**).
@@ -517,7 +544,8 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Files** | `macbrew.{h,cpp}`, `wiz.cpp`, `avr/wizard.script`, `avr/wizard.xrc` (pages), `macbrew` Squirrel exposure. |
 | **Boundary** | No compiler XML yet; no project generation changes. |
 | **Acceptance** | **(R)** detect existing install; **(R)** fresh install path on machine without AVR; decline-trust aborts cleanly; repeat wizard does not re-trust. |
-| **Stop** | If Homebrew trust cannot be invoked non-interactively except via user-approved single shot — document manual path and pause. |
+| **Status** | **Code complete** — §B.9; runtime **(R)** pending. |
+| **Stop** | **Not triggered** — trust/tap run only after consent dialogs (**S)** `macbrew.cpp`. |
 
 ### M3 — Compiler profile integration **(R)**
 
@@ -649,8 +677,8 @@ If tier **B** is **SKIP**, tier **A** may still be complete; do **not** describe
 | macOS-only wizard gating `PLATFORM_MAC` | **Locked** **(P)** |
 | Upload via Runner + Arduino plugin infrastructure | **Locked** **(P)** |
 | Mega 2560 / `arduino:avr:mega` only for upload | **Locked** **(P)** |
-| Exact `brew` trust/tap CLI wiring | **Open (E)** M2 |
-| Exact osx-cross formula names / meta package | **Open (E)** M2 |
+| Exact `brew` trust/tap CLI wiring | **Locked** §B.8 |
+| Exact osx-cross formula names / meta package | **Locked** §B.8 (`osx-cross/avr/avr-gcc` + `avr-binutils`; alias not pinned) |
 | G2 vs G1 upload command | **Open (E)** before M6 |
 | Run = upload vs Upload menu only (after M5 safe block) | **Open (E)** M6 UX |
 
@@ -680,7 +708,7 @@ If tier **B** is **SKIP**, tier **A** may still be complete; do **not** describe
 | AVR wizard registers globally | **(S)** `config.script` |
 | `ttNative` + `.elf` output | **(S)** `avr/wizard.script` |
 | Default checkboxes require `srec_cat` | **(S)** `wizard.xrc` |
-| `macbrew` has no tap/trust | **(S)** `macbrew.h` |
+| `macbrew` tap/trust (AVR allowlist) | **(S)** `macbrew.h` §B.9 |
 | `AutoDetectCompiler` bridge | **(S)** `wiz.cpp` |
 | AVR XML lacks Homebrew bins | **(S)** `compiler_avr-gcc.xml` |
 | Arduino upload uses `build/` input-dir | **(S)** `ArduinoRunner.cpp` |

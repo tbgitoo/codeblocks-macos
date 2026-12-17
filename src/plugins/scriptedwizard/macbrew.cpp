@@ -4,7 +4,7 @@
  *
  * v3.0 M2–M3. argv execution of a verified brew path.
  * Formula query is {brew, "--prefix", "--installed", formula} only.
- * No shell string, no PATH edit, no install.
+ * v4.10 M2. Allowlisted {brew,tap} and {brew,trust,--formula,F} for AVR only.
  */
 
 #include <sdk.h>
@@ -20,6 +20,7 @@
 #include <wx/stattext.h>
 #include <wx/textctrl.h>
 #include <wx/timer.h>
+#include <wx/tokenzr.h>
 
 #include "macbrew.h"
 
@@ -94,6 +95,40 @@ bool FormulaTokenOk(const wxString& formula)
             return false;
     }
     return true;
+}
+
+const wxString kAvrTap = wxT("osx-cross/avr");
+const wxString kAvrGccFormula = wxT("osx-cross/avr/avr-gcc");
+const wxString kAvrBinutilsFormula = wxT("osx-cross/avr/avr-binutils");
+const wxString kAvrGccVersionedPrefix = wxT("osx-cross/avr/avr-gcc@");
+
+bool TapTokenOk(const wxString& tap)
+{
+    return tap == kAvrTap;
+}
+
+bool TrustFormulaTokenOk(const wxString& formula)
+{
+    if (formula == kAvrBinutilsFormula || formula == kAvrGccFormula)
+        return true;
+    if (!formula.StartsWith(kAvrGccVersionedPrefix))
+        return false;
+    const wxString suffix = formula.Mid(kAvrGccVersionedPrefix.length());
+    if (suffix.empty())
+        return false;
+    for (size_t i = 0; i < suffix.length(); ++i)
+    {
+        const wxChar c = suffix[i];
+        if (c < wxT('0') || c > wxT('9'))
+            return false;
+    }
+    return true;
+}
+
+bool TrustJsonListsFormula(const wxString& json, const wxString& formula)
+{
+    const wxString needle = wxString::Format(wxT("\"%s\""), formula);
+    return json.Contains(needle);
 }
 
 wxString FirstLine(const wxString& text)
@@ -362,7 +397,7 @@ bool ConfirmInstall(const wxString& explanation, const wxString& confirmLabel)
 class MacBrewRunDialog : public wxDialog
 {
 public:
-    MacBrewRunDialog(wxWindow* parent, const wxString& formula)
+    MacBrewRunDialog(wxWindow* parent, const wxString& actionSummary)
         : wxDialog(parent, wxID_ANY, _("Homebrew"),
                    wxDefaultPosition, wxDefaultSize,
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
@@ -377,8 +412,7 @@ public:
           m_timer(this)
     {
         wxBoxSizer* outer = new wxBoxSizer(wxVERTICAL);
-        wxStaticText* label = new wxStaticText(this, wxID_ANY,
-            wxString::Format(_("Homebrew is installing %s. There is no progress percentage."), formula));
+        wxStaticText* label = new wxStaticText(this, wxID_ANY, actionSummary);
         outer->Add(label, 0, wxALL | wxEXPAND, 12);
         m_text = new wxTextCtrl(this, wxID_ANY, wxEmptyString,
                                 wxDefaultPosition, wxSize(560, 280),
@@ -401,10 +435,9 @@ public:
         delete m_process;
     }
 
-    bool Start(const wxString& executable, const wxString& formula)
+    bool StartArgv(const wxString& executable, const wxChar* verb, const wxChar* arg1, const wxChar* arg2)
     {
         m_executable = executable;
-        m_formula = formula;
         m_process = new wxProcess(this);
         m_process->Redirect();
 
@@ -420,11 +453,15 @@ public:
         env.env[wxT("HOMEBREW_NO_AUTO_UPDATE")] = wxT("1");
 
         // wxWidgets 3.0 declares wxExecute(wchar_t**). The strings are not modified.
-        wxChar* argv[4];
-        argv[0] = const_cast<wxChar*>(m_executable.wx_str());
-        argv[1] = const_cast<wxChar*>(wxT("install"));
-        argv[2] = const_cast<wxChar*>(m_formula.wx_str());
-        argv[3] = nullptr;
+        wxChar* argv[6];
+        int n = 0;
+        argv[n++] = const_cast<wxChar*>(m_executable.wx_str());
+        argv[n++] = const_cast<wxChar*>(verb);
+        if (arg1)
+            argv[n++] = const_cast<wxChar*>(arg1);
+        if (arg2)
+            argv[n++] = const_cast<wxChar*>(arg2);
+        argv[n] = nullptr;
 
         m_pid = wxExecute(argv, wxEXEC_ASYNC, m_process, &env);
         if (m_pid <= 0)
@@ -437,6 +474,21 @@ public:
         }
         m_timer.Start(200);
         return true;
+    }
+
+    bool StartInstall(const wxString& executable, const wxString& formula)
+    {
+        return StartArgv(executable, wxT("install"), formula.wx_str(), nullptr);
+    }
+
+    bool StartTap(const wxString& executable, const wxString& tap)
+    {
+        return StartArgv(executable, wxT("tap"), tap.wx_str(), nullptr);
+    }
+
+    bool StartTrustFormula(const wxString& executable, const wxString& formula)
+    {
+        return StartArgv(executable, wxT("trust"), wxT("--formula"), formula.wx_str());
     }
 
     bool Cancelled() const { return m_cancelled; }
@@ -551,7 +603,6 @@ private:
     wxTextCtrl* m_text;
     wxProcess* m_process;
     wxString m_executable;
-    wxString m_formula;
     wxString m_all;
     long m_pid;
     long m_exit;
@@ -562,32 +613,25 @@ private:
     wxTimer m_timer;
 };
 
-} // namespace
-
-MacBrewInstallResult InstallMacBrewFormula(const wxString& formula,
-                                           const wxString& explanation,
-                                           const wxString& confirmLabel)
+MacBrewInstallResult RunMacBrewDialog(const MacBrewProbe& probe,
+                                      const wxString& summary,
+                                      const wxString& explanation,
+                                      const wxString& confirmLabel,
+                                      bool (MacBrewRunDialog::*starter)(const wxString&, const wxString&),
+                                      const wxString& target)
 {
     MacBrewInstallResult result;
-    if (!FormulaTokenOk(formula))
-    {
-        result.output = wxT("invalid formula");
-        return result;
-    }
-
-    const MacBrewProbe probe = ProbeMacBrew(false);
     if (probe.access != MacBrewWorks)
     {
         result.output = wxT("brew unavailable");
         return result;
     }
 
-    // Cancel here is before wxExecute. No package operation is started.
     if (!ConfirmInstall(explanation, confirmLabel))
         return result;
 
-    MacBrewRunDialog dlg(Manager::Get()->GetAppWindow(), formula);
-    if (!dlg.Start(probe.executable, formula))
+    MacBrewRunDialog dlg(Manager::Get()->GetAppWindow(), summary);
+    if (!(dlg.*starter)(probe.executable, target))
     {
         result.output = dlg.OutputTail();
         return result;
@@ -606,6 +650,26 @@ MacBrewInstallResult InstallMacBrewFormula(const wxString& formula,
     return result;
 }
 
+} // namespace
+
+MacBrewInstallResult InstallMacBrewFormula(const wxString& formula,
+                                           const wxString& explanation,
+                                           const wxString& confirmLabel)
+{
+    MacBrewInstallResult result;
+    if (!FormulaTokenOk(formula))
+    {
+        result.output = wxT("invalid formula");
+        return result;
+    }
+
+    const MacBrewProbe probe = ProbeMacBrew(false);
+    const wxString summary =
+        wxString::Format(_("Homebrew is installing %s. There is no progress percentage."), formula);
+    return RunMacBrewDialog(probe, summary, explanation, confirmLabel,
+                            &MacBrewRunDialog::StartInstall, formula);
+}
+
 wxString FormatMacBrewInstall(const MacBrewInstallResult& result)
 {
     return wxString::Format(
@@ -616,6 +680,184 @@ wxString FormatMacBrewInstall(const MacBrewInstallResult& result)
         result.exitCode,
         result.success ? 1 : 0,
         result.output);
+}
+
+MacBrewTapQuery QueryMacBrewTap(const wxString& tap)
+{
+    MacBrewTapQuery query;
+    query.tap = tap;
+    if (!TapTokenOk(tap))
+    {
+        query.state = MacBrewTapRejected;
+        query.errorOutput = wxT("tap not allowlisted");
+        return query;
+    }
+
+    const MacBrewProbe probe = ProbeMacBrew(false);
+    query.brewAccess = probe.access;
+    query.executable = probe.executable;
+    query.errorOutput = probe.errorOutput;
+    if (probe.access != MacBrewWorks)
+    {
+        query.state = MacBrewTapBrewUnavailable;
+        return query;
+    }
+
+    wxString output;
+    wxString error;
+    long exitCode = -1;
+    if (!RunArgv(probe.executable, wxT("tap"), nullptr, exitCode, output, error))
+    {
+        query.state = MacBrewTapFailed;
+        if (!error.empty())
+            query.errorOutput = error;
+        return query;
+    }
+
+    const wxString combined = output + wxT("\n") + error;
+    wxStringTokenizer tok(combined, wxT("\n"), wxTOKEN_STRTOK);
+    while (tok.HasMoreTokens())
+    {
+        wxString line = FirstLine(tok.GetNextToken());
+        if (line == tap)
+        {
+            query.state = MacBrewTapPresent;
+            return query;
+        }
+    }
+
+    query.state = MacBrewTapNotPresent;
+    return query;
+}
+
+wxString FormatMacBrewTap(const MacBrewTapQuery& query)
+{
+    const wxString access = query.brewAccess == MacBrewWorks
+                          ? wxT("works")
+                          : (query.brewAccess == MacBrewPresentUnusable ? wxT("present_unusable")
+                                                                        : wxT("not_present"));
+    const wxChar* state = wxT("failed");
+    switch (query.state)
+    {
+        case MacBrewTapRejected:         state = wxT("rejected"); break;
+        case MacBrewTapBrewUnavailable: state = wxT("brew_unavailable"); break;
+        case MacBrewTapNotPresent:      state = wxT("not_tapped"); break;
+        case MacBrewTapPresent:         state = wxT("tapped"); break;
+        case MacBrewTapFailed:          state = wxT("failed"); break;
+    }
+    return wxString::Format(
+        wxT("access=%s\nexecutable=%s\ntap=%s\nstate=%s\nerror=%s"),
+        access,
+        query.executable,
+        query.tap,
+        state,
+        FirstLine(query.errorOutput));
+}
+
+MacBrewInstallResult AddMacBrewTap(const wxString& tap,
+                                    const wxString& explanation,
+                                    const wxString& confirmLabel)
+{
+    MacBrewInstallResult result;
+    if (!TapTokenOk(tap))
+    {
+        result.output = wxT("tap not allowlisted");
+        return result;
+    }
+
+    const MacBrewProbe probe = ProbeMacBrew(false);
+    const wxString summary =
+        wxString::Format(_("Homebrew is adding tap %s. There is no progress percentage."), tap);
+    return RunMacBrewDialog(probe, summary, explanation, confirmLabel,
+                            &MacBrewRunDialog::StartTap, tap);
+}
+
+MacBrewTrustQuery QueryMacBrewFormulaTrusted(const wxString& formula)
+{
+    MacBrewTrustQuery query;
+    query.formula = formula;
+    if (!TrustFormulaTokenOk(formula))
+    {
+        query.state = MacBrewTrustRejected;
+        query.errorOutput = wxT("formula not allowlisted for trust");
+        return query;
+    }
+
+    const MacBrewProbe probe = ProbeMacBrew(false);
+    query.brewAccess = probe.access;
+    query.executable = probe.executable;
+    query.errorOutput = probe.errorOutput;
+    if (probe.access != MacBrewWorks)
+    {
+        query.state = MacBrewTrustBrewUnavailable;
+        return query;
+    }
+
+    wxString output;
+    wxString error;
+    long exitCode = -1;
+    if (!RunArgv(probe.executable, wxT("trust"), wxT("--json"), exitCode, output, error, wxT("v1")))
+    {
+        query.state = MacBrewTrustFailed;
+        if (!error.empty())
+            query.errorOutput = error;
+        return query;
+    }
+    if (exitCode != 0)
+    {
+        query.state = MacBrewTrustFailed;
+        query.errorOutput = error.empty() ? output : error;
+        return query;
+    }
+
+    const wxString json = output + error;
+    if (TrustJsonListsFormula(json, formula))
+        query.state = MacBrewTrustTrusted;
+    else
+        query.state = MacBrewTrustNotTrusted;
+    return query;
+}
+
+wxString FormatMacBrewTrust(const MacBrewTrustQuery& query)
+{
+    const wxString access = query.brewAccess == MacBrewWorks
+                          ? wxT("works")
+                          : (query.brewAccess == MacBrewPresentUnusable ? wxT("present_unusable")
+                                                                        : wxT("not_present"));
+    const wxChar* state = wxT("failed");
+    switch (query.state)
+    {
+        case MacBrewTrustRejected:         state = wxT("rejected"); break;
+        case MacBrewTrustBrewUnavailable: state = wxT("brew_unavailable"); break;
+        case MacBrewTrustTrusted:         state = wxT("trusted"); break;
+        case MacBrewTrustNotTrusted:      state = wxT("not_trusted"); break;
+        case MacBrewTrustFailed:          state = wxT("failed"); break;
+    }
+    return wxString::Format(
+        wxT("access=%s\nexecutable=%s\nformula=%s\nstate=%s\nerror=%s"),
+        access,
+        query.executable,
+        query.formula,
+        state,
+        FirstLine(query.errorOutput));
+}
+
+MacBrewInstallResult TrustMacBrewFormula(const wxString& formula,
+                                         const wxString& explanation,
+                                         const wxString& confirmLabel)
+{
+    MacBrewInstallResult result;
+    if (!TrustFormulaTokenOk(formula))
+    {
+        result.output = wxT("formula not allowlisted for trust");
+        return result;
+    }
+
+    const MacBrewProbe probe = ProbeMacBrew(false);
+    const wxString summary =
+        wxString::Format(_("Homebrew is trusting formula %s. There is no progress percentage."), formula);
+    return RunMacBrewDialog(probe, summary, explanation, confirmLabel,
+                            &MacBrewRunDialog::StartTrustFormula, formula);
 }
 
 #endif // __WXMAC__

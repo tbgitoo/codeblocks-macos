@@ -112,6 +112,69 @@ MacBrewInstallResult InstallMacBrewFormula(const wxString& formula,
 
 wxString FormatMacBrewInstall(const MacBrewInstallResult& result);
 
+// v4.10 M2: osx-cross/avr tap and formula trust (allowlisted in macbrew.cpp only).
+enum MacBrewTapState
+{
+    MacBrewTapRejected = 0,
+    MacBrewTapBrewUnavailable = 1,
+    MacBrewTapNotPresent = 2,
+    MacBrewTapPresent = 3,
+    MacBrewTapFailed = 4
+};
+
+struct MacBrewTapQuery
+{
+    int brewAccess;
+    wxString executable;
+    wxString tap;
+    int state;
+    wxString errorOutput;
+
+    MacBrewTapQuery()
+        : brewAccess(MacBrewNotPresent),
+          state(MacBrewTapRejected)
+    {}
+};
+
+MacBrewTapQuery QueryMacBrewTap(const wxString& tap);
+
+wxString FormatMacBrewTap(const MacBrewTapQuery& query);
+
+MacBrewInstallResult AddMacBrewTap(const wxString& tap,
+                                   const wxString& explanation,
+                                   const wxString& confirmLabel);
+
+enum MacBrewTrustState
+{
+    MacBrewTrustRejected = 0,
+    MacBrewTrustBrewUnavailable = 1,
+    MacBrewTrustTrusted = 2,
+    MacBrewTrustNotTrusted = 3,
+    MacBrewTrustFailed = 4
+};
+
+struct MacBrewTrustQuery
+{
+    int brewAccess;
+    wxString executable;
+    wxString formula;
+    int state;
+    wxString errorOutput;
+
+    MacBrewTrustQuery()
+        : brewAccess(MacBrewNotPresent),
+          state(MacBrewTrustRejected)
+    {}
+};
+
+MacBrewTrustQuery QueryMacBrewFormulaTrusted(const wxString& formula);
+
+wxString FormatMacBrewTrust(const MacBrewTrustQuery& query);
+
+MacBrewInstallResult TrustMacBrewFormula(const wxString& formula,
+                                         const wxString& explanation,
+                                         const wxString& confirmLabel);
+
 #endif // __WXMAC__
 
 #endif // MACBREW_H

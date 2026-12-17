@@ -25,6 +25,383 @@ Programmer <- _T("");    // Avrdude 'programmer-id'
 Debugger <- _T("");      // Avarice debugger choice
 DebuggerCon <- _T("");   // Avarice debugger connection type
 
+// macOS Homebrew (v4.10 M2): third-party AVR tap + core srecord.
+AvrMacTap             <- _T("osx-cross/avr");
+AvrMacGccFormula      <- _T("osx-cross/avr/avr-gcc");
+AvrMacBinutilsFormula <- _T("osx-cross/avr/avr-binutils");
+AvrMacSrecordFormula  <- _T("srecord");
+
+////////////////////////////////////////////////////////////////////////////////
+// macOS AVR toolchain detection and optional Homebrew acquisition
+////////////////////////////////////////////////////////////////////////////////
+
+// Squirrel strings in scripted wizards do not provide wxString::Trim().
+function AvrTrimWhitespace(s)
+{
+    local line = s;
+    while (line.Length() > 0 && (line.Left(1) == _T(" ") || line.Left(1) == _T("\t") || line.Left(1) == _T("\n")))
+        line = line.Mid(1, line.Length() - 1);
+    while (line.Length() > 0 && (line.Right(1) == _T(" ") || line.Right(1) == _T("\t") ||
+           line.Right(1) == _T("\r") || line.Right(1) == _T("\n")))
+        line = line.Mid(0, line.Length() - 1);
+    return line;
+}
+
+function AvrReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function AvrResolveExecutable(name)
+{
+    local pathOut = IO.ExecuteAndGetOutputAndError(
+        _T("/usr/bin/env sh -c 'command -v ") + name + _T(" 2>/dev/null'"), true);
+    pathOut = AvrTrimWhitespace(pathOut);
+    if (!pathOut.IsEmpty() && IO.FileExists(pathOut))
+        return pathOut;
+
+    local candidates = [_T("/opt/homebrew/bin/") + name, _T("/usr/local/bin/") + name];
+    foreach (ci, c in candidates)
+    {
+        if (IO.FileExists(c))
+            return c;
+    }
+    return _T("");
+}
+
+function AvrProbeExecutable(path, name)
+{
+    if (path.IsEmpty() || !IO.FileExists(path))
+        return false;
+
+    local out = IO.ExecuteAndGetOutputAndError(_T("\"") + path + _T("\" --version"), true);
+    out = AvrTrimWhitespace(out);
+    if (out.IsEmpty())
+        return false;
+
+    if (name.Matches(_T("srec_cat")))
+        return true;
+
+    if (name.Find(_T("avr-")) == 0)
+        return out.Find(_T("avr")) != -1 || out.Find(_T("GNU")) != -1;
+
+    return true;
+}
+
+function AvrToolWorks(name)
+{
+    local path = AvrResolveExecutable(name);
+    return AvrProbeExecutable(path, name);
+}
+
+// Lists missing tool names; empty array means every required executable works.
+function AvrMacMissingTools()
+{
+    local required = [_T("avr-gcc"), _T("avr-g++"), _T("avr-objcopy"),
+                      _T("avr-objdump"), _T("avr-size"), _T("srec_cat")];
+    local missing = ::wxArrayString();
+    foreach (ri, tool in required)
+    {
+        if (!AvrToolWorks(tool))
+            missing.Add(tool, 1);
+    }
+    return missing;
+}
+
+function AvrMacNeedsAvrGcc()
+{
+    local gccTools = [_T("avr-gcc"), _T("avr-g++"), _T("avr-objcopy"),
+                      _T("avr-objdump"), _T("avr-size")];
+    foreach (gi, tool in gccTools)
+    {
+        if (!AvrToolWorks(tool))
+            return true;
+    }
+    return false;
+}
+
+function AvrMacBlockReason()
+{
+    local missing = AvrMacMissingTools();
+    if (missing.GetCount() == 0)
+        return _T("");
+
+    local list = _T("");
+    for (local i = 0; i < missing.GetCount(); i += 1)
+    {
+        if (i > 0)
+            list += _T(", ");
+        list += missing.Item(i);
+    }
+    return _("These executables are missing or did not respond to --version: ") + list + _T(".");
+}
+
+function AvrMacRefreshStatus()
+{
+    local reason = AvrMacBlockReason();
+    local msg = _T("");
+    if (reason.IsEmpty())
+        msg = _("Every required AVR tool responds on this Mac.\n\n") +
+              _("You can continue to compiler selection. Code::Blocks does not install anything on this page when tools already work.");
+    else
+        msg = reason + _T("\n\n") +
+              _("On macOS, Code::Blocks can ask Homebrew to add the third-party tap osx-cross/avr, trust individual formulae, and install only what is missing.\n") +
+              _("Nothing is changed until you confirm each step on the next page.");
+    Wizard.SetTextControlValue(_T("statAvrToolchainStatus"), msg);
+}
+
+function AvrMacConsiderBrew(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+
+    local report = Wizard.MacBrewTry(path, true);
+    local access = AvrReportField(report, _T("access"));
+
+    if (access.Matches(_T("works")))
+    {
+        GetConfigManager().Write(_T("/macos/homebrew/executable"), path);
+        return _T("");
+    }
+
+    return _("That file did not pass brew --version, so it was not remembered.") +
+           _("\n\n") + AvrReportField(report, _T("executable")) +
+           _("\n") + AvrReportField(report, _T("version"));
+}
+
+function AvrMacOfferHomebrewHelp()
+{
+    local choice = Wizard.MacBrewChoice(
+        _("Code::Blocks will not install Homebrew.\n\nChoose an existing brew executable, or open the Homebrew site."),
+        _("Help me find Homebrew"),
+        _("Installation instructions"));
+
+    if (choice == 1)
+    {
+        local picked = IO.SelectFile(_("Choose the brew executable"), _T(""), _("All files (*)|*"));
+        local rejected = AvrMacConsiderBrew(picked);
+        if (!rejected.IsEmpty())
+            ShowError(rejected);
+    }
+    else if (choice == 2)
+    {
+        wxLaunchDefaultBrowser(_T("https://brew.sh"), 0);
+    }
+}
+
+function AvrMacBrewWorks()
+{
+    local report = Wizard.MacBrewProbe(false);
+    return AvrReportField(report, _T("access")).Matches(_T("works"));
+}
+
+function AvrMacBrewExecutable()
+{
+    return AvrReportField(Wizard.MacBrewProbe(false), _T("executable"));
+}
+
+// brew formula <tap/name> returns the Formula/*.rb path; trust must cover that file's name.
+function AvrMacResolveInstallFormula(installToken)
+{
+    local brew = AvrMacBrewExecutable();
+    if (brew.IsEmpty() || installToken.IsEmpty())
+        return _T("");
+
+    local out = IO.ExecuteAndGetOutputAndError(
+        _T("\"") + brew + _T("\" formula ") + installToken, true);
+    out = AvrTrimWhitespace(out);
+    if (out.IsEmpty())
+        return _T("");
+
+    // wxString::Find() accepts only the search string (no reverse-find argument).
+    local marker = _T("/Formula/");
+    local formulaAt = out.Find(marker);
+    if (formulaAt == -1)
+        return _T("");
+
+    local formulaFile = out.Mid(formulaAt + marker.Length(), out.Length() - (formulaAt + marker.Length()));
+    if (formulaFile.Length() > 3 && formulaFile.Right(3).Matches(_T(".rb")))
+        formulaFile = formulaFile.Mid(0, formulaFile.Length() - 3);
+    if (formulaFile.IsEmpty())
+        return _T("");
+
+    return AvrMacTap + _T("/") + formulaFile;
+}
+
+function AvrMacShowInstallFailure(report)
+{
+    if (AvrReportField(report, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The operation was stopped and is not treated as successful. No project was created."));
+        return false;
+    }
+    if (AvrReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The operation was stopped. That does not undo files Homebrew may already have written. No project was created."));
+        return false;
+    }
+    if (AvrReportField(report, _T("launched")).Matches(_T("1")))
+    {
+        local tail = AvrReportField(report, _T("output"));
+        local msg = _("Homebrew did not finish successfully. No project was created.\n\n") + tail;
+        if (tail.Find(_T("trust")) != -1)
+        {
+            msg = msg + _T("\n\n") +
+                  _("Homebrew may require trust for the versioned formula behind the avr-gcc alias (for example avr-gcc@9). Press Next again after trusting the formulae the wizard offers.");
+        }
+        ShowError(msg);
+        return false;
+    }
+    ShowError(_("Homebrew was not started. No project was created."));
+    return false;
+}
+
+function AvrMacEnsureTap()
+{
+    local tapReport = Wizard.MacBrewTapQuery(AvrMacTap);
+    local tapState = AvrReportField(tapReport, _T("state"));
+    if (tapState.Matches(_T("tapped")))
+        return true;
+    if (tapState.Matches(_T("brew_unavailable")) || tapState.Matches(_T("failed")) || tapState.Matches(_T("rejected")))
+        return false;
+
+    local explanation = _("This AVR project needs a cross-compiler that is not in Homebrew core.\n\n") +
+                        _("Code::Blocks will ask Homebrew to add the third-party tap \"") + AvrMacTap + _T("\".\n") +
+                        _("The tap is maintained by the osx-cross project and supplies avr-gcc and avr-binutils.\n\n") +
+                        _("Nothing is added until you choose Add AVR tap using Homebrew.\n") +
+                        _("Cancel on this dialog does not start the tap command.");
+
+    local report = Wizard.MacBrewTapAdd(AvrMacTap, explanation, _("Add AVR tap using Homebrew"));
+    if (AvrReportField(report, _T("success")).Matches(_T("1")))
+        return true;
+    return AvrMacShowInstallFailure(report);
+}
+
+function AvrMacEnsureTrust(formula)
+{
+    local trustReport = Wizard.MacBrewFormulaTrusted(formula);
+    local state = AvrReportField(trustReport, _T("state"));
+    if (state.Matches(_T("trusted")))
+        return true;
+    if (state.Matches(_T("brew_unavailable")) || state.Matches(_T("failed")) || state.Matches(_T("rejected")))
+        return false;
+
+    local explanation = _("Homebrew requires explicit trust before it loads formulae from a third-party tap.\n\n") +
+                        _("Code::Blocks will ask Homebrew to trust only this formula:\n") + formula + _T("\n\n") +
+                        _("This does not trust the entire tap. Nothing is trusted until you choose Trust formula using Homebrew.\n") +
+                        _("If you decline, install the AVR tools yourself and press Next again.");
+
+    local report = Wizard.MacBrewTrustFormula(formula, explanation, _("Trust formula using Homebrew"));
+    if (AvrReportField(report, _T("success")).Matches(_T("1")))
+        return true;
+    return AvrMacShowInstallFailure(report);
+}
+
+function AvrMacInstallFormula(formula, displayName)
+{
+    local explanation = _("This Atmel AVR project needs ") + displayName + _T(".\n\n") +
+                        _("Code::Blocks will ask Homebrew to install \"") + formula + _T("\".\n") +
+                        _("Nothing is installed until you confirm on the next dialog.");
+
+    local report = Wizard.MacBrewInstall(formula, explanation, _("Install using Homebrew"));
+    if (AvrReportField(report, _T("success")).Matches(_T("1")))
+        return true;
+    return AvrMacShowInstallFailure(report);
+}
+
+function AvrMacOfferAcquire()
+{
+    if (AvrMacNeedsAvrGcc())
+    {
+        if (!AvrMacEnsureTap())
+            return false;
+        if (!AvrMacEnsureTrust(AvrMacBinutilsFormula))
+            return false;
+
+        local resolvedGcc = AvrMacResolveInstallFormula(AvrMacGccFormula);
+        if (!resolvedGcc.IsEmpty())
+        {
+            if (!AvrMacEnsureTrust(resolvedGcc))
+                return false;
+        }
+        if (!AvrMacGccFormula.Matches(resolvedGcc))
+        {
+            if (!AvrMacEnsureTrust(AvrMacGccFormula))
+                return false;
+        }
+
+        if (!AvrMacInstallFormula(AvrMacGccFormula, _("the AVR GCC toolchain")))
+            return false;
+    }
+
+    if (!AvrToolWorks(_T("srec_cat")))
+    {
+        if (!AvrMacInstallFormula(AvrMacSrecordFormula, _("SRecord (srec_cat)")))
+            return false;
+    }
+
+    return true;
+}
+
+function AvrMacAllowForward()
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+
+    local reason = AvrMacBlockReason();
+    if (reason.IsEmpty())
+        return true;
+
+    if (!AvrMacBrewWorks())
+    {
+        AvrMacOfferHomebrewHelp();
+        reason = AvrMacBlockReason();
+        if (reason.IsEmpty())
+            return true;
+        if (!AvrMacBrewWorks())
+        {
+            ShowError(reason + _T("\n\n") + _("Homebrew could not be used.") + _(" No project was created."));
+            return false;
+        }
+    }
+
+    if (!AvrMacOfferAcquire())
+        return false;
+
+    reason = AvrMacBlockReason();
+    if (reason.IsEmpty())
+        return true;
+
+    ShowError(reason + _(" No project was created."));
+    return false;
+}
+
+function OnEnter_AvrToolchainMac(fwd)
+{
+    if (fwd && PLATFORM == PLATFORM_MAC)
+        AvrMacRefreshStatus();
+    return true;
+}
+
+function OnLeave_AvrToolchainMac(fwd)
+{
+    if (!fwd)
+        return true;
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+    return AvrMacAllowForward();
+}
+
 function BeginWizard()
 {
     local wiz_type = Wizard.GetWizardType();
@@ -32,11 +409,19 @@ function BeginWizard()
     if (wiz_type == wizProject)
     {
         local intro_msg = _("Welcome to the new Atmel AVR project wizard!\n") +
-                          _("This wizard will guide you to create a new Atmel AVR project.\n\n") +
-                          _("When you're ready to proceed, please click \"Next\"...");
+                          _("This wizard will guide you to create a new Atmel AVR project.\n\n");
+        if (PLATFORM == PLATFORM_MAC)
+        {
+            intro_msg = intro_msg +
+                        _("On macOS, the next page checks avr-gcc, AVR binutils, and srec_cat before compiler selection.\n") +
+                        _("Code::Blocks does not install Homebrew and only changes your system after you confirm each step.\n\n");
+        }
+        intro_msg = intro_msg + _("When you're ready to proceed, please click \"Next\"...");
 
         Wizard.AddInfoPage(_T("AtmelAVRIntro"), intro_msg);
         Wizard.AddProjectPathPage();
+        if (PLATFORM == PLATFORM_MAC)
+            Wizard.AddPage(_T("AvrToolchainMac"));
         Wizard.AddCompilerPage(_("GNU AVR GCC Compiler"), _T("avr*"), false, true);
         Wizard.AddPage(_T("processorChoice"));
         //Wizard.AddPage(_T("programmerChoice"));

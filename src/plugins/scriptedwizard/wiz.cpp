@@ -2020,6 +2020,42 @@ SQInteger Wiz_MacBrewInstall(HSQUIRRELVM v)
     return ConstructAndReturnInstance(v, FormatMacBrewInstall(result));
 }
 
+SQInteger Wiz_MacBrewTapQuery(HSQUIRRELVM v)
+{
+    ExtractParams2<Wiz*, const wxString*> extractor(v);
+    if (!extractor.Process("Wiz::MacBrewTapQuery"))
+        return extractor.ErrorMessage();
+    const MacBrewTapQuery query = QueryMacBrewTap(*extractor.p1);
+    return ConstructAndReturnInstance(v, FormatMacBrewTap(query));
+}
+
+SQInteger Wiz_MacBrewTapAdd(HSQUIRRELVM v)
+{
+    ExtractParams4<Wiz*, const wxString *, const wxString *, const wxString *> extractor(v);
+    if (!extractor.Process("Wiz::MacBrewTapAdd"))
+        return extractor.ErrorMessage();
+    const MacBrewInstallResult result = AddMacBrewTap(*extractor.p1, *extractor.p2, *extractor.p3);
+    return ConstructAndReturnInstance(v, FormatMacBrewInstall(result));
+}
+
+SQInteger Wiz_MacBrewFormulaTrusted(HSQUIRRELVM v)
+{
+    ExtractParams2<Wiz*, const wxString*> extractor(v);
+    if (!extractor.Process("Wiz::MacBrewFormulaTrusted"))
+        return extractor.ErrorMessage();
+    const MacBrewTrustQuery query = QueryMacBrewFormulaTrusted(*extractor.p1);
+    return ConstructAndReturnInstance(v, FormatMacBrewTrust(query));
+}
+
+SQInteger Wiz_MacBrewTrustFormula(HSQUIRRELVM v)
+{
+    ExtractParams4<Wiz*, const wxString *, const wxString *, const wxString *> extractor(v);
+    if (!extractor.Process("Wiz::MacBrewTrustFormula"))
+        return extractor.ErrorMessage();
+    const MacBrewInstallResult result = TrustMacBrewFormula(*extractor.p1, *extractor.p2, *extractor.p3);
+    return ConstructAndReturnInstance(v, FormatMacBrewInstall(result));
+}
+
 SQInteger Wiz_MacGitProbe(HSQUIRRELVM v)
 {
     // this
@@ -3010,6 +3046,10 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("MacBrewTry"), Wiz_MacBrewTry, _SC("Wiz::MacBrewTry"));
         BindMethod(v, _SC("MacBrewChoice"), Wiz_MacBrewChoice, _SC("Wiz::MacBrewChoice"));
         BindMethod(v, _SC("MacBrewInstall"), Wiz_MacBrewInstall, _SC("Wiz::MacBrewInstall"));
+        BindMethod(v, _SC("MacBrewTapQuery"), Wiz_MacBrewTapQuery, _SC("Wiz::MacBrewTapQuery"));
+        BindMethod(v, _SC("MacBrewTapAdd"), Wiz_MacBrewTapAdd, _SC("Wiz::MacBrewTapAdd"));
+        BindMethod(v, _SC("MacBrewFormulaTrusted"), Wiz_MacBrewFormulaTrusted, _SC("Wiz::MacBrewFormulaTrusted"));
+        BindMethod(v, _SC("MacBrewTrustFormula"), Wiz_MacBrewTrustFormula, _SC("Wiz::MacBrewTrustFormula"));
 
         BindMethod(v, _SC("MacGitProbe"), Wiz_MacGitProbe, _SC("Wiz::MacGitProbe"));
         BindMethod(v, _SC("MacGitTry"), Wiz_MacGitTry, _SC("Wiz::MacGitTry"));
