@@ -17,6 +17,9 @@
 #if defined(__WXMSW__)
     #include "terminal_output_cleaner.h"
 #endif
+#if defined(__WXMAC__)
+    #include "program_console_ansi.h"
+#endif
 #include "cbstyledtextctrl.h"
 #include "infopane.h"
 #include "sdk_events.h"
@@ -149,6 +152,10 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
     wxFont font = wxSystemSettings::GetFont(wxSYS_ANSI_FIXED_FONT);
     m_stc->StyleSetFont(wxSCI_STYLE_DEFAULT, font);
     m_stc->StyleClearAll();
+#if defined(__WXMAC__)
+    InitProgramConsoleAnsiStyles(m_stc);
+    m_ansiParser = new ProgramConsoleAnsiParser();
+#endif
 
     wxBitmap clearBmp = wxArtProvider::GetBitmap(wxART_DELETE, wxART_BUTTON);
     auto* btnClear = new wxBitmapButton(this, idProgramConsole_Clear, clearBmp);
@@ -179,6 +186,10 @@ ProgramConsolePanel::ProgramConsolePanel(wxWindow* parent)
 ProgramConsolePanel::~ProgramConsolePanel()
 {
     CancelInputFocusTimer();
+#if defined(__WXMAC__)
+    delete m_ansiParser;
+    m_ansiParser = nullptr;
+#endif
 #if defined(__WXMSW__)
     delete m_terminalOutputCleaner;
     m_terminalOutputCleaner = nullptr;
@@ -206,6 +217,10 @@ void ProgramConsolePanel::ClearScrollback()
     if (m_terminalOutputCleaner)
         m_terminalOutputCleaner->Reset();
 #endif
+#if defined(__WXMAC__)
+    if (m_ansiParser)
+        m_ansiParser->Reset();
+#endif
     m_pending.clear();
     m_stc->SetReadOnly(false);
     m_stc->ClearAll();
@@ -220,10 +235,26 @@ void ProgramConsolePanel::SetActiveGeneration(std::uint64_t generation)
         if (m_terminalOutputCleaner)
             m_terminalOutputCleaner->Reset();
 #endif
+#if defined(__WXMAC__)
+        if (m_ansiParser)
+            m_ansiParser->Reset();
+#endif
         m_pending.clear();
     }
     m_activeGeneration = generation;
 }
+
+#if defined(__WXMAC__)
+void ProgramConsolePanel::AppendStyledText(const wxString& text, int styleId)
+{
+    if (text.empty())
+        return;
+    const int pos = m_stc->GetLength();
+    m_stc->AppendText(text);
+    m_stc->StartStyling(pos);
+    m_stc->SetStyling(text.size(), styleId);
+}
+#endif
 
 #if defined(__WXMSW__)
 wxString ProgramConsolePanel::CleanTerminalOutputForDisplay(const wxString& text)
@@ -268,6 +299,58 @@ void ProgramConsolePanel::FlushPending()
     chunk.swap(m_pending);
 
     m_stc->SetReadOnly(false);
+#if defined(__WXMAC__)
+    wxString run;
+    ProgramConsoleTextAttr runAttr;
+    bool runAttrSet = false;
+    auto flushRun = [&]() {
+        if (run.empty())
+            return;
+        const int style = ProgramConsoleStyleIdForAttr(runAttrSet ? runAttr : m_ansiParser->Attr());
+        AppendStyledText(run, style);
+        run.clear();
+        runAttrSet = false;
+    };
+
+    size_t i = 0;
+    while (i < chunk.size())
+    {
+        if (m_ansiParser && m_ansiParser->TryConsumeAt(chunk, i))
+        {
+            flushRun();
+            continue;
+        }
+
+        const wxChar ch = chunk[i++];
+        if (ch == '\r') {
+            flushRun();
+            if (i < chunk.size() && chunk[i] == '\n')
+                continue;
+            const int line = m_stc->GetCurrentLine();
+            const int start = m_stc->PositionFromLine(line);
+            m_stc->GotoPos(start);
+            continue;
+        }
+        if (ch == '\b') {
+            flushRun();
+            const int pos = m_stc->GetCurrentPos();
+            if (pos > 0) {
+                m_stc->SetTargetRange(pos - 1, pos);
+                m_stc->ReplaceTarget(wxEmptyString);
+                m_stc->GotoPos(pos - 1);
+            }
+            continue;
+        }
+        if (!runAttrSet)
+        {
+            runAttr = m_ansiParser ? m_ansiParser->Attr() : ProgramConsoleTextAttr();
+            runAttrSet = true;
+        }
+        run += ch;
+    }
+    flushRun();
+    m_stc->GotoPos(m_stc->GetLength());
+#else
     for (size_t i = 0; i < chunk.size(); ++i) {
         const wxChar ch = chunk[i];
         if (ch == '\r') {
@@ -290,6 +373,7 @@ void ProgramConsolePanel::FlushPending()
         m_stc->AppendText(wxString(ch));
         m_stc->GotoPos(m_stc->GetLength());
     }
+#endif
     m_stc->SetReadOnly(true);
     m_stc->EnsureCaretVisible();
     /* After output quiets while the child is still alive, assume cin/input. */

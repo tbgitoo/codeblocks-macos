@@ -4327,6 +4327,12 @@
 		<Unit filename="src/infopane.h">
 			<Option target="src" />
 		</Unit>
+		<Unit filename="src/program_console_ansi.cpp">
+			<Option target="src" />
+		</Unit>
+		<Unit filename="src/program_console_ansi.h">
+			<Option target="src" />
+		</Unit>
 		<Unit filename="src/programconsolepanel.cpp">
 			<Option target="src" />
 		</Unit>

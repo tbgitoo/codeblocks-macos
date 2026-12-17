@@ -56,6 +56,7 @@ codeblocks_SOURCES = app.cpp \
 			manageglobsdlg.cpp \
 			notebookstyles.cpp \
 			printdlg.cpp \
+			program_console_ansi.cpp \
 			programconsolepanel.cpp \
 			projectmanagerui.cpp \
 			projectdepsdlg.cpp \
@@ -107,6 +108,7 @@ noinst_HEADERS = app.h \
 			manageglobsdlg.h \
 			notebookstyles.h \
 			printdlg.h \
+			program_console_ansi.h \
 			programconsolepanel.h \
 			projectmanagerui.h \
 			projectdepsdlg.h \

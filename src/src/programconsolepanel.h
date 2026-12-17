@@ -7,6 +7,7 @@
 #include <cstdint>
 
 class TerminalOutputCleaner;
+class ProgramConsoleAnsiParser;
 
 class cbStyledTextCtrl;
 
@@ -33,6 +34,7 @@ private:
     void OnInputFocusTimer(wxTimerEvent& event);
     void OnClearOutput(wxCommandEvent& event);
     void FlushPending();
+    void AppendStyledText(const wxString& text, int styleId);
     void ApplyResize();
     bool SendKeyToPty(const wxKeyEvent& event);
 
@@ -45,6 +47,9 @@ private:
 #if defined(__WXMSW__)
     TerminalOutputCleaner* m_terminalOutputCleaner = nullptr;
     wxString CleanTerminalOutputForDisplay(const wxString& text);
+#endif
+#if defined(__WXMAC__)
+    ProgramConsoleAnsiParser* m_ansiParser = nullptr;
 #endif
 
     DECLARE_EVENT_TABLE()
