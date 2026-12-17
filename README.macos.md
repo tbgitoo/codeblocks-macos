@@ -90,6 +90,8 @@ Debug always rebuilds first. A failed compilation never starts GDB or falls back
 
 With the default Apple libc++ toolchain, the Watches pane shows a readable value for recognised `std::string` objects. Expand the row to inspect the underlying GDB representation. Unrecognised layouts retain the raw display.
 
+`std::vector` values show a short summary in the value column when possible, for example `locations [391582 elements of type location]` (from `whatis` plus `size()` for custom element types, or native layout for primitives). Expand the row for `__begin_` / `__end_` internals.
+
 ## Console output
 
 On macOS, console programs use the in-IDE **Program Console** by default. Select the mode under:

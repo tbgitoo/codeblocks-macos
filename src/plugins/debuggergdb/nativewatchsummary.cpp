@@ -40,28 +40,34 @@ cb::shared_ptr<cbWatch> FindDirectChild(const cb::shared_ptr<cbWatch> &parent, c
     return parent->FindChild(name);
 }
 
-/** Search direct children, then one level into anonymous `[n]` / unnamed nodes. */
-cb::shared_ptr<cbWatch> FindNamedDescendant(const cb::shared_ptr<cbWatch> &root, const wxString &name)
+cb::shared_ptr<cbWatch> FindNamedDescendantDepth(const cb::shared_ptr<cbWatch> &root,
+                                                 const wxString &name,
+                                                 int depthLeft)
 {
-    if (!root)
+    if (!root || depthLeft < 0)
         return cb::shared_ptr<cbWatch>();
 
     cb::shared_ptr<cbWatch> direct = FindDirectChild(root, name);
     if (direct)
         return direct;
 
+    if (depthLeft == 0)
+        return cb::shared_ptr<cbWatch>();
+
     for (int i = 0; i < root->GetChildCount(); ++i)
     {
         cb::shared_ptr<cbWatch> child = root->GetChild(i);
-        const wxString symbol = ChildSymbol(child);
-        if (symbol.StartsWith(wxT("[")) || symbol.empty())
-        {
-            cb::shared_ptr<cbWatch> nested = FindDirectChild(child, name);
-            if (nested)
-                return nested;
-        }
+        cb::shared_ptr<cbWatch> nested = FindNamedDescendantDepth(child, name, depthLeft - 1);
+        if (nested)
+            return nested;
     }
     return cb::shared_ptr<cbWatch>();
+}
+
+/** Search direct children, then a few levels into `[n]` / unnamed nodes. */
+cb::shared_ptr<cbWatch> FindNamedDescendant(const cb::shared_ptr<cbWatch> &root, const wxString &name)
+{
+    return FindNamedDescendantDepth(root, name, 4);
 }
 
 bool IsAppleLibcxxStringType(const wxString &type)
@@ -579,7 +585,351 @@ bool TryLibstdcxxStringSummary(const cb::shared_ptr<GDBWatch> &watch, wxString &
     return true;
 }
 
+bool ParseGdbPointer(const wxString &raw, unsigned long long &out)
+{
+    wxString s = raw;
+    s.Trim(true);
+    s.Trim(false);
+    const size_t sp = s.find_first_of(wxT(" \t<("));
+    if (sp != wxString::npos)
+        s = s.Left(sp);
+    if (!s.StartsWith(wxT("0x")) && !s.StartsWith(wxT("0X")))
+        return false;
+
+    unsigned long long value = 0;
+    const wxChar* p = s.wc_str() + 2;
+    if (!*p)
+        return false;
+    while (*p)
+    {
+        wxChar c = *p++;
+        int digit = -1;
+        if (c >= wxT('0') && c <= wxT('9'))
+            digit = c - wxT('0');
+        else if (c >= wxT('a') && c <= wxT('f'))
+            digit = 10 + c - wxT('a');
+        else if (c >= wxT('A') && c <= wxT('F'))
+            digit = 10 + c - wxT('A');
+        else
+            return false;
+        value = (value << 4) + static_cast<unsigned long long>(digit);
+    }
+    out = value;
+    return true;
+}
+
+bool IsStdVectorType(const wxString &type)
+{
+    return type.Contains(wxT("vector<")) || type.Contains(wxT("vector <"));
+}
+
+wxString ExtractVectorElementType(const wxString &type)
+{
+    wxString t = StripTypeDecorations(type);
+    if (t.empty())
+        return wxEmptyString;
+
+    static const wxChar* const needles[] = {
+        wxT("std::__1::vector<"),
+        wxT("std::__cxx11::vector<"),
+        wxT("std::vector<"),
+    };
+
+    size_t argStart = wxString::npos;
+    for (const wxChar* needle : needles)
+    {
+        const int pos = t.Find(needle);
+        if (pos == wxNOT_FOUND)
+            continue;
+        const size_t start = static_cast<size_t>(pos) + wxString(needle).length();
+        if (argStart == wxString::npos || start < argStart)
+            argStart = start;
+    }
+    if (argStart == wxString::npos)
+        return wxEmptyString;
+
+    int depth = 1;
+    for (size_t i = argStart; i < t.length(); ++i)
+    {
+        const wxChar c = t[i];
+        if (c == wxT('<'))
+            ++depth;
+        else if (c == wxT('>'))
+        {
+            --depth;
+            if (depth == 0)
+            {
+                wxString elem = t.Mid(argStart, i - argStart);
+                elem.Trim(true);
+                elem.Trim(false);
+                return elem;
+            }
+        }
+        else if (c == wxT(',') && depth == 1)
+        {
+            wxString elem = t.Mid(argStart, i - argStart);
+            elem.Trim(true);
+            elem.Trim(false);
+            return elem;
+        }
+    }
+    return wxEmptyString;
+}
+
+size_t VectorElementSizeBytes(const wxString &elemType)
+{
+    wxString e = StripTypeDecorations(elemType);
+    if (e.empty())
+        return 0;
+
+    if (e == wxT("bool") || e == wxT("char") || e == wxT("signed char") || e == wxT("unsigned char"))
+        return 1;
+    if (e == wxT("short") || e == wxT("unsigned short"))
+        return 2;
+    if (e == wxT("wchar_t"))
+        return sizeof(wchar_t);
+    if (e == wxT("int") || e == wxT("unsigned int") || e == wxT("float"))
+        return 4;
+    if (e == wxT("long") || e == wxT("unsigned long") || e == wxT("double")
+        || e == wxT("long long") || e == wxT("unsigned long long"))
+        return 8;
+    if (e.EndsWith(wxT("*")) || e.EndsWith(wxT(" *")))
+        return sizeof(void*);
+
+    return 0;
+}
+
+wxString FormatVectorSummary(const wxString &elemType, unsigned long long size,
+                             unsigned long long capacity, bool showCapacity)
+{
+    wxString label;
+    if (!elemType.empty())
+        label.Printf(wxT("std::vector<%s>"), elemType.c_str());
+    else
+        label = wxT("std::vector");
+
+    if (showCapacity && capacity != size)
+        return wxString::Format(wxT("%s [%llu] (capacity %llu)"),
+                                label,
+                                static_cast<unsigned long long>(size),
+                                static_cast<unsigned long long>(capacity));
+    return wxString::Format(wxT("%s [%llu]"), label, static_cast<unsigned long long>(size));
+}
+
+wxString FormatVectorElementCountSummary(const cb::shared_ptr<GDBWatch> &watch,
+                                         unsigned long long size,
+                                         const wxString &elemType,
+                                         unsigned long long capacity,
+                                         bool showCapacity)
+{
+    wxString symbol;
+    if (watch)
+    {
+        watch->GetSymbol(symbol);
+        symbol.Trim(true);
+        symbol.Trim(false);
+    }
+
+    wxString et = elemType;
+    et.Trim(true);
+    et.Trim(false);
+
+    if (!symbol.empty() && !et.empty())
+    {
+        if (showCapacity && capacity != size)
+        {
+            return wxString::Format(
+                wxT("%s [%llu elements of type %s] (capacity %llu)"),
+                symbol,
+                static_cast<unsigned long long>(size),
+                et,
+                static_cast<unsigned long long>(capacity));
+        }
+        return wxString::Format(wxT("%s [%llu elements of type %s]"),
+                                symbol,
+                                static_cast<unsigned long long>(size),
+                                et);
+    }
+
+    if (!symbol.empty())
+    {
+        return wxString::Format(wxT("%s [%llu elements]"),
+                                symbol,
+                                static_cast<unsigned long long>(size));
+    }
+
+    return FormatVectorSummary(et, size, capacity, showCapacity);
+}
+
+bool HasAppleLibcxxVectorFingerprint(const cb::shared_ptr<GDBWatch> &watch)
+{
+    return static_cast<bool>(FindNamedDescendant(watch, wxT("__begin_")))
+        && static_cast<bool>(FindNamedDescendant(watch, wxT("__end_")));
+}
+
+bool HasLibstdcxxVectorFingerprint(const cb::shared_ptr<GDBWatch> &watch)
+{
+    return static_cast<bool>(FindNamedDescendant(watch, wxT("_M_start")))
+        && static_cast<bool>(FindNamedDescendant(watch, wxT("_M_finish")));
+}
+
+bool TypeAllowsStdVectorSummary(const cb::shared_ptr<GDBWatch> &watch)
+{
+    wxString type;
+    watch->GetType(type);
+    type.Trim(true);
+    type.Trim(false);
+    if (!type.empty())
+        return IsStdVectorType(type);
+    return HasAppleLibcxxVectorFingerprint(watch) || HasLibstdcxxVectorFingerprint(watch);
+}
+
+bool TryVectorSummaryFromPointers(const cb::shared_ptr<GDBWatch> &watch,
+                                  const cb::shared_ptr<cbWatch> &beginNode,
+                                  const cb::shared_ptr<cbWatch> &endNode,
+                                  const cb::shared_ptr<cbWatch> &capNode,
+                                  wxString &summary)
+{
+    if (!TypeAllowsStdVectorSummary(watch) || !beginNode || !endNode)
+        return false;
+
+    unsigned long long begin = 0;
+    unsigned long long end = 0;
+    if (!ParseGdbPointer(ChildValue(beginNode), begin) || !ParseGdbPointer(ChildValue(endNode), end))
+        return false;
+    if (end < begin)
+        return false;
+
+    const unsigned long long bytes = end - begin;
+
+    wxString type;
+    watch->GetType(type);
+    const wxString elemType = ExtractVectorElementType(type);
+    const size_t elemSize = VectorElementSizeBytes(elemType);
+    if (elemSize == 0)
+        return false;
+
+    if (bytes % elemSize != 0)
+        return false;
+
+    const unsigned long long size = bytes / elemSize;
+
+    unsigned long long capacity = size;
+    bool showCapacity = false;
+    if (capNode)
+    {
+        unsigned long long capPtr = 0;
+        if (ParseGdbPointer(ChildValue(capNode), capPtr) && capPtr >= begin)
+        {
+            const unsigned long long capBytes = capPtr - begin;
+            if (capBytes % elemSize == 0)
+            {
+                capacity = capBytes / elemSize;
+                showCapacity = true;
+            }
+        }
+    }
+
+    summary = FormatVectorElementCountSummary(watch, size, elemType, capacity, showCapacity);
+    return true;
+}
+
+bool TryAppleLibcxxVectorSummary(const cb::shared_ptr<GDBWatch> &watch, wxString &summary)
+{
+    return TryVectorSummaryFromPointers(
+        watch,
+        FindNamedDescendant(watch, wxT("__begin_")),
+        FindNamedDescendant(watch, wxT("__end_")),
+        FindNamedDescendant(watch, wxT("__cap_")),
+        summary);
+}
+
+bool TryLibstdcxxVectorSummary(const cb::shared_ptr<GDBWatch> &watch, wxString &summary)
+{
+    return TryVectorSummaryFromPointers(
+        watch,
+        FindNamedDescendant(watch, wxT("_M_start")),
+        FindNamedDescendant(watch, wxT("_M_finish")),
+        FindNamedDescendant(watch, wxT("_M_end_of_storage")),
+        summary);
+}
+
+wxString FormatVectorSummaryFromGdbSize(const cb::shared_ptr<GDBWatch> &watch, unsigned long long size)
+{
+    wxString type;
+    watch->GetType(type);
+    const wxString elemType = ExtractVectorElementType(type);
+    return FormatVectorElementCountSummary(watch, size, elemType, size, false);
+}
+
 } // namespace
+
+bool VectorWatchNeedsWhatisForSummary(cb::shared_ptr<GDBWatch> watch)
+{
+    if (!watch)
+        return true;
+    wxString type;
+    watch->GetType(type);
+    type.Trim(true);
+    type.Trim(false);
+    return ExtractVectorElementType(type).empty();
+}
+
+bool ParseGdbLeadingInteger(const wxString &raw, unsigned long long &out)
+{
+    wxString s = raw;
+    s.Trim(true);
+    s.Trim(false);
+    if (s.StartsWith(wxT("$")))
+    {
+        const size_t eq = s.find(wxT('='));
+        if (eq != wxString::npos)
+        {
+            s = s.Mid(eq + 1);
+            s.Trim(true);
+            s.Trim(false);
+        }
+    }
+    return ParseLeadingInteger(s, out);
+}
+
+bool IsWatchValueStillRawGdbAggregate(cb::shared_ptr<GDBWatch> watch)
+{
+    if (!watch)
+        return false;
+    wxString v;
+    watch->GetValue(v);
+    v.Trim(true);
+    v.Trim(false);
+    return v.empty() || (!v.empty() && v[0] == wxT('{'));
+}
+
+bool WantGdbVectorElementCount(cb::shared_ptr<GDBWatch> watch)
+{
+    if (!watch)
+        return false;
+    if (!HasAppleLibcxxVectorFingerprint(watch) && !HasLibstdcxxVectorFingerprint(watch))
+        return false;
+
+    wxString type;
+    watch->GetType(type);
+    type.Trim(true);
+    type.Trim(false);
+    if (!type.empty() && !IsStdVectorType(type))
+        return false;
+
+    const wxString elem = ExtractVectorElementType(type);
+    if (!elem.empty() && VectorElementSizeBytes(elem) != 0)
+        return false;
+    return true;
+}
+
+void SetGdbVectorElementCountSummary(cb::shared_ptr<GDBWatch> watch, unsigned long long size)
+{
+    if (!watch)
+        return;
+    watch->SetValue(FormatVectorSummaryFromGdbSize(watch, size));
+}
 
 bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch)
 {
@@ -594,7 +944,9 @@ bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch)
     // extract and leaves the current value alone.
     wxString summary;
     if (TryAppleLibcxxStringSummary(watch, summary)
-        || TryLibstdcxxStringSummary(watch, summary))
+        || TryLibstdcxxStringSummary(watch, summary)
+        || TryAppleLibcxxVectorSummary(watch, summary)
+        || TryLibstdcxxVectorSummary(watch, summary))
     {
         wxString existing;
         watch->GetValue(existing);

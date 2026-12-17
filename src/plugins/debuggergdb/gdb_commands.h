@@ -805,6 +805,98 @@ class GdbCmd_Threads : public DebuggerCmd
         }
 };
 
+/** Fetch `symbol.size()` for a libc++/libstdc++ vector when native layout summary needs GDB. */
+class GdbCmd_VectorElementCount : public DebuggerCmd
+{
+        cb::shared_ptr<GDBWatch> m_watch;
+    public:
+        GdbCmd_VectorElementCount(DebuggerDriver* driver, cb::shared_ptr<GDBWatch> watch) :
+            DebuggerCmd(driver),
+            m_watch(watch)
+        {
+            wxString symbol;
+            m_watch->GetSymbol(symbol);
+            m_Cmd << "output " << symbol << ".size()";
+        }
+        void ParseOutput(const wxString& output) override
+        {
+            wxString w = output;
+            w.Trim(true);
+            w.Trim(false);
+            if (w.empty())
+                return;
+
+            unsigned long long count = 0;
+            if (!ParseGdbLeadingInteger(w, count))
+            {
+                wxString symbol;
+                m_watch->GetSymbol(symbol);
+                m_pDriver->Log(wxString::Format(_("Vector size for '%s' failed (GDB: %s)"),
+                                                symbol, w));
+                return;
+            }
+            SetGdbVectorElementCountSummary(m_watch, count);
+            m_pDriver->QueueCommand(
+                new DbgCmd_UpdateWindow(m_pDriver, cbDebuggerPlugin::DebugWindows::Watches),
+                DebuggerDriver::High);
+        }
+};
+
+/** `whatis` for a local vector (sets type only; keeps parsed children). */
+class GdbCmd_VectorWhatis : public DebuggerCmd
+{
+        cb::shared_ptr<GDBWatch> m_watch;
+        bool m_firstTry;
+    public:
+        GdbCmd_VectorWhatis(DebuggerDriver* driver, cb::shared_ptr<GDBWatch> watch, bool firstTry = true) :
+            DebuggerCmd(driver),
+            m_watch(watch),
+            m_firstTry(firstTry)
+        {
+            wxString symbol;
+            m_watch->GetSymbol(symbol);
+            if (m_firstTry)
+                m_Cmd << "whatis " << symbol;
+            else
+                m_Cmd << "whatis &" << symbol;
+        }
+        void ParseOutput(const wxString& output) override
+        {
+            if (m_firstTry && output == "Attempt to take contents of a non-pointer value.")
+            {
+                m_pDriver->QueueCommand(new GdbCmd_VectorWhatis(m_pDriver, m_watch, false),
+                                        DebuggerDriver::High);
+                return;
+            }
+
+            wxString tmp = output.AfterFirst(_T('='));
+            tmp.Trim(true);
+            tmp.Trim(false);
+            if (!m_firstTry && !tmp.empty() && tmp.EndsWith(wxT("&")))
+                tmp.RemoveLast();
+
+            if (!tmp.empty())
+                m_watch->SetType(tmp);
+
+            m_pDriver->QueueCommand(new GdbCmd_VectorElementCount(m_pDriver, m_watch),
+                                    DebuggerDriver::High);
+        }
+};
+
+static void MaybeQueueVectorElementCount(DebuggerDriver* driver, const cb::shared_ptr<GDBWatch> &watch)
+{
+    if (!driver || !watch)
+        return;
+    if (!WantGdbVectorElementCount(watch) || !IsWatchValueStillRawGdbAggregate(watch))
+        return;
+
+    /* High: must run before the trailing DbgCmd_UpdateWindow from UpdateWatches. */
+    if (VectorWatchNeedsWhatisForSummary(watch))
+        driver->QueueCommand(new GdbCmd_VectorWhatis(driver, watch), DebuggerDriver::High);
+    else
+        driver->QueueCommand(new GdbCmd_VectorElementCount(driver, watch), DebuggerDriver::High);
+}
+
 /**
   * Command to get info about a watched variable.
   */
@@ -880,7 +972,10 @@ class GdbCmd_Watch : public DebuggerCmd
                 Manager::Get()->GetLogManager()->LogError(msg);
             }
             else
+            {
                 TryNativeWatchSummary(m_watch);
+                MaybeQueueVectorElementCount(m_pDriver, m_watch);
+            }
         }
 };
 
@@ -1187,7 +1282,10 @@ class GdbCmd_LocalsFuncArgs : public DebuggerCmd
                     continue;
                 cb::shared_ptr<GDBWatch> watch = AddChild(m_watch, it->name);
                 if (ParseGDBWatchValue(watch, it->value))
+                {
                     TryNativeWatchSummary(watch);
+                    MaybeQueueVectorElementCount(m_pDriver, watch);
+                }
             }
             m_watch->RemoveMarkedChildren();
         }

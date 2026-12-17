@@ -388,3 +388,47 @@ TEST(StringFieldInsideNestedStruct)
 }
 
 } // SUITE
+
+SUITE(NativeWatchSummaryVector)
+{
+
+wxString MakeAppleVectorDump(const wxString &begin, const wxString &end, const wxString &cap)
+{
+    return wxString::Format(
+        wxT("{__begin_ = %s, __end_ = %s, __cap_ = %s, __alloc_ = {}}"),
+        begin.c_str(), end.c_str(), cap.c_str());
+}
+
+TEST(IntVector_SummaryFromPointers)
+{
+    const wxString dump = MakeAppleVectorDump(wxT("0x1000"), wxT("0x1010"), wxT("0x1020"));
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("nums")));
+    w->SetType(wxT("std::__1::vector<int, std::__1::allocator<int> >"));
+    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("nums [4 elements of type int] (capacity 8)"), ParentValue(w));
+    CHECK(w->GetChildCount() > 0);
+}
+
+TEST(CustomVector_WantsGdbSize)
+{
+    const wxString dump = MakeAppleVectorDump(wxT("0xc04c00000"), wxT("0xc0c083890"), wxT("0xc0e800000"));
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("locations")));
+    w->SetType(wxT("std::vector<location>"));
+    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(!TryNativeWatchSummary(w));
+    CHECK(WantGdbVectorElementCount(w));
+    CHECK(IsWatchValueStillRawGdbAggregate(w));
+
+    SetGdbVectorElementCountSummary(w, 450);
+    CHECK_EQUAL(wxT("locations [450 elements of type location]"), ParentValue(w));
+}
+
+TEST(VectorElementCountFormatting_UsesSymbolWhenNoType)
+{
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("locations")));
+    SetGdbVectorElementCountSummary(w, 12);
+    CHECK_EQUAL(wxT("locations [12 elements]"), ParentValue(w));
+}
+
+} // SUITE
