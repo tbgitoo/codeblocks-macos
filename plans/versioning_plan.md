@@ -34,6 +34,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.8 (OpenCV 5 project wizard on Apple Silicon)
   → v4.9 (Qt6 project wizard on Apple Silicon; retire QT4/QT5 entries)
   → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree — shipped inside v4.9, no separate tag)
+  → v4.10 (AVR project wizard on Apple Silicon: Homebrew toolchain, no native ELF Run, upload + Serial Monitor reuse)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -91,6 +92,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.8** | **Released (macOS)** — tag `v4.8` @ `07215d6b`; OpenCV 5 wizard (§F T1–T4, T6–T9 PASS); superseded by public **v4.9**. | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
+| **v4.10** | **Planning.** AVR wizard on Apple Silicon: osx-cross/avr + SRecord via Homebrew (explicit tap/trust), auto `avr-gcc` profile, safe Run, Mega-class HEX upload, existing Serial Monitor. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
 
 
 ### One-line outcomes
@@ -131,6 +133,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5; Debug and Release Build/Run show the sample window (Release has no Program Console stdout by design). |
 | **v4.9** | Latest public Apple Silicon DMG (**tag `v4.9`**): QT4/QT5 removed; Qt6 wizard (Homebrew `qtbase`); Standard and MOC project kinds; MOC output under `obj/<target>/` (v4.9.1 behavior, no separate release). |
 | **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
+| **v4.10** | File → New → Project → AVR Project on Apple Silicon detects or installs the tap toolchain and SRecord, configures **GNU GCC Compiler for AVR**, builds default firmware artifacts, never Runs an AVR ELF on macOS, and can upload a built HEX to a Mega-class board via reused Arduino upload plumbing plus the standalone Serial Monitor. |
 
 
 ---

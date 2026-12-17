@@ -105,7 +105,7 @@ Available modes are:
 - **Program Console (Logs & others)**: standard input and output remain inside Code::Blocks.
 - **Terminal.app**: use an external Terminal window.
 
-The Program Console supports ordinary UTF-8 console input and output, plus a **limited** subset of ANSI text attributes (common SGR colours and bold, including GLib/GTK log sequences written as `ESC[` when not attached to a colour terminal). It is not a full ANSI/VT100 terminal emulator.
+The Program Console supports ordinary UTF-8 console input and output, plus a **limited** subset of ANSI text attributes (common SGR colours and bold, including GLib/GTK log sequences written as `ESC[` when not attached to a colour terminal). On a light pane background, yellow, blue, green, and red are mapped to darker, readable equivalents; on dark backgrounds, standard ANSI colours are used. It is not a full ANSI/VT100 terminal emulator.
 
 ### Immediate output while debugging
 

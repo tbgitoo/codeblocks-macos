@@ -4,6 +4,7 @@
 
 #include <wx/stc/stc.h>
 
+#include <cmath>
 #include <sstream>
 
 namespace
@@ -11,31 +12,74 @@ namespace
 constexpr int kStyleColorBase = 32;
 constexpr int kStyleCount = 16;
 
-wxColour AnsiColor(int index)
+/** sRGB relative luminance in [0, 1] (WCAG). */
+double RelativeLuminance(const wxColour& c)
 {
-    static const wxColour normal[] = {
-        wxColour(0, 0, 0),
-        wxColour(187, 0, 0),
-        wxColour(0, 160, 0),
-        wxColour(187, 187, 0),
-        wxColour(0, 0, 187),
-        wxColour(187, 0, 187),
-        wxColour(0, 160, 160),
-        wxColour(200, 200, 200),
+    auto channel = [](unsigned char v) {
+        const double x = static_cast<double>(v) / 255.0;
+        return (x <= 0.03928) ? x / 12.92 : std::pow((x + 0.055) / 1.055, 2.4);
     };
-    static const wxColour bright[] = {
-        wxColour(128, 128, 128),
-        wxColour(255, 0, 0),
-        wxColour(0, 255, 0),
-        wxColour(255, 255, 0),
-        wxColour(68, 68, 255),
-        wxColour(255, 0, 255),
-        wxColour(0, 255, 255),
-        wxColour(255, 255, 255),
-    };
-    if (index < 0 || index > 7)
-        return *wxBLACK;
-    return bright[index];
+    const double r = channel(c.Red());
+    const double g = channel(c.Green());
+    const double b = channel(c.Blue());
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+bool IsLightPaneBackground(const wxColour& bg)
+{
+    if (!bg.IsOk())
+        return true;
+    return RelativeLuminance(bg) > 0.5;
+}
+
+struct AnsiPalettes
+{
+    wxColour normal[8];
+    wxColour bright[8];
+};
+
+AnsiPalettes ClassicAnsiPalettes()
+{
+    AnsiPalettes p;
+    p.normal[0] = wxColour(0, 0, 0);
+    p.normal[1] = wxColour(187, 0, 0);
+    p.normal[2] = wxColour(0, 160, 0);
+    p.normal[3] = wxColour(187, 187, 0);
+    p.normal[4] = wxColour(0, 0, 187);
+    p.normal[5] = wxColour(187, 0, 187);
+    p.normal[6] = wxColour(0, 160, 160);
+    p.normal[7] = wxColour(200, 200, 200);
+    p.bright[0] = wxColour(128, 128, 128);
+    p.bright[1] = wxColour(255, 0, 0);
+    p.bright[2] = wxColour(0, 255, 0);
+    p.bright[3] = wxColour(255, 255, 0);
+    p.bright[4] = wxColour(68, 68, 255);
+    p.bright[5] = wxColour(255, 0, 255);
+    p.bright[6] = wxColour(0, 255, 255);
+    p.bright[7] = wxColour(255, 255, 255);
+    return p;
+}
+
+/** Readable SGR colours on a light (typically white) Program Console background. */
+AnsiPalettes LightBackgroundAnsiPalettes()
+{
+    AnsiPalettes p = ClassicAnsiPalettes();
+    p.normal[1] = wxColour(153, 0, 0);      /* dark red */
+    p.normal[2] = wxColour(0, 102, 0);      /* dark green */
+    p.normal[3] = wxColour(140, 90, 0);     /* dark ochre */
+    p.normal[4] = wxColour(0, 0, 153);      /* darker blue */
+    p.bright[1] = wxColour(178, 0, 0);
+    p.bright[2] = wxColour(0, 128, 0);
+    p.bright[3] = wxColour(156, 102, 0);
+    p.bright[4] = wxColour(0, 0, 187);
+    return p;
+}
+
+AnsiPalettes PalettesForPaneBackground(const wxColour& bg)
+{
+    if (IsLightPaneBackground(bg))
+        return LightBackgroundAnsiPalettes();
+    return ClassicAnsiPalettes();
 }
 
 bool IsCsiParamChar(wxChar ch)
@@ -226,16 +270,19 @@ void InitProgramConsoleAnsiStyles(cbStyledTextCtrl* stc)
 {
     if (!stc)
         return;
+    const wxColour paneBg = stc->StyleGetBackground(wxSCI_STYLE_DEFAULT);
+    const AnsiPalettes palettes = PalettesForPaneBackground(paneBg);
+    const wxFont defaultFont = stc->StyleGetFont(wxSCI_STYLE_DEFAULT);
     for (int i = 0; i < 8; ++i)
     {
         const int normalStyle = kStyleColorBase + i;
         const int boldStyle = kStyleColorBase + 8 + i;
-        stc->StyleSetForeground(normalStyle, AnsiColor(i));
+        stc->StyleSetForeground(normalStyle, palettes.normal[i]);
         stc->StyleSetBold(normalStyle, false);
-        stc->StyleSetForeground(boldStyle, AnsiColor(i));
+        stc->StyleSetForeground(boldStyle, palettes.bright[i]);
         stc->StyleSetBold(boldStyle, true);
-        stc->StyleSetFont(normalStyle, stc->StyleGetFont(wxSCI_STYLE_DEFAULT));
-        stc->StyleSetFont(boldStyle, stc->StyleGetFont(wxSCI_STYLE_DEFAULT));
+        stc->StyleSetFont(normalStyle, defaultFont);
+        stc->StyleSetFont(boldStyle, defaultFont);
     }
 }
 
