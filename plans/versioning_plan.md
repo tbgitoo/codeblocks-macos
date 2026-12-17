@@ -33,7 +33,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.7 (Mathis Windows Ogre-Next wizard release)
   → v4.8 (OpenCV 5 project wizard on Apple Silicon)
   → v4.9 (Qt6 project wizard on Apple Silicon; retire QT4/QT5 entries)
-  → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree)
+  → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree — shipped inside v4.9, no separate tag)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -60,36 +60,37 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v1.0** | **Released** — tag `v1.0` @ `e5bc580`. Native arm64 app + DMG; Terminal `$SCRIPT` fixes; GDB external. | [versioning_plan_v1_0.md](versioning_plan_v1_0.md) |
 | **v1.1** | **Released** — tag `v1.1` @ `cf3e4f0`. Claim-off handshake; `cb_debug_console_hold`; single Terminal window. | [versioning_plan_v1_1.md](versioning_plan_v1_1.md) |
 | **v1.2** | **Released** — through `80d8e89`. Bundled companion GDB (`5564fbe`); debugger entitlement; `code_signing.md`. | [versioning_plan_v1_2.md](versioning_plan_v1_2.md) |
-| **v2.0** | **In progress** — M1–M5 DONE in tree (Program Console default; Terminal.app optional; focus policies). | [versioning_plan_v2_0.md](versioning_plan_v2_0.md) |
+| **v2.0** | **COMPLETE (macOS)** — **M1** PASS · **M2** PASS (17/17) · **M3**–**M5** DONE. Program Console default for Run/Debug; focus policies in Environment settings; shipped in public DMG **v4.9** (`8305521138`). | [versioning_plan_v2_0.md](versioning_plan_v2_0.md) |
 | **v2.0.1** | **In progress (tree).** Windows Program Console **Run** (ConPTY); v4.4.1 may consume this infrastructure. | [versioning_plan_v2_0_1.md](versioning_plan_v2_0_1.md) |
 | **v2.0.2** | **Development complete** (technical plan). Windows Program Console **Debug** implemented; principal Windows acceptance PASS. **Ships as v4.5** — not a separate published version. macOS regression deferred. | [versioning_plan_v2_0_2.md](versioning_plan_v2_0_2.md) |
 | **v4.5** | **Development complete.** Release identity for v2.0.2 Windows Program Console Debug. Windows principal acceptance PASS; **publication pending**; macOS regression deferred. | [versioning_plan_v4_5.md](versioning_plan_v4_5.md) |
-| **v2.1** | **DONE** (tree) — standalone Debug / Step Into (DebuggerGDB). Tag/release when ready. | [versioning_plan_v2_1.md](versioning_plan_v2_1.md) |
-| **v2.2** | **DONE** (tree) — M1–M6 in UI (ownership, Save As C/C++, Rename, unbuffered Debug stdout, readable `std::string` Watches). Tag/release when ready. | [versioning_plan_v2_2.md](versioning_plan_v2_2.md) |
-| **v2.3** | **Complete** (tree) — M1–M6. Tag/release when ready. | [versioning_plan_v2_3.md](versioning_plan_v2_3.md) |
-| **v3.0** | **M8–M9 DONE** (tree). No rpath: the SFML 3.0.2 dylib ids are absolute and each dylib's own rpath finds the others. | [versioning_plan_v3_0.md](versioning_plan_v3_0.md) |
-| **v3.1** | **M4 done** (tree). GLFW project wizard on Apple Silicon, through the v3.0 Homebrew helper. | [versioning_plan_v3_1.md](versioning_plan_v3_1.md) |
-| **v3.2** | **M5 done** (tree). The SDL2 wizard creates an SDL3 project on Apple Silicon. SDL 1 is not registered on macOS. | [versioning_plan_v3_2.md](versioning_plan_v3_2.md) |
+| **v2.1** | **Shipped (macOS)** — standalone Debug / Step Into in public DMG **v4.9** (`8305521138`). | [versioning_plan_v2_1.md](versioning_plan_v2_1.md) |
+| **v2.2** | **Shipped (macOS)** — M1–M6 (ownership, Save As C/C++, Rename, Debug stdout, `std::string` Watches) in **v4.9**. | [versioning_plan_v2_2.md](versioning_plan_v2_2.md) |
+| **v2.3** | **Shipped (macOS)** — Enable-debugging repair (M1–M6) in **v4.9**. | [versioning_plan_v2_3.md](versioning_plan_v2_3.md) |
+| **v3.0** | **Released (macOS)** — tag `v3.0` @ `b67dd31`; SFML wizard; cumulative line **v4.9**. | [versioning_plan_v3_0.md](versioning_plan_v3_0.md) |
+| **v3.1** | **Released (macOS)** — tag `v3.1` @ `dcf609d`; GLFW wizard; in **v4.9**. | [versioning_plan_v3_1.md](versioning_plan_v3_1.md) |
+| **v3.2** | **Released (macOS)** — tag `v3.2` @ `2137c2d`; SDL3 on Apple Silicon; in **v4.9**. | [versioning_plan_v3_2.md](versioning_plan_v3_2.md) |
 | **v3.3** | **Complete** (tree). Windows automatic setup for SFML 3.1.0, GLFW 3.5.1, and SDL3 3.4.18. SDL 1 is not registered on Windows. |
-| **v3.4** | **Complete** (tree). Replacement of the irrlicht wizard with a raylib wizard on Mac | [versioning_plan_v3_4.md](versioning_plan_v3_4.md) |
+| **v3.4** | **Released (macOS)** — tag `v3.4` @ `23069c9`; raylib wizard on Mac; in **v4.9**. | [versioning_plan_v3_4.md](versioning_plan_v3_4.md) |
 | **v3.4b** | **Planning.** Windows raylib install through the v3.3 zip helper. Shared library from the official 6.2 MinGW zip. | [versioning_plan_v3_4b.md](versioning_plan_v3_4b.md) |
-| **v3.5** | **DONE** (tree). D application wizard prefers LDC, installs it with Homebrew on macOS, and re-runs native compiler auto-detection. | [versioning_plan_v3_5.md](versioning_plan_v3_5.md) |
+| **v3.5** | **Released (macOS)** — tag `v3.5` @ `15d8f2a`; D/LDC wizard + Homebrew on macOS; in **v4.9**. | [versioning_plan_v3_5.md](versioning_plan_v3_5.md) |
 | **v3.5b** | **Planning.** Windows LDC install through the v3.3 archive helper. Official 1.43.0 x64 archive, then the existing auto-detect bridge. | [versioning_plan_v3_5b.md](versioning_plan_v3_5b.md) |
-| **v3.6** | **DONE.** The FLTK application wizard creates a project that builds and runs against Homebrew FLTK on the tested Apple Silicon Mac. | [versioning_plan_v3_6.md](versioning_plan_v3_6.md) |
+| **v3.6** | **Released (macOS)** — tag `v3.6` @ `215c844`; FLTK wizard + Homebrew FLTK; in **v4.9**. | [versioning_plan_v3_6.md](versioning_plan_v3_6.md) |
 | **v3.6b** | **In progress.** Windows FLTK install through a Windows pair beside the OGRE git helpers. Shallow clone, configure, build, and install of `release-1.4.5` are confirmed on one machine. The generated project's Build and Run is still open. | [versioning_plan_v3_6b.md](versioning_plan_v3_6b.md) |
-| **v3.7** | **DONE.** The MCS51 wizard uses Homebrew SDCC on the tested Apple Silicon Mac. Run launches the image through `s51` in Program Console and Terminal.app. | [versioning_plan_v3_7.md](versioning_plan_v3_7.md) |
+| **v3.7** | **Released (macOS)** — tag `v3.7` @ `dd680669`; MCS51 + SDCC; Program Console / Terminal `s51`; in **v4.9**. | [versioning_plan_v3_7.md](versioning_plan_v3_7.md) |
 | **v3.7b** | **In progress.** On Windows the MCS51 wizard detects an existing SDCC install. If none is found, Yes opens the official 4.6.0 x64 page. The wizard does not download or run the installer. Run through `s51.exe` is still open. | [versioning_plan_v3_7b.md](versioning_plan_v3_7b.md) |
 | **v4.0** | **Released.** Installable 64-bit Windows build via stock NSIS. No bundled compiler. Optional pinned MinGW. Mid-install Cancel stays deferred and is not part of v4.1. | [versioning_plan_v4_0.md](versioning_plan_v4_0.md) |
-| **v4.1** | **M4 done** (tree). M5 is next. OGRE-Next wizard on Apple Silicon: pinned deps and engine, packaged patches including `ogre-apple`, SDK under `~/Library/CodeBlocks`, ordinary C++ project. The OGRE 1.x wizard is unchanged. | [versioning_plan_v4_1.md](versioning_plan_v4_1.md) |
+| **v4.1** | **Shipped (macOS)** — OGRE-Next wizard **M1**–**M5** in **v4.9**; tag `v4.1` @ `4cc6607`. **M5** reuse of existing `~/Library/CodeBlocks` SDK reported in the field. | [versioning_plan_v4_1.md](versioning_plan_v4_1.md) |
 | **v4.2** | **DONE.** The Windows Ogre wizard builds and installs OGRE `v14.6.3`, the generated project runs, and SampleBrowser runs. The four command-line tools start and wait for a source file; using them on files is v4.2.2. OGRE-Next stays macOS-only. | [versioning_plan_v4_2.md](versioning_plan_v4_2.md) |
 | **v4.2.1** | **Planning.** OGRE PRs #3823 and #3832 are merged. Assimp PR #7057 quotes the ccache launcher. The wizard and the DLL copies stay local. | [versioning_plan_v4_2_1.md](versioning_plan_v4_2_1.md) |
 | **v4.2.2** | **Planning.** Windows `Tools -> OGRE` for the v4.2 SDK: Import, the tools folder, SampleBrowser, and Install / Repair. The macOS menu is unchanged. | [versioning_plan_v4_2_2.md](versioning_plan_v4_2_2.md) |
-| **v4.3** | **DONE** on Apple Silicon. The rebuilt app shows `a[0]` as the character payload, and expression watches refresh when the program advances. Windows smoke was not run. | [versioning_plan_v4_3.md](versioning_plan_v4_3.md) |
+| **v4.3** | **Released (macOS)** — tag `v4.3` @ `e39e9ed7`; function watches + payload display; in **v4.9**. Windows smoke not run. | [versioning_plan_v4_3.md](versioning_plan_v4_3.md) |
 | **v4.4** | **In progress (release-scope cut).** Core Arduino integration implemented and principally runtime-verified on Windows; Serial Monitor functionality is deferred to v4.4.1. | [versioning_plan_v4_4.md](versioning_plan_v4_4.md) |
 | **v4.4.1** | **In progress.** Arduino Serial Monitor owned as a standalone IDE facility (steps 12A–12H); initial platform behavior uses existing console preference. | [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md) |
-| **v4.8** | **DONE.** OpenCV project wizard on the tested Apple Silicon Mac uses Homebrew OpenCV 5; §F T1–T4, T6–T9 PASS (T5 not run, T10 N/A). | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
-| **v4.9** | **COMPLETE** — Qt6 wizard on Apple Silicon; **M1**–**M9** + §G.5 (2026-12-16). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
-| **v4.9.1** | **COMPLETE** — MOC `moc` under `obj/<target>/`; acceptance §F.5 PASS (2026-12-16). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
+| **v4.7** | **Released (Windows)** — GitHub release **v4.7 Windows Ogre-Next Wizard** (Mathis); tag **`v4.7`** @ **`a303a7d`**. Modernized Windows OGRE-Next wizard / metallic light-show sample. macOS OGRE-Next remains **v4.1**. | — |
+| **v4.8** | **Released (macOS)** — tag `v4.8` @ `07215d6b`; OpenCV 5 wizard (§F T1–T4, T6–T9 PASS); superseded by public **v4.9**. | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
+| **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
+| **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 
 
 ### One-line outcomes
@@ -116,7 +117,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v3.7** | File → New → Project → MCS51 on the tested Apple Silicon Mac uses Homebrew SDCC. Build and Run opens `s51` on the generated Intel HEX image. |
 | **v3.7b** | On Windows, a detected SDCC installation is accepted. Otherwise Yes opens the official 4.6.0 x64 download page, and Next detects again. Run launches `s51.exe`. Keil and IAR are left alone. |
 | **v4.0** | A Windows user installs this IDE from one executable, launches it from the Start Menu, and uninstalls it without losing settings or projects. The compiler stays external. An optional page can add the pinned MinGW. |
-| **v4.1** | File → New → Project → OGRE-Next project on Apple Silicon checks out the pinned dependency and engine revisions, applies the packaged patches, installs the SDK under `~/Library/CodeBlocks`, and Build and Run opens the light-show window. The OGRE 1.x wizard stays separate. |
+| **v4.1** | File → New → Project → OGRE-Next project on Apple Silicon acquires the pinned revisions, applies packaged patches, installs the SDK under `~/Library/CodeBlocks`, and Build and Run opens the light-show window; **M5** can reuse an existing install without repeating clone/build. The OGRE 1.x wizard stays separate. |
 | **v4.2** | File → New → Project → Ogre project on Windows follows the v3.8 sequence for OGRE `v14.6.3` and the same patch. Build and Run shows the textured rotating head, and SampleBrowser runs. The command-line tools are installed; feeding them files is v4.2.2. The macOS wizard and OGRE-Next stay unchanged. |
 | **v4.2.1** | OGRE PRs #3823 and #3832 are merged and use `GetModuleHandleEx` for the config dialog and the two GLSupport lookups. The pinned 14.6.3 rename patch stays until that pin moves. Assimp PR #7057 puts literal quotes around the ccache path. The Windows wizard and its space-skip patch stay local. |
 | **v4.2.2** | `Tools -> OGRE` on Windows imports a 3D asset, opens the installed tools folder, launches SampleBrowser, and repairs the SDK without creating a project. The same four actions as v3.8.2. The managed `bin` is the v4.2 install. |
@@ -126,9 +127,10 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.5** | Windows Program Console **Debug** product release: GDB + inferior I/O in the IDE pane (project and standalone console); external-console fallback preserved. |
 | **v4.4** | Core Arduino wizard + build + upload integrated; Serial Monitor deferred to v4.4.1. |
 | **v4.4.1** | Standalone Arduino Serial Monitor facility integrated into the IDE (steps 12A–12H), initially using existing console preference. |
+| **v4.7** | Windows OGRE-Next New Project wizard (Mathis manual GitHub release **v4.7**); generated project builds and runs the OGRE-Next light-show window. |
 | **v4.8** | File → New → Project → OpenCV project on Apple Silicon detects or installs Homebrew OpenCV 5; Debug and Release Build/Run show the sample window (Release has no Program Console stdout by design). |
-| **v4.9** | QT4/QT5 entries removed everywhere; one Qt6 wizard on Apple Silicon (Homebrew `qtbase`); default standard Widgets sample; optional MOC configuration with pre-build `moc`. |
-| **v4.9.1** | MOC wizard keeps `mainwindow.*` at project root; `moc` writes `obj/<target>/moc_mainwindow.cpp` only; no reload spam unless that file is open. |
+| **v4.9** | Latest public Apple Silicon DMG (**tag `v4.9`**): QT4/QT5 removed; Qt6 wizard (Homebrew `qtbase`); Standard and MOC project kinds; MOC output under `obj/<target>/` (v4.9.1 behavior, no separate release). |
+| **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
 
 
 ---

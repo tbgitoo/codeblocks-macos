@@ -4,13 +4,13 @@ Detail plan for this version. Overview and status table: [versioning_plan.md](ve
 
 ---
 
-**Status: In progress** — M1–M4 done; **M5 DONE** (focus policies + docs; not committed unless requested).
+**Status: COMPLETE (macOS)** — **M1** PASS · **M2** PASS (17/17) · **M3**–**M5** DONE. Production Program Console (Run/Debug, focus policies, Environment settings) is in the Apple Silicon line through public DMG **`v4.9`** @ **`8305521138`**.
 
 ```text
   M1 Darwin PTY semantics              PASS
   M2 GDB → CB-owned PTY semantics      PASS  (17/17)
-  M3 Run → Program Console             DONE (committed)
-  M4 Debug → Program Console           DONE (committed)
+  M3 Run → Program Console             DONE
+  M4 Debug → Program Console           DONE
   M5 Preference / polish / docs        DONE
 ```
 
@@ -270,13 +270,13 @@ keyboard Ctrl-C
 |---|--------|-----------|-------------------|----------------------|
 | **1** | **PASS** | Standalone Darwin PTY proof | `src/tools/PtyProof/` — `make -C src/tools/PtyProof run` | Darwin/Unix PTY semantics: allocation; setsid+TIOCSCTTY required; process groups; stdio on slave; newline + prompt without newline; terminal echo; **VINTR**; **VEOF** without closing master; termios VINTR/VEOF; resize/SIGWINCH; CR progress; exit paths; exec failure; FD hygiene; reader stop; rapid recreate. Master after final slave close: `read`→0 (EOF). |
 | **2** | **PASS (17/17)** | Bundled GDB → CB-owned PTY | `make -C src/tools/PtyProof run-m2` (default GDB `/Applications/CodeBlocks.app/Contents/Resources/debugger/bin/gdb`; override `CB_GDB` / argv). No Terminal / holder. | See **M2 results** below. All prior M2 claim/lifetime questions **RESOLVED**. |
-| **3** | **DONE (committed)** | Run → Program Console tab | Production: `ProgramConsole` SDK + InfoPane panel + `CompilerGCC` macOS branch. Config `/console_output_mode` (`program_console` default / `terminal_app`). Settings: Environment → Console programs. | See **M3 results / lessons** below. Console Run uses pane when mode=`program_console`; Terminal when `terminal_app`; GUI targets unchanged; scrollback cleared only after successful Run launch / active session; failures keep prior output; generation safety. M1 Darwin PTY semantics for Run adapter. **No** GDB tty-claim on Run. |
+| **3** | **DONE** | Run → Program Console tab | Production: `ProgramConsole` SDK + InfoPane panel + `CompilerGCC` macOS branch. Config `/console_output_mode` (`program_console` default / `terminal_app`). Settings: Environment → Console programs. | See **M3 results / lessons** below. Console Run uses pane when mode=`program_console`; Terminal when `terminal_app`; GUI targets unchanged; scrollback cleared only after successful Run launch / active session; failures keep prior output; generation safety. M1 Darwin PTY semantics for Run adapter. **No** GDB tty-claim on Run. |
 | **4** | **DONE** | Debug → Program Console tab | Production: `BeginDebugSession` / `ActivateDebugSession` / `EndDebugSession` + `DebuggerGDB` branch. | See **M4 requirements** (all met) and **M4 implementation notes** below. Terminal.app mode unchanged (claim-off + holder). |
 | **5** | **DONE** | Preference / polish / docs | Settings UI + `README.macos.md` | `/console_output_mode` + **Run/Debug focus policies** (defaults match Win/Linux); Linux/Windows untouched; README documents Program Console; UTF-8/CR/BS noted (full ANSI still out of scope). |
 
 **Terminal.app mode** continues to use v1.x osascript + helpers + existing claim-off placement for Debug.
 
-#### Milestone 3 results / lessons (DONE — committed)
+#### Milestone 3 results / lessons (DONE)
 
 Production Run→Program Console path is in-tree and smoke-tested in the IDE (cin, focus, exit banner). Carry these lessons into M4 and any further Run polish:
 
@@ -412,7 +412,11 @@ Still open (post-M5 polish, optional):
 
 `on_silence` / `on_step_silence` remain **opt-in** for teaching or cin-heavy workflows. Document defaults + alternatives in settings + `README.macos.md`.
 
-**UI (draft):** macOS-only controls under Environment near “Console programs:” — e.g. “Program Console focus (Run):” and “Program Console focus (Debug):” combo boxes. Hidden or disabled when Console programs = Terminal.app.
+**UI (shipped):** macOS-only controls under Environment → Console programs: **Program Console focus (Run)** and **Program Console focus (Debug)** combo boxes (`env_settings.xrc`; persisted `/program_console_focus_run`, `/program_console_focus_debug` in `environmentsettingsdlg.cpp`; honoured in `programconsole.cpp`). Hidden or disabled when Console programs = Terminal.app.
+
+#### M5 implementation note (release `v4.9`)
+
+Focus policy keys, defaults (`on_launch` Run / `never` Debug), `on_silence` / `on_step_silence`, and Environment UI are present at tag **`v4.9`**. `README.macos.md` documents Program Console vs Terminal.app and debug stdout behaviour; focus option labels and honesty tooltips live in Environment settings.
 
 **Honesty constraint:** Even `on_silence` / `on_step_silence` cannot distinguish `cin` from a silent long calculation; settings text should say so briefly (“heuristic; may focus during quiet computation”).
 
