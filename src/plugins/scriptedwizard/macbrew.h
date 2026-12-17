@@ -175,6 +175,34 @@ MacBrewInstallResult TrustMacBrewFormula(const wxString& formula,
                                          const wxString& explanation,
                                          const wxString& confirmLabel);
 
+// Resolve osx-cross/avr/avr-gcc to the tap-qualified trust name (e.g. …/avr-gcc@9).
+enum MacBrewAvrGccResolveState
+{
+    MacBrewAvrGccResolveRejected = 0,
+    MacBrewAvrGccResolveBrewUnavailable = 1,
+    MacBrewAvrGccResolveFailed = 2,
+    MacBrewAvrGccResolveOk = 3
+};
+
+struct MacBrewAvrGccResolve
+{
+    int brewAccess;
+    wxString executable;
+    wxString installFormula;
+    wxString resolvedFormula;
+    int state;
+    wxString errorOutput;
+
+    MacBrewAvrGccResolve()
+        : brewAccess(MacBrewNotPresent),
+          state(MacBrewAvrGccResolveRejected)
+    {}
+};
+
+MacBrewAvrGccResolve QueryMacBrewAvrGccResolvedFormula();
+
+wxString FormatMacBrewAvrGccResolve(const MacBrewAvrGccResolve& query);
+
 #endif // __WXMAC__
 
 #endif // MACBREW_H

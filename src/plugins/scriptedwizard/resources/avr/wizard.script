@@ -205,39 +205,6 @@ function AvrMacBrewWorks()
     return AvrReportField(report, _T("access")).Matches(_T("works"));
 }
 
-function AvrMacBrewExecutable()
-{
-    return AvrReportField(Wizard.MacBrewProbe(false), _T("executable"));
-}
-
-// brew formula <tap/name> returns the Formula/*.rb path; trust must cover that file's name.
-function AvrMacResolveInstallFormula(installToken)
-{
-    local brew = AvrMacBrewExecutable();
-    if (brew.IsEmpty() || installToken.IsEmpty())
-        return _T("");
-
-    local out = IO.ExecuteAndGetOutputAndError(
-        _T("\"") + brew + _T("\" formula ") + installToken, true);
-    out = AvrTrimWhitespace(out);
-    if (out.IsEmpty())
-        return _T("");
-
-    // wxString::Find() accepts only the search string (no reverse-find argument).
-    local marker = _T("/Formula/");
-    local formulaAt = out.Find(marker);
-    if (formulaAt == -1)
-        return _T("");
-
-    local formulaFile = out.Mid(formulaAt + marker.Length(), out.Length() - (formulaAt + marker.Length()));
-    if (formulaFile.Length() > 3 && formulaFile.Right(3).Matches(_T(".rb")))
-        formulaFile = formulaFile.Mid(0, formulaFile.Length() - 3);
-    if (formulaFile.IsEmpty())
-        return _T("");
-
-    return AvrMacTap + _T("/") + formulaFile;
-}
-
 function AvrMacShowInstallFailure(report)
 {
     if (AvrReportField(report, _T("password")).Matches(_T("1")))
@@ -254,11 +221,6 @@ function AvrMacShowInstallFailure(report)
     {
         local tail = AvrReportField(report, _T("output"));
         local msg = _("Homebrew did not finish successfully. No project was created.\n\n") + tail;
-        if (tail.Find(_T("trust")) != -1)
-        {
-            msg = msg + _T("\n\n") +
-                  _("Homebrew may require trust for the versioned formula behind the avr-gcc alias (for example avr-gcc@9). Press Next again after trusting the formulae the wizard offers.");
-        }
         ShowError(msg);
         return false;
     }
@@ -307,6 +269,35 @@ function AvrMacEnsureTrust(formula)
     return AvrMacShowInstallFailure(report);
 }
 
+function AvrMacEnsureAvrGccTrusts()
+{
+    if (!AvrMacEnsureTrust(AvrMacBinutilsFormula))
+        return false;
+
+    local resolveReport = Wizard.MacBrewAvrGccResolvedFormula();
+    local resolveState = AvrReportField(resolveReport, _T("state"));
+    if (!resolveState.Matches(_T("resolved")))
+    {
+        ShowError(_("Homebrew could not resolve the AVR GCC formula from the osx-cross/avr tap.\n\n") +
+                  AvrReportField(resolveReport, _T("error")) +
+                  _("\n\nAdd the tap, then press Next again. No project was created."));
+        return false;
+    }
+
+    local resolvedGcc = AvrReportField(resolveReport, _T("resolved"));
+    if (!resolvedGcc.IsEmpty())
+    {
+        if (!AvrMacEnsureTrust(resolvedGcc))
+            return false;
+    }
+    if (!AvrMacGccFormula.Matches(resolvedGcc))
+    {
+        if (!AvrMacEnsureTrust(AvrMacGccFormula))
+            return false;
+    }
+    return true;
+}
+
 function AvrMacInstallFormula(formula, displayName)
 {
     local explanation = _("This Atmel AVR project needs ") + displayName + _T(".\n\n") +
@@ -325,20 +316,8 @@ function AvrMacOfferAcquire()
     {
         if (!AvrMacEnsureTap())
             return false;
-        if (!AvrMacEnsureTrust(AvrMacBinutilsFormula))
+        if (!AvrMacEnsureAvrGccTrusts())
             return false;
-
-        local resolvedGcc = AvrMacResolveInstallFormula(AvrMacGccFormula);
-        if (!resolvedGcc.IsEmpty())
-        {
-            if (!AvrMacEnsureTrust(resolvedGcc))
-                return false;
-        }
-        if (!AvrMacGccFormula.Matches(resolvedGcc))
-        {
-            if (!AvrMacEnsureTrust(AvrMacGccFormula))
-                return false;
-        }
 
         if (!AvrMacInstallFormula(AvrMacGccFormula, _("the AVR GCC toolchain")))
             return false;

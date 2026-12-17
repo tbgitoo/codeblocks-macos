@@ -2056,6 +2056,15 @@ SQInteger Wiz_MacBrewTrustFormula(HSQUIRRELVM v)
     return ConstructAndReturnInstance(v, FormatMacBrewInstall(result));
 }
 
+SQInteger Wiz_MacBrewAvrGccResolvedFormula(HSQUIRRELVM v)
+{
+    ExtractParams1<Wiz*> extractor(v);
+    if (!extractor.Process("Wiz::MacBrewAvrGccResolvedFormula"))
+        return extractor.ErrorMessage();
+    const MacBrewAvrGccResolve query = QueryMacBrewAvrGccResolvedFormula();
+    return ConstructAndReturnInstance(v, FormatMacBrewAvrGccResolve(query));
+}
+
 SQInteger Wiz_MacGitProbe(HSQUIRRELVM v)
 {
     // this
@@ -3050,6 +3059,7 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("MacBrewTapAdd"), Wiz_MacBrewTapAdd, _SC("Wiz::MacBrewTapAdd"));
         BindMethod(v, _SC("MacBrewFormulaTrusted"), Wiz_MacBrewFormulaTrusted, _SC("Wiz::MacBrewFormulaTrusted"));
         BindMethod(v, _SC("MacBrewTrustFormula"), Wiz_MacBrewTrustFormula, _SC("Wiz::MacBrewTrustFormula"));
+        BindMethod(v, _SC("MacBrewAvrGccResolvedFormula"), Wiz_MacBrewAvrGccResolvedFormula, _SC("Wiz::MacBrewAvrGccResolvedFormula"));
 
         BindMethod(v, _SC("MacGitProbe"), Wiz_MacGitProbe, _SC("Wiz::MacGitProbe"));
         BindMethod(v, _SC("MacGitTry"), Wiz_MacGitTry, _SC("Wiz::MacGitTry"));
