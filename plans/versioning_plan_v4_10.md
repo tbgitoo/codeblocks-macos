@@ -49,7 +49,9 @@ Evidence tags: **(S)** repository source; **(U)** user/runtime testing reported 
 
 ### A.3 Definition of DONE
 
-v4.10 is **DONE** when **M1–M8** acceptance tests pass on Apple Silicon, hardware-dependent tests are explicitly marked PASS/FAIL/SKIP, and `plans/versioning_plan.md` records **Released** or **Complete (macOS)** with tag reference.
+v4.10 **software implementation** is **DONE** when **M1–M8** **software** acceptance criteria pass on Apple Silicon and `plans/versioning_plan.md` records **Released** or **Complete (macOS)** with tag reference.
+
+**Physical hardware acceptance** is tracked separately (§G.5, §L). Each hardware-dependent check is recorded **PASS**, **FAIL**, or **SKIP**. **SKIP is not PASS.** If no suitable Mega 2560 (or equivalent) is available, upload and on-board serial verification remain **unverified** even when software milestones are complete. Shipping a build with hardware acceptance **SKIP** requires an **explicit product decision**; do not treat an untested upload path as fully hardware-validated.
 
 ---
 
@@ -200,19 +202,18 @@ Wizard and XML edits touch **`avr-gcc` only** **(P)**.
 | Mechanism | Used by | v4.10 use |
 |-----------|---------|-----------|
 | **`ttCommandsOnly`** | Arduino build | AVR **compile** must remain normal GCC build — **not** commands-only for **Build**. |
-| **`Runner` `Prepare`/`Run`** | Arduino upload on **Run** | **Preferred** for **upload** on explicit Run when upload profile configured **(§G)**. |
+| **`Runner` `Prepare`/`Run`** | Arduino upload on **Run** | **M6:** upload on explicit Run when configured **(§G)**. **M5:** block host `.elf` only — no upload yet. |
 | **`SetHostApplication`** | MCS51 **`s51`** | **Not** for AVR (no simulator in scope). |
 | Disable Run | — | Acceptable if Upload is separate menu/alias and Run is disabled with explanation **(P)**. |
 
 ### E.2.1 Locked direction **(P)**
 
 - **Build / Rebuild:** unchanged **native compile** targets producing `.elf`.
-- **Run / Build+Run on macOS AVR-managed projects:**
-  - **Must not** queue host execution of `.elf`.
-  - **Default product behaviour (P):** **Run** triggers **bootloader upload** of active target’s **`.hex`** (same user intent as Arduino **Build+Run** after build), **only** when upload metadata present and HEX exists; otherwise **clear message** in Build log / upload log — **no silent no-op**.
-  - **Alternative (open **E**):** disable Run entirely; provide **Project → Upload** only — decide in **M5** based on UX review.
+- **M5 (macOS, no upload yet):** **Run / Build+Run** must **not** queue host execution of `.elf`. If upload is not implemented or not configured, **Run** shows a **clear user-visible explanation** (Build log and/or Runner handoff) — **no silent no-op**, **no status 126**.
+- **M6:** implement **precompiled HEX upload** via existing Arduino infrastructure **(§G)**. If product UX keeps **Run** as the upload entry point **(open **E**)**, **M6** may **replace** the M5 placeholder message when upload is correctly configured and available; otherwise retain a clear message for unsupported or unconfigured targets.
+- Upload remains an **explicit user action** (Run and/or a dedicated Upload alias); never on Finish or Build alone **(§G.2)**.
 
-**Constraint:** implement via **`RunnerManager`** + project **Extensions** marker — **do not** fork a second process framework **(user requirement)**.
+**Constraint:** **M6** uses **`RunnerManager`** + project **Extensions** marker — **do not** fork a second process framework **(user requirement)**. **M5** may use Runner or an equivalent **CompilerGCC** hook only to **suppress** host execution; **M5 does not implement firmware upload**.
 
 ### E.3 Windows/Linux
 
@@ -318,9 +319,14 @@ Exact attribute names are implementation details; must be stable for **`Runner::
 
 **FQBN map (P):** v4.10 implements **atmega2560 → mega** only; other processors → upload disabled with message “not configured in v4.10”.
 
-### G.5 Hardware acceptance **(R)**
+### G.5 Software vs physical hardware acceptance **(P)**
 
-USB upload PASS requires physical **Arduino Mega 2560** (or compatible bootloader). Without hardware: mark **SKIP**; do not claim upload acceptance.
+| Tier | What it proves | Examples |
+|------|----------------|----------|
+| **A — Software implementation** | IDE constructs the right workflow without requiring a board | Correct **`.hex`** path for active target; upload **command** (G1/G2/G3 **(E)**); FQBN/MCU/port parameters; **PipedProcess** lifecycle; Upload log + exit status; **`ArduinoUploadMonitorCoordinator`**; no fuse/lock/bootloader programming in upload path |
+| **B — Physical hardware** | A real device accepted firmware and ran it | Successful upload to **Mega 2560–class** USB bootloader; firmware runs on **ATmega2560**; Serial Monitor **TX/RX** with the board after upload |
+
+Record every **B** test as **PASS**, **FAIL**, or **SKIP**. **SKIP must never be reported as PASS.** Software tier **A** can be complete while **B** is **SKIP**; publication then requires an explicit product decision (§A.3, §O).
 
 ---
 
@@ -354,12 +360,12 @@ File → New → Project → AVR Project
     +-- Existing: path, compiler page (avr-gcc), processor page
     |
     +-- SetupProject (unchanged templates & post-build contract)
-    |       Extensions: avr/managed + upload metadata (Mega 2560 case)
+    |       Extensions: macOS managed marker (M5); upload metadata Mega 2560 (M6)
     |
     v
 Build  → avr-gcc via configured global profile → bin/*/avr.hex + artifacts
-Run    → Runner upload (explicit) — NOT avr.elf
-Monitor → existing Arduino Serial Monitor facility
+Run    → M5: NOT avr.elf (explanation if upload N/A); M6: Runner upload when configured
+Monitor → existing Arduino Serial Monitor facility (independent of project type)
 ```
 
 ---
@@ -368,16 +374,16 @@ Monitor → existing Arduino Serial Monitor facility
 
 Sequential: **do not start milestone N+1 until N is accepted.**
 
-### M1 — Freeze AVR wizard contract **(R)**
+### M1 — Freeze AVR wizard contract **(S)+(U)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Document generated `.cbp` shape, defaults, post-build, and failure modes on macOS today. |
+| **Objective** | Freeze the generated AVR project contract: sources, compiler options, target types, post-build commands, firmware artifacts, and macOS failure modes explained by the tree. |
 | **Reuse** | Existing wizard only. |
-| **Files** | `plans/` notes only; optional checklist in this doc §B. |
-| **Boundary** | No functional code changes. |
-| **Acceptance** | Written contract signed off; reproduce **126** Run and **srec_cat** miss **(U)** on clean machine. |
-| **Stop** | If template must change to build at all — escalate before M2. |
+| **Files** | `plans/` documentation only (this doc §B–§C). |
+| **Boundary** | Investigation and documentation only — **no** functional code changes. |
+| **Acceptance** | **(1)** Recorded **(U)** evidence accepted for Run **status 126** and missing **`srec_cat`** post-build failure — **do not** require deliberately breaking a working install or re-enacting those failures on a clean machine. **(2)** **(S)** source inspection shows **why** each failure occurs (`ttNative` + `.elf`; default **Ext** + `srec_cat` steps). **(3)** Contract frozen in §B.2 (compiler id, templates, defaults, post-build, artifacts). **(4)** Repeat runtime experiments **only** if inspection reveals a **material contradiction** or **missing evidence**. |
+| **Stop** | If the frozen contract shows the template cannot build even with a correctly configured toolchain — escalate before M2 (not merely missing external tools). |
 
 ### M2 — Toolchain detection & Homebrew acquisition **(R)**
 
@@ -411,51 +417,56 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Acceptance** | **(R)** artifact list matches §B.1; post-build exit 0. |
 | **Stop** | Template/post-build defect — fix only with demonstrated bug, not redesign. |
 
-### M5 — Correct AVR Run behaviour **(R)**
+### M5 — Correct AVR Run behaviour (no ELF on host) **(R)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | No native execution of `avr.elf` on macOS. |
-| **Reuse** | `RunnerManager` dispatch **(S)** `CompilerGCC`; pattern from Arduino **(S)**. |
-| **Files** | `avr/wizard.script` (Extensions), possibly `plugins/arduino/*Runner*`, `compilergcc` only if required for enablement **(R)** inspect first. |
-| **Boundary** | Do not change Program Console. |
-| **Acceptance** | **(R)** Run does not execute ELF; user-visible message or upload handoff per §E.2.1. |
-| **Stop** | If Runner coupling is unsafe for non-AVR projects — tighten `Accepts`. |
+| **Objective** | Prevent native execution of **`avr.elf`** on macOS; preserve normal AVR **compile/link** (Build unchanged). |
+| **Reuse** | **`CompilerGCC`** Run path and/or **`RunnerManager`** only as needed to **suppress** host launch **(S)** — **not** Arduino upload yet. |
+| **Files** | `avr/wizard.script` (minimal macOS markers if required for dispatch), `compilergcc` only if inspection shows it is required for suppression **(R)**. **No** `plugins/arduino/` upload implementation in M5. |
+| **Boundary** | **No** firmware upload. **No** Program Console changes. |
+| **Acceptance** | **(R)** Run / Build+Run never executes `.elf` (no **126**). **(R)** When upload is **not** available (M5 default), user sees a **clear explanation** instead of host execution. **(R)** Build still produces `.elf` / `.hex` as today. |
+| **Stop** | If the only safe fix requires upload logic — **stop** and narrow M5 scope; upload belongs in **M6**. |
 
 ### M6 — Firmware upload (Mega 2560 USB) **(R)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Upload `bin/*/avr.hex` via reused upload infrastructure. |
-| **Reuse** | `PipedProcess`, Upload log, monitor coordinator, `arduino-cli` discovery **(S)**. |
-| **Files** | `src/plugins/arduino/` (Runner extension or sibling runner), `avr/wizard.script` metadata. |
-| **Boundary** | No ISP; no Arduino CLI compile. |
-| **Acceptance** | **(R)** hardware PASS on Mega 2560; **(R)** failure logs exit code; port busy handled. |
-| **Stop** | **(E)** fails — document fallback **G1** vs **G2** before coding. |
+| **Objective** | Upload precompiled **`bin/*/avr.hex`** via reused **v4.4** infrastructure; integrate with AVR **Run** when that remains the accepted UX **(open **E**)**. |
+| **Reuse** | `PipedProcess`, Arduino Upload log, monitor coordinator, `arduino-cli` board/port discovery **(S)**. |
+| **Files** | `src/plugins/arduino/` (Runner extension or sibling runner), `avr/wizard.script` upload **Extensions** metadata. |
+| **Boundary** | No ISP; no Arduino CLI **compile**. Explicit user action before upload. **G1 vs G2** remains **(E)** until experiment — do not lock prematurely. |
+| **Acceptance — software (A)** | **(R)** Correct HEX path, command construction, board/MCU/port parameters, process lifecycle, error reporting, monitor port coordination, no fuse/lock/bootloader programming in upload path. |
+| **Acceptance — hardware (B)** | Record **PASS**, **FAIL**, or **SKIP** for upload to compatible **Mega 2560** and on-board execution. **SKIP ≠ PASS.** |
+| **Interaction with M5** | When upload is configured and available, **replace** M5’s placeholder explanation with real upload behaviour; keep clear messages for unsupported/unconfigured targets. |
+| **Stop** | **(E)** for transport choice blocks implementation — document outcomes; do not guess **G1** vs **G2**. |
 
 ### M7 — Serial Monitor **(R)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | User opens existing Serial Monitor; TX/RX after upload. |
+| **Objective** | AVR users access the **existing** standalone Serial Monitor; upload coordination unchanged. |
 | **Reuse** | `ArduinoSerialMonitorPane` **(S)**. |
-| **Files** | Ideally none; optional wizard text. |
-| **Acceptance** | **(R)** monitor works while AVR project open; upload+reconnect policy unchanged from Arduino **(S)**. |
+| **Files** | Ideally none; optional wizard hint text. |
+| **Acceptance — software (A)** | **(R)** `View → Arduino Serial Monitor` works with an AVR project open (no duplicate pane); monitor session independent of project type; upload coordinator hooks from **M6** unchanged from Arduino **(S)**. |
+| **Acceptance — hardware (B)** | **(R)** TX/RX with firmware on a physical board after upload — **PASS** / **FAIL** / **SKIP** (SKIP ≠ PASS). |
 | **Stop** | None. |
 
 ### M8 — Regression & repeat-run **(R)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | No regressions; second wizard run uses existing toolchain. |
+| **Objective** | No regressions; second wizard run uses existing toolchain; release record includes hardware tier status. |
 | **Reuse** | Full stack. |
 | **Files** | — |
-| **Acceptance** | Arduino wizard **unchanged** **(R)**; SDCC/D/Qt6 spot-check **(R)**; Windows AVR wizard smoke **(R)** if XML touched. |
-| **Stop** | Any cross-wizard regression blocks release. |
+| **Acceptance** | Arduino wizard **unchanged** **(R)**; SDCC/D/Qt6 spot-check **(R)**; Windows AVR wizard smoke **(R)** if XML touched; **M6/M7 hardware (B)** outcomes documented as PASS/FAIL/SKIP in plan or release notes. |
+| **Stop** | Any cross-wizard regression blocks release. Hardware **SKIP** does not block **software** completion but blocks claiming full hardware validation without product sign-off (§A.3). |
 
 ---
 
 ## L. Acceptance criteria (product)
+
+### L.1 Software implementation (tier A)
 
 On Apple Silicon, a user can:
 
@@ -464,18 +475,28 @@ On Apple Silicon, a user can:
 3. Obtain working **GNU GCC Compiler for AVR** without manual executable directory editing.
 4. Generate ordinary AVR C project (default templates).
 5. **Build** successfully (default artifacts).
-6. **Never** execute AVR firmware as native macOS program.
-7. **Upload** prebuilt **`.hex`** to compatible **Mega 2560** **(R)** hardware.
-8. Open **Arduino Serial Monitor** (standalone menu).
+6. **Never** execute AVR firmware as a native macOS program (**M5+**).
+7. Trigger upload only by **explicit** action; when **M6** is complete, software path uses correct **`.hex`**, command, port, and lifecycle **(R)**.
+8. Open **Arduino Serial Monitor** (standalone menu) while an AVR project is open.
 9. Repeat without reinstalling.
 
-**Also verify:**
+**Also verify (software):**
 
 - Arduino wizard unchanged **(R)**.
-- Serial Monitor behaviour unchanged **(R)**.
+- Serial Monitor **implementation** unchanged **(R)**.
 - Valid pre-existing AVR profile preserved **(R)**.
 - Windows/Linux AVR unchanged **(R)**.
 - No fuse/bootloader programming in upload path **(R)**.
+
+### L.2 Physical hardware (tier B)
+
+Recorded separately — **PASS**, **FAIL**, or **SKIP** (§G.5):
+
+- Upload succeeds on a compatible **Arduino Mega 2560** (or equivalent USB-bootloader board).
+- Firmware runs on the **ATmega2560** application MCU.
+- Serial Monitor communicates with the board after upload.
+
+If tier **B** is **SKIP**, tier **A** may still be complete; do **not** describe the product as hardware-validated for upload until **B** is **PASS** or product explicitly accepts **SKIP** (§A.3).
 
 ---
 
@@ -488,7 +509,7 @@ On Apple Silicon, a user can:
 | `src/plugins/scriptedwizard/resources/avr/wizard.script` | M2–M6 |
 | `src/plugins/scriptedwizard/resources/avr/wizard.xrc` | M2 |
 | `src/plugins/compilergcc/resources/compilers/compiler_avr-gcc.xml` | M3 |
-| `src/plugins/arduino/ArduinoRunner.*` or new `Avr*Runner*` | M5–M6 |
+| `src/plugins/arduino/ArduinoRunner.*` or new `Avr*Runner*` | **M6 only** (upload); M5 may touch `compilergcc` / wizard markers only |
 | `README.macos.md` (AVR toolchain + trust note) | M8 |
 | `plans/versioning_plan.md` | Release index |
 
@@ -508,7 +529,7 @@ On Apple Silicon, a user can:
 | Exact `brew` trust/tap CLI wiring | **Open (E)** M2 |
 | Exact osx-cross formula names / meta package | **Open (E)** M2 |
 | G2 vs G1 upload command | **Open (E)** before M6 |
-| Run = upload vs disabled Run + menu only | **Open (E)** M5 UX |
+| Run = upload vs Upload menu only (after M5 safe block) | **Open (E)** M6 UX |
 
 ---
 
@@ -517,7 +538,7 @@ On Apple Silicon, a user can:
 1. Cannot satisfy Homebrew trust/install policy without violating “no silent trust”.
 2. `arduino-cli` cannot upload external HEX and **avrdude** path would duplicate large Arduino CLI surface — reassess scope.
 3. Any change forces new compiler definition — **stop** (violates constraint).
-4. Hardware upload untestable — ship with **BUILD+MONITOR** acceptance only and upload marked **experimental** (requires explicit product decision).
+4. Hardware tier **B** **SKIP** — software tier **A** may still ship; upload/on-board serial remain **unverified** until **PASS** or explicit product acceptance of **SKIP** (§A.3, §G.5). Do not label upload **hardware-validated** when **B** is **SKIP**.
 
 ---
 
