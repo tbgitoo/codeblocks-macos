@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: Planning.**
+**Status: Planning — M1 ACCEPTED (2026-12-17).** M2+ not started.
 
 **Do not commit**
 
@@ -74,7 +74,7 @@ On Apple Silicon, after manual configuration of the AVR compiler executable dire
 | Area | Source | Contract |
 |------|--------|----------|
 | Wizard entry | **(S)** `config.script` | `RegisterWizard(… "avr" …)` all platforms. |
-| Compiler page | **(S)** `avr/wizard.script` | `AddCompilerPage(_("GNU AVR GCC Compiler"), _T("avr*"), …)` |
+| Compiler page | **(S)** `avr/wizard.script` | `AddCompilerPage(..., _T("avr*"), false, true)` → **avr-gcc** profile; compiler change disabled, settings allowed |
 | Templates | **(S)** `avr/files/main.c`, fuse variants | Minimal sample; no redesign in v4.10. |
 | Default artifact checkboxes | **(S)** `avr/wizard.xrc` | **Hex, Map, Ext (fuse/lock/sig), Lss** default **on** → default project **requires** `srec_cat` for fuse extraction (**§C.2**). |
 | Post-build commands | **(S)** `wizard.script` `SetupProject` | `srec_cat` on `.fuse` Intel hex for `.lfs`/`.hfs`/`.efs` when fuse bytes exist. |
@@ -85,6 +85,129 @@ On Apple Silicon, after manual configuration of the AVR compiler executable dire
 - **`avr-gcc`** not in Homebrew **core**; **osx-cross/avr** tap provides toolchain.
 - `brew tap osx-cross/avr` succeeded; install failed until user **trusted** third-party formulae (**avr-gcc@9**, **avr-binutils**) **(U)**.
 - **SRecord** available as Homebrew formula **`srecord`** (supplies **`srec_cat`**) **(U)**.
+
+### B.4 M1 — Frozen project-generation contract **(S)**
+
+Investigation date: **2026-12-17**. Scope: `src/plugins/scriptedwizard/resources/avr/` + `compiler_avr-gcc.xml` + `CompilerGCC::RunActiveProjectAfterPrepare` **(S)**. No source edits.
+
+#### B.4.1 Wizard flow (project kind)
+
+| Step | Source | Content |
+|------|--------|---------|
+| Menu | `config.script` | `RegisterWizard(wizProject, "avr", … "Embedded Systems")` |
+| Pages | `wizard.script` `BeginWizard` | Intro → **Project path** → **Compiler** (`AddCompilerPage(_("GNU AVR GCC Compiler"), "avr*", /*allowCompilerChange=*/false, /*allowConfigChange=*/true)`) → **`processorChoice`** (`wizard.xrc`) |
+| Omitted | `wizard.script` L42 | `programmerChoice` page **not** registered (script handlers exist but unused) |
+| Finish hooks | Scripted wizard SDK | `GetGeneratedFile` → sources; `SetupProject` → options, post-build, targets |
+
+Processor persistence: `ConfigManager` `/avr_project_wizard/processor` stores combobox **index** on leave (`wizard.script` L79).
+
+#### B.4.2 Processor page defaults (`wizard.xrc`) **(S)**
+
+| Control | Default | Notes |
+|---------|---------|-------|
+| `comboboxProc` | First item **`at43usb320`** (unless saved index) | **(U)** acceptance tests used **`atmega2560`** selected manually — **v4.10 build/upload reference MCU**, not the UI default. |
+| `checkboxF_CPU` | **On** | `textctrlF_CPU` = **`16000000UL`** |
+| `checkboxMap` | **On** | Linker `-Wl,-Map=…​.map,--cref` |
+| `checkboxHex` | **On** | Intel HEX pipeline |
+| `checkboxExt` | **On** | Fuse/lock/sig + **`fuse.c`** template |
+| `checkboxLss` | **On** | `avr-objdump` listing |
+| `checkboxSrec` / `checkboxBin` | Off | |
+| `checkboxAvrSize` | Off | macOS uses plain `avr-size` (not WinAVR `--mcu`) |
+| `checkboxExtMem` | Off | Default ext mem address `0x801100` in UI only |
+
+#### B.4.3 Generated sources (`GetGeneratedFile`) **(S)**
+
+| Index | Condition | Output |
+|-------|-----------|--------|
+| 0 | Always | **`main.c`** from `avr/files/main.c` |
+| 1 | `AvrExt` true | **`fuse.c`** from fuse table for `Processor`: **`atmega2560`** → `FuseExt.c` (`FUSES` with LOW/HIGH/EXTENDED defaults) |
+
+With default **Ext** on, every new project includes **`fuse.c`** for MCUs with known fuse layout; MCUs with `[]` or `[BYTE0]` may warn and skip fuse file.
+
+#### B.4.4 Project/target compiler settings (`SetupProject`) **(S)**
+
+- **Project ID:** user-selected; must match `avr*` (typically **`avr-gcc`**, display name **GNU GCC Compiler for AVR**).
+- **All targets:** `WarningsOn` → **`-Wall`** (inherits `avr*`).
+- **Project:** `-mmcu=<Processor>`; if F_CPU on → `-DF_CPU=<value>`.
+- **Linker:** `-mmcu=<Processor>`; if Map on → `-Wl,-Map=$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME).map,--cref`.
+- **Variable:** `MCU` = processor string (project custom var).
+
+**Debug target:** `ttNative`, output **`bin/Debug/<ProjectName>.elf`**, `DebugSymbolsOn` → **`-g`**.
+
+**Release target:** `ttNative`, output **`bin/Release/<ProjectName>.elf`**, `OptimizationsOn` (AVR/GCC path in `common_functions.script`).
+
+**No** `Extensions` node, **no** host application, **no** `SetRunHostApplicationInTerminal` — AVR projects are **not** Arduino-managed and **no** `cbRunner` accepts them today **(S)** `ArduinoRunner::Accepts`.
+
+#### B.4.5 Post-build order (default checkboxes, `AvrHex` + `AvrExt`, MCU with `[LOW:HIGH:EXTENDED]`)
+
+Commands are **project-level** `AddCommandsAfterBuild` **(S)** `directcommands.cpp` (run after link, expanded macros):
+
+1. `avr-objdump -h -S $(TARGET_OUTPUT_FILE) > …​.lss` *(if Lss)*
+2. `avr-objcopy` → **`.hex`** (flash image, sections eeprom/fuse/lock/signature removed from flash hex)
+3. `avr-objcopy` → **`.eep`**
+4. `avr-objcopy` → **`.lock`**, **`.sig`**, **`.fuse`** *(if Ext)*
+5. **`srec_cat`** → **`.lfs`**, **`.hfs`**, **`.efs`** *(if Ext + fuse layout; **atmega2560**)*
+
+**Toolchain on PATH:** `avr-gcc`, `avr-g++`, `avr-objcopy`, `avr-objdump`; **`srec_cat`** for step 5. Profile XML does not list extra search paths on non-Windows except **`/usr` fallback** **(S)** `compiler_avr-gcc.xml`.
+
+#### B.4.6 Firmware artifact contract (default UI + **atmega2560**, project basename `<name>`)
+
+| Artifact | Mechanism |
+|----------|-----------|
+| `bin/<Target>/<name>.elf` | Link output |
+| `bin/<Target>/<name>.map` | Linker map option |
+| `bin/<Target>/<name>.lss` | Post-build objdump |
+| `bin/<Target>/<name>.hex` | Post-build objcopy |
+| `bin/<Target>/<name>.eep` | Post-build objcopy |
+| `bin/<Target>/<name>.lock`, `.sig`, `.fuse` | Post-build objcopy |
+| `bin/<Target>/<name>.lfs`, `.hfs`, `.efs` | Post-build **srec_cat** |
+
+**(U)** evidence with project name **`avr`** matches this layout under **`bin/Debug/`**.
+
+#### B.4.7 Reference acceptance scenario (v4.10)
+
+For milestone **M4+** documentation, the **reference wizard choices** are:
+
+- Processor **`atmega2560`**
+- Compiler **`avr-gcc`** with valid master path
+- Default artifact checkboxes unchanged
+- Project title **`avr`** (or any basename; artifacts use `$(TARGET_OUTPUT_BASENAME)`)
+
+This is **not** the same as blindly clicking through with default processor **`at43usb320`** (different `-mmcu`, fuse template, and possibly no `srec_cat` steps if fuse class differs).
+
+### B.5 M1 — Runtime evidence vs source **(S)+(U)**
+
+| Observation **(U)** | Source explanation **(S)** | Accepted |
+|---------------------|---------------------------|----------|
+| **Compile/link succeed** with configured `avr-gcc` | Normal `ttNative` GCC build; `-mmcu`, `-Wall`, `-g`/Release opts | Yes |
+| **Post-build fails** when `srec_cat` missing | Default **Ext** + **atmega2560** adds `pb_lfshex`/`hfs`/`efs` invoking **`srec_cat`** by bare name on PATH; failure occurs **after** objcopy steps | Yes |
+| **Run → status 126** executing `.elf` | `SetTargetType(ttNative)` + empty host app → `CompilerGCC` queues **absolute output `.elf`** as launch target (`compilergcc.cpp` ~L2668–L2690, L2742); AVR ELF is not Mach-O → OS rejects execution (**126** typical) | Yes |
+| No Runner intercept | `ArduinoRunner::Accepts` requires `arduino/managed`; AVR wizard writes **no** Extensions | Yes |
+
+No contradictory **(S)** evidence found that would require re-running the failures **(U)**.
+
+### B.6 M1 — Material inconsistencies / non-blockers
+
+| Item | Severity | Notes |
+|------|----------|-------|
+| UI default MCU **at43usb320** vs **(U)** / v4.10 reference **atmega2560** | **Documentation** | Not a generator bug; v4.10 tests must **select** Mega2560 (or document chosen MCU). |
+| Hex checkbox label “.eep.**hex**” vs output **`.eep`** | **Cosmetic** | `wizard.xrc` tooltip/label vs `wizard.script` filenames. |
+| Manual compiler path required on macOS today | **Known gap → M3** | `compiler_avr-gcc.xml` lacks Homebrew `bin` search **(S)**; outside M1 scope. |
+| Template cannot build **without** external toolchain | **Not a stop** | **(U)** confirmed build with tools; missing tools are environment gaps (**M2**), not template defects. |
+
+**Stop condition (M1):** not triggered — frozen contract is buildable with configured toolchain + `srec_cat` on PATH.
+
+### B.7 M1 acceptance record
+
+| Criterion | Result |
+|-----------|--------|
+| **(U)** evidence accepted (126, missing `srec_cat`) | **PASS** — not re-enacted |
+| **(S)** explains each failure mode | **PASS** — §B.5 |
+| Contract frozen in §B.2, §B.4 | **PASS** |
+| Material contradictions | **None blocking** — §B.6 |
+| Source/code changes | **None** (M1 boundary) |
+
+**M1 status: ACCEPTED.** Next milestone: **M2** (not started).
 
 ---
 
@@ -374,16 +497,16 @@ Monitor → existing Arduino Serial Monitor facility (independent of project typ
 
 Sequential: **do not start milestone N+1 until N is accepted.**
 
-### M1 — Freeze AVR wizard contract **(S)+(U)**
+### M1 — Freeze AVR wizard contract — **ACCEPTED (2026-12-17)** **(S)+(U)**
 
 | Field | Content |
 |-------|---------|
 | **Objective** | Freeze the generated AVR project contract: sources, compiler options, target types, post-build commands, firmware artifacts, and macOS failure modes explained by the tree. |
 | **Reuse** | Existing wizard only. |
-| **Files** | `plans/` documentation only (this doc §B–§C). |
+| **Files** | `plans/versioning_plan_v4_10.md` §B.4–§B.7 (this document only). |
 | **Boundary** | Investigation and documentation only — **no** functional code changes. |
-| **Acceptance** | **(1)** Recorded **(U)** evidence accepted for Run **status 126** and missing **`srec_cat`** post-build failure — **do not** require deliberately breaking a working install or re-enacting those failures on a clean machine. **(2)** **(S)** source inspection shows **why** each failure occurs (`ttNative` + `.elf`; default **Ext** + `srec_cat` steps). **(3)** Contract frozen in §B.2 (compiler id, templates, defaults, post-build, artifacts). **(4)** Repeat runtime experiments **only** if inspection reveals a **material contradiction** or **missing evidence**. |
-| **Stop** | If the frozen contract shows the template cannot build even with a correctly configured toolchain — escalate before M2 (not merely missing external tools). |
+| **Acceptance** | **PASS** — see §B.7. **(U)** evidence accepted; **(S)** causal chain documented in §B.5; full contract in §B.4; no blocking inconsistencies (§B.6). |
+| **Stop** | **Not triggered** — template builds with configured toolchain **(U)**. |
 
 ### M2 — Toolchain detection & Homebrew acquisition **(R)**
 
