@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 ACCEPTED (2026-12-18). M4 PASS (2026-12-18). M5 IMPLEMENTED (2026-12-18)** — **(U)** acceptance pending. Next: **M6**.
+**Status: M1–M5 ACCEPTED. M6 IMPLEMENTED (2026-12-18)** — software **(A)** / hardware **(B)** acceptance **(U)** pending. Next: **M7**.
 
 **Do not commit**
 
@@ -290,7 +290,30 @@ Reference scenario §B.4.7: wizard-generated project **`avr2`**, **ATmega2560**,
 | Fallback if Runner not selected | `CompilerGCC::RunActiveProjectAfterPrepare` — macOS guard before host `.elf` launch. |
 | Wizard project marker | `avr/wizard.script` — `project.AddToExtensions("avr/macos_managed:value=true")` on macOS only; `Accepts()` also matches **avr-gcc** targets for pre-marker projects. |
 
-**M5 status: IMPLEMENTED (2026-12-18) — acceptance §K M5 not yet run on device (R).**
+**M5 implementation: ACCEPTED** — acceptance §B.15.
+
+### B.15 M5 acceptance record **(U)**
+
+| Criterion | Result |
+|-----------|--------|
+| **Run** does not execute **`.elf`** on macOS (no status **126**) **(U)** | **PASS** |
+| **Build and run** after successful build — same safe behaviour **(U)** | **PASS** |
+| Build log shows clear explanation (upload not yet available) **(U)** | **PASS** |
+| **Build** still produces **`.elf`** / **`.hex`** and related artifacts **(U)** | **PASS** (unchanged from M4) |
+
+**M5 status: ACCEPTED (2026-12-18).**
+
+### B.16 M6 implementation record (source)
+
+| Deliverable | Location |
+|-------------|----------|
+| Upload transport **(G2)** | `arduino-cli upload -b <fqbn> -p <port> -i <hex>` — confirmed **`--input-file`** **(E)**. |
+| **`AvrFirmwareUploadRunner`** | `AvrFirmwareUploadRunner.{h,cpp}` — macOS only; board list via **`arduino_cli_shared`**; **Arduino Upload** log + **`ArduinoUploadMonitorCoordinator`**. |
+| Runner split with M5 | `AvrFirmwareRunner` declines when **`avr/upload@fqbn`** set; upload runner id **`org.codeblocks.avr.firmware.upload`**. |
+| Wizard metadata | `avr/wizard.script` — **atmega2560** → **`arduino:avr:mega`** + HEX macro template in **Extensions**. |
+| Shared board match | `CollectBoardUploadCandidatesForFqbn` in **`arduino_cli_shared.*`**. |
+
+**M6 status: IMPLEMENTED (2026-12-18)** — tier **(A)** / **(B)** not yet recorded **(U)**.
 
 ---
 
@@ -633,8 +656,8 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Reuse** | **`CompilerGCC`** Run path and/or **`RunnerManager`** only as needed to **suppress** host launch **(S)** — **not** Arduino upload yet. |
 | **Files** | `avrfirmwarerunner.{h,cpp}`, `compilergcc.{h,cpp}`, `avr/wizard.script`. **No** `plugins/arduino/` upload. |
 | **Boundary** | **No** firmware upload. **No** Program Console changes. |
-| **Acceptance** | **(R)** Run / Build+Run never executes `.elf` (no **126**). **(R)** When upload is **not** available (M5 default), user sees a **clear explanation** instead of host execution. **(R)** Build still produces `.elf` / `.hex` as today. |
-| **Status** | **IMPLEMENTED (2026-12-18)** — §B.14; **(U)** acceptance pending. |
+| **Acceptance** | **PASS** — §B.15 **(U)** Run / Build+Run blocked with explanation; no **126**; build unchanged. |
+| **Status** | **ACCEPTED (2026-12-18).** |
 | **Stop** | **Not triggered**. |
 
 ### M6 — Firmware upload (Mega 2560 USB) **(R)**
@@ -648,7 +671,8 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Acceptance — software (A)** | **(R)** Correct HEX path, command construction, board/MCU/port parameters, process lifecycle, error reporting, monitor port coordination, no fuse/lock/bootloader programming in upload path. |
 | **Acceptance — hardware (B)** | Record **PASS**, **FAIL**, or **SKIP** for upload to compatible **Mega 2560** and on-board execution. **SKIP ≠ PASS.** |
 | **Interaction with M5** | When upload is configured and available, **replace** M5’s placeholder explanation with real upload behaviour; keep clear messages for unsupported/unconfigured targets. |
-| **Stop** | **(E)** for transport choice blocks implementation — document outcomes; do not guess **G1** vs **G2**. |
+| **Status** | **IMPLEMENTED (2026-12-18)** — §B.16; **G2** chosen; **(A)/(B)** pending **(U)**. |
+| **Stop** | **Not triggered** — **G2** validated via `arduino-cli upload -h`. |
 
 ### M7 — Serial Monitor **(R)**
 

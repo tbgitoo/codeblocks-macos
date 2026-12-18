@@ -1169,6 +1169,12 @@
 		<Unit filename="plugins/arduino/arduino.h">
 			<Option target="Arduino" />
 		</Unit>
+		<Unit filename="plugins/arduino/AvrFirmwareUploadRunner.cpp">
+			<Option target="arduino" />
+		</Unit>
+		<Unit filename="plugins/arduino/AvrFirmwareUploadRunner.h">
+			<Option target="arduino" />
+		</Unit>
 		<Unit filename="plugins/arduino/ArduinoRunner.cpp">
 			<Option target="Arduino" />
 		</Unit>

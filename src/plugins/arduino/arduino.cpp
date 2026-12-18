@@ -77,9 +77,15 @@ void ArduinoPlugin::OnAttach()
         Manager::Get()->ProcessEvent(evtAdd);
 
         m_runner.SetUploadLogIndex(m_uploadLogIndex);
+#ifdef __WXMAC__
+        m_avrUploadRunner.SetUploadLogIndex(m_uploadLogIndex);
+#endif
     }
 
     m_runner.SetUploadMonitorCoordinator(this);
+#ifdef __WXMAC__
+    m_avrUploadRunner.SetUploadMonitorCoordinator(this);
+#endif
 
     RunnerManager* runnerManager = Manager::Get()->GetRunnerManager();
     if (!runnerManager)
@@ -88,6 +94,12 @@ void ArduinoPlugin::OnAttach()
     m_runnerRegistered = runnerManager->RegisterRunner(&m_runner);
     if (!m_runnerRegistered && Manager::Get()->GetLogManager())
         Manager::Get()->GetLogManager()->Log(_("ArduinoRunner registration failed"));
+
+#ifdef __WXMAC__
+    m_avrUploadRunnerRegistered = runnerManager->RegisterRunner(&m_avrUploadRunner);
+    if (!m_avrUploadRunnerRegistered && Manager::Get()->GetLogManager())
+        Manager::Get()->GetLogManager()->Log(_("AvrFirmwareUploadRunner registration failed"));
+#endif
 }
 
 void ArduinoPlugin::OnRelease(bool appShutDown)
@@ -104,12 +116,27 @@ void ArduinoPlugin::OnRelease(bool appShutDown)
 
     m_runnerRegistered = false;
 
+#ifdef __WXMAC__
+    if (runnerManager && m_avrUploadRunnerRegistered)
+    {
+        const bool ok = runnerManager->UnregisterRunner(&m_avrUploadRunner);
+        if (!ok && Manager::Get()->GetLogManager())
+            Manager::Get()->GetLogManager()->Log(_("AvrFirmwareUploadRunner unregistration failed"));
+    }
+    m_avrUploadRunnerRegistered = false;
+    m_avrUploadRunner.SetUploadMonitorCoordinator(nullptr);
+#endif
+
     m_runner.SetUploadMonitorCoordinator(nullptr);
     m_uploadCoord = UploadCoordinationState{};
 
     // Do not remove the log tab while an Upload is still active; the async
     // PipedProcess event handler will still append output until terminated.
-    if (m_uploadLog && !m_runner.IsUploadActive())
+    if (m_uploadLog && !m_runner.IsUploadActive()
+#ifdef __WXMAC__
+        && !m_avrUploadRunner.IsUploadActive()
+#endif
+        )
     {
         CodeBlocksLogEvent evtRemove(cbEVT_REMOVE_LOG_WINDOW, m_uploadLog);
         Manager::Get()->ProcessEvent(evtRemove);

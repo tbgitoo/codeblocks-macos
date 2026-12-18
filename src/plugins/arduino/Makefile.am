@@ -12,6 +12,7 @@ libarduino_la_LIBADD = ../../sdk/libcodeblocks.la $(WX_LIBS)
 
 libarduino_la_SOURCES = \
 	arduino.cpp \
+	AvrFirmwareUploadRunner.cpp \
 	ArduinoRunner.cpp \
 	arduino_cli_shared.cpp \
 	ArduinoMonitorProcess.cpp \
@@ -20,6 +21,7 @@ libarduino_la_SOURCES = \
 
 noinst_HEADERS = \
 	arduino.h \
+	AvrFirmwareUploadRunner.h \
 	ArduinoRunner.h \
 	ArduinoUploadMonitorCoordinator.h \
 	arduino_cli_shared.h \

@@ -24,7 +24,9 @@ public:
 
     /// Shared guard for CompilerGCC when no Runner was selected.
     static bool ProjectTargetsAvrFirmware(const cbProject* project);
+    static bool ProjectHasAvrUploadFqbn(const cbProject* project);
     static void LogMacAvrRunBlocked(cbRunnerLog* log);
+    static void LogMacAvrUploadUnavailable(cbRunnerLog* log);
 };
 
 #endif // __WXMAC__

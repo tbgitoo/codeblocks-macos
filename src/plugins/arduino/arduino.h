@@ -11,6 +11,10 @@
 #include "ArduinoRunner.h"
 #include "ArduinoUploadMonitorCoordinator.h"
 
+#ifdef __WXMAC__
+#include "AvrFirmwareUploadRunner.h"
+#endif
+
 #include <cstdint>
 
 class ArduinoSerialMonitorPane;
@@ -60,6 +64,11 @@ private:
     uint64_t m_uploadCoordNextGeneration = 0;
     ArduinoRunner m_runner;
     bool m_runnerRegistered = false;
+
+#ifdef __WXMAC__
+    AvrFirmwareUploadRunner m_avrUploadRunner;
+    bool m_avrUploadRunnerRegistered = false;
+#endif
 
     // Dedicated tab under "Logs & others" for asynchronous Arduino Upload output.
     TextCtrlLogger* m_uploadLog = nullptr;

@@ -92,7 +92,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.8** | **Released (macOS)** — tag `v4.8` @ `07215d6b`; OpenCV 5 wizard (§F T1–T4, T6–T9 PASS); superseded by public **v4.9**. | [versioning_plan_v4_8.md](versioning_plan_v4_8.md) |
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
-| **v4.10** | **In progress (macOS).** **M1–M4 PASS** **(U)**; **M5 IMPLEMENTED** (AVR Run blocked on macOS via Runner); **M6+** (upload, monitor) open. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
+| **v4.10** | **In progress (macOS).** **M1–M5 ACCEPTED** **(U)**; **M6 IMPLEMENTED** (Mega-class HEX upload via **arduino-cli**); **M7–M8** open. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
 
 
 ### One-line outcomes

@@ -506,3 +506,153 @@ bool CollectSerialPortsFromBoardListJson(const wxString& json,
 
     return true;
 }
+
+bool CollectBoardUploadCandidatesForFqbn(const wxString& json,
+                                         const wxString& fqbn,
+                                         std::vector<ArduinoBoardUploadCandidate>& outCandidates,
+                                         wxString& errorOut)
+{
+    outCandidates.clear();
+    errorOut.clear();
+
+    if (json.IsEmpty())
+    {
+        errorOut = _("arduino-cli board list returned no output.");
+        return false;
+    }
+
+    wxString dpArrayText;
+    const wxString dpKey = "\"detected_ports\"";
+    const int dpAt = json.Find(dpKey);
+    if (dpAt != -1)
+    {
+        wxString dpRest = json.Mid(dpAt + dpKey.Length());
+        const int dpColonAt = dpRest.Find(":");
+        if (dpColonAt == -1)
+        {
+            errorOut = _("arduino-cli board list detected_ports has no ':' separator.");
+            return false;
+        }
+        dpRest = dpRest.Mid(dpColonAt + 1);
+        const int dpBracketRel = dpRest.Find("[");
+        if (dpBracketRel == -1)
+        {
+            errorOut = _("arduino-cli board list detected_ports has no JSON array.");
+            return false;
+        }
+
+        const size_t dpArrayStart = static_cast<size_t>(dpAt + dpKey.Length() + dpColonAt + 1 + dpBracketRel);
+        dpArrayText = JsonExtractArrayAt(json, dpArrayStart);
+    }
+    else
+    {
+        const int bracketAt = json.Find("[");
+        if (bracketAt == -1)
+        {
+            errorOut = _("arduino-cli board list output does not contain detected_ports and no top-level JSON array was found.");
+            return false;
+        }
+        dpArrayText = JsonExtractArrayAt(json, static_cast<size_t>(bracketAt));
+    }
+
+    if (dpArrayText.IsEmpty())
+    {
+        errorOut = _("arduino-cli board list detected_ports JSON is malformed.");
+        return false;
+    }
+
+    size_t cursor = 0;
+    size_t iterations = 0;
+    while (cursor < dpArrayText.Length())
+    {
+        if ((++iterations % 10) == 0)
+            Manager::Yield();
+
+        wxString sub = dpArrayText.Mid(cursor);
+        const int objRel = sub.Find("{");
+        if (objRel == -1)
+            break;
+
+        const size_t objStart = cursor + static_cast<size_t>(objRel);
+        const wxString objText = JsonExtractObjectAt(dpArrayText, objStart);
+        if (objText.IsEmpty())
+            break;
+
+        wxString portAddress;
+        const wxString portNeedle = "\"port\"";
+        const int portAt = objText.Find(portNeedle);
+        if (portAt != -1)
+        {
+            const wxString portRest = objText.Mid(portAt + portNeedle.Length());
+            const int portBraceRel = portRest.Find("{");
+            if (portBraceRel != -1)
+            {
+                const size_t portStart = static_cast<size_t>(portAt + portNeedle.Length() + portBraceRel);
+                const wxString portObjText = JsonExtractObjectAt(objText, portStart);
+                if (!portObjText.IsEmpty())
+                    portAddress = JsonExtractQuotedStringValue(portObjText, "address");
+            }
+        }
+
+        if (!portAddress.IsEmpty())
+        {
+            const wxString mbKey = "\"matching_boards\"";
+            const int mbAt = objText.Find(mbKey);
+            if (mbAt != -1)
+            {
+                wxString mbRest = objText.Mid(mbAt + mbKey.Length());
+                const int mbColonAt = mbRest.Find(":");
+                if (mbColonAt != -1)
+                {
+                    mbRest = mbRest.Mid(mbColonAt + 1);
+                    const int mbBracketRel = mbRest.Find("[");
+                    if (mbBracketRel != -1)
+                    {
+                        const size_t mbArrayStart = static_cast<size_t>(mbAt + mbKey.Length() + mbColonAt + 1 + mbBracketRel);
+                        const wxString mbArrayText = JsonExtractArrayAt(objText, mbArrayStart);
+
+                        size_t mbCursor = 0;
+                        size_t mbIters = 0;
+                        while (mbCursor < mbArrayText.Length())
+                        {
+                            if ((++mbIters % 10) == 0)
+                                Manager::Yield();
+
+                            wxString mbSub = mbArrayText.Mid(mbCursor);
+                            const int mbObjRel = mbSub.Find("{");
+                            if (mbObjRel == -1)
+                                break;
+
+                            const size_t mbObjStart = mbCursor + static_cast<size_t>(mbObjRel);
+                            const wxString mbObjText = JsonExtractObjectAt(mbArrayText, mbObjStart);
+                            if (mbObjText.IsEmpty())
+                                break;
+
+                            const wxString boardFqbn = JsonExtractQuotedStringValue(mbObjText, "fqbn");
+                            if (boardFqbn == fqbn)
+                            {
+                                ArduinoBoardUploadCandidate c;
+                                c.fqbn = boardFqbn;
+                                c.boardName = JsonExtractQuotedStringValue(mbObjText, "name");
+                                c.portAddress = portAddress;
+                                outCandidates.push_back(c);
+                            }
+
+                            mbCursor = mbObjStart + mbObjText.Length();
+                        }
+                    }
+                }
+            }
+        }
+
+        cursor = objStart + objText.Length();
+    }
+
+    if (outCandidates.empty())
+    {
+        errorOut = _("No connected board matches the configured FQBN.");
+        return false;
+    }
+
+    return true;
+}

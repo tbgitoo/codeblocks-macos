@@ -43,4 +43,17 @@ bool CollectSerialPortsFromBoardListJson(const wxString& json,
                                          std::vector<ArduinoBoardListPortEntry>& outPorts,
                                          wxString& errorOut);
 
+/// Board/port match for a fixed FQBN (`arduino-cli board list` JSON).
+struct ArduinoBoardUploadCandidate
+{
+    wxString fqbn;
+    wxString boardName;
+    wxString portAddress;
+};
+
+bool CollectBoardUploadCandidatesForFqbn(const wxString& json,
+                                         const wxString& fqbn,
+                                         std::vector<ArduinoBoardUploadCandidate>& outCandidates,
+                                         wxString& errorOut);
+
 #endif // ARDUINO_CLI_SHARED_H

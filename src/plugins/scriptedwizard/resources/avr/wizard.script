@@ -1010,7 +1010,14 @@ function SetupProject(project)
     //project.SetVar(_T("DEBUGGER_CONNECTION"), DebuggerCon, false);
 
     if (PLATFORM == PLATFORM_MAC)
+    {
         project.AddToExtensions(_T("avr/macos_managed:value=true"));
+        if (Processor.Matches(_T("atmega2560")))
+        {
+            project.AddToExtensions(_T("avr/upload:fqbn=arduino:avr:mega"));
+            project.AddToExtensions(_T("avr/upload:hex=$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME).hex"));
+        }
+    }
 
     return true;
 }

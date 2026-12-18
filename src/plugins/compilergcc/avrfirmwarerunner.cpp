@@ -56,7 +56,30 @@ bool TargetUsesAvrGcc(const ProjectBuildTarget* target)
         return false;
     return CompilerFactory::CompilerInheritsFrom(target->GetCompilerID(), wxT("avr-gcc"));
 }
+
 } // namespace
+
+bool AvrFirmwareRunner::ProjectHasAvrUploadFqbn(const cbProject* project)
+{
+    const TiXmlNode* extNode = project ? project->GetExtensionsNode() : nullptr;
+    if (!extNode)
+        return false;
+
+    const TiXmlElement* extElem = extNode->ToElement();
+    if (!extElem)
+        return false;
+
+    const TiXmlElement* avrNode = extElem->FirstChildElement("avr");
+    if (!avrNode)
+        return false;
+
+    const TiXmlElement* uploadNode = avrNode->FirstChildElement("upload");
+    if (!uploadNode)
+        return false;
+
+    const char* fqbn = uploadNode->Attribute("fqbn");
+    return fqbn && fqbn[0];
+}
 
 cbRunnerId AvrFirmwareRunner::GetId() const
 {
@@ -87,7 +110,21 @@ bool AvrFirmwareRunner::ProjectTargetsAvrFirmware(const cbProject* project)
 
 bool AvrFirmwareRunner::Accepts(const cbProject* project) const
 {
-    return ProjectTargetsAvrFirmware(project);
+    if (!ProjectTargetsAvrFirmware(project))
+        return false;
+    // Upload-enabled projects are handled by AvrFirmwareUploadRunner (arduino plugin).
+    return !AvrFirmwareRunner::ProjectHasAvrUploadFqbn(project);
+}
+
+void AvrFirmwareRunner::LogMacAvrUploadUnavailable(cbRunnerLog* log)
+{
+    const wxString message =
+        _("This AVR project is configured for firmware upload, but no upload Runner is active.\n")
+        + _("Enable the Arduino plugin and configure the arduino-cli compiler profile, then build\n")
+        + _("and use Run again.");
+
+    if (log)
+        log->Log(message);
 }
 
 void AvrFirmwareRunner::LogMacAvrRunBlocked(cbRunnerLog* log)
@@ -96,8 +133,9 @@ void AvrFirmwareRunner::LogMacAvrRunBlocked(cbRunnerLog* log)
         _("AVR firmware cannot run as a native macOS program.\n")
         + _("The linked .elf file is built for your microcontroller, not for this Mac.\n\n")
         + _("Build still produces Intel HEX and related files under bin/<target>/.\n")
-        + _("Firmware upload from Code::Blocks is planned in a later step; use an external\n")
-        + _("programmer or IDE upload flow until then.");
+        + _("For ATmega2560 wizard projects with the Arduino plugin enabled, Run uploads the\n")
+        + _("built Intel HEX when arduino-cli and a matching board are available.\n")
+        + _("Other MCUs are not configured for in-IDE upload in this release.");
 
     if (log)
         log->Log(message);

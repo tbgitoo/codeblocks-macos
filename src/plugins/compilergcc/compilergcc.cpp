@@ -2601,7 +2601,10 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
     if (!runnerSelected && AvrFirmwareRunner::ProjectTargetsAvrFirmware(m_pProject))
     {
         CompilerGCCRunnerLogAdapter logAdapter(this);
-        AvrFirmwareRunner::LogMacAvrRunBlocked(&logAdapter);
+        if (AvrFirmwareRunner::ProjectHasAvrUploadFqbn(m_pProject))
+            AvrFirmwareRunner::LogMacAvrUploadUnavailable(&logAdapter);
+        else
+            AvrFirmwareRunner::LogMacAvrRunBlocked(&logAdapter);
         m_pProject->SetCurrentlyCompilingTarget(nullptr);
         return 1;
     }

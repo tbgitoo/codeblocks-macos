@@ -67,6 +67,8 @@
 		<Unit filename="arduino_cli_shared.h" />
 		<Unit filename="ArduinoMonitorProcess.cpp" />
 		<Unit filename="ArduinoMonitorProcess.h" />
+		<Unit filename="AvrFirmwareUploadRunner.cpp" />
+		<Unit filename="AvrFirmwareUploadRunner.h" />
 		<Unit filename="ArduinoRunner.cpp" />
 		<Unit filename="ArduinoRunner.h" />
 		<Unit filename="ArduinoUploadMonitorCoordinator.h" />
