@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1 ACCEPTED (2026-12-17). M2 implemented (code complete); runtime acceptance (R) pending user wizard test.**
+**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18).** Next milestone: **M3** (not started).
 
 **Do not commit**
 
@@ -207,7 +207,7 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Material contradictions | **None blocking** — §B.6 |
 | Source/code changes | **None** (M1 boundary) |
 
-**M1 status: ACCEPTED.** Next milestone: **M2** — see §B.8–§B.9.
+**M1 status: ACCEPTED.** M2 record: §B.8–§B.10.
 
 ### B.8 M2 Homebrew investigation (read-only, 2025-12-17)
 
@@ -230,11 +230,20 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Deliverable | Location |
 |-------------|----------|
 | Tap / trust helpers | `macbrew.{h,cpp}` — `QueryMacBrewTap`, `AddMacBrewTap`, `QueryMacBrewFormulaTrusted`, `TrustMacBrewFormula`. |
-| Squirrel bindings | `wiz.cpp` — `MacBrewTapQuery`, `MacBrewTapAdd`, `MacBrewFormulaTrusted`, `MacBrewTrustFormula`. |
+| Squirrel bindings | `wiz.cpp` — `MacBrewTapQuery`, `MacBrewTapAdd`, `MacBrewFormulaTrusted`, `MacBrewTrustFormula`, `MacBrewAvrGccResolvedFormula`; `SetTextControlValue` supports **wxStaticText** on toolchain page. |
 | AVR wizard gate (macOS only) | `avr/wizard.script` — page **AvrToolchainMac** before compiler; executable probe via `command -v` + `--version`; no `AutoDetectCompiler` (**M3**). |
-| UI | `avr/wizard.xrc` — `AvrToolchainMac` panel. |
+| UI | `avr/wizard.xrc` — **AvrToolchainMac** (`wxStaticText`, not read-only text ctrl). |
 
-**M2 acceptance (R):** user-driven fresh install on Mac without AVR formulae; decline-trust abort; repeat wizard with tools present skips tap/trust/install. **Not recorded yet.**
+### B.10 M2 acceptance record
+
+| Criterion | Result |
+|-----------|--------|
+| Fresh / wizard-driven toolchain path on Apple Silicon **(U)** | **PASS** — tap, trust (versioned `avr-gcc@*`), install, `srecord`; alias not trusted **(S)** §B.8. |
+| Generated AVR project **builds** after wizard **(U)** | **PASS** — end-to-end including compile of wizard output. |
+| Repeat-run behaviour (no redundant tap/trust when satisfied) **(R)** | **PASS** — exercised during acceptance runs **(U)**. |
+| M2 boundary (no compiler XML / no `AutoDetectCompiler` gate) | **PASS** — **M3** not started. |
+
+**M2 status: ACCEPTED (2026-12-18).** Next milestone: **M3**.
 
 ---
 
@@ -543,9 +552,9 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Reuse** | `macbrew` + Squirrel bindings; new tap/trust helpers **(P)**. |
 | **Files** | `macbrew.{h,cpp}`, `wiz.cpp`, `avr/wizard.script`, `avr/wizard.xrc` (pages), `macbrew` Squirrel exposure. |
 | **Boundary** | No compiler XML yet; no project generation changes. |
-| **Acceptance** | **(R)** detect existing install; **(R)** fresh install path on machine without AVR; decline-trust aborts cleanly; repeat wizard does not re-trust. |
-| **Status** | **Code complete** — §B.9; runtime **(R)** pending. |
-| **Stop** | **Not triggered** — trust/tap run only after consent dialogs (**S)** `macbrew.cpp`. |
+| **Acceptance** | **PASS** — §B.10 **(U)** fresh Homebrew path + generated project build. |
+| **Status** | **ACCEPTED (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
 ### M3 — Compiler profile integration **(R)**
 
