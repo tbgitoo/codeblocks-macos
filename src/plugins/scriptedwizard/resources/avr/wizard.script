@@ -385,6 +385,78 @@ function OnLeave_AvrToolchainMac(fwd)
     return AvrMacAllowForward();
 }
 
+function AvrMacGccExecutableForMaster(master)
+{
+    if (master.IsEmpty())
+        return _T("");
+
+    if (IO.FileExists(master + _T("/bin/avr-gcc")))
+        return master + _T("/bin/avr-gcc");
+    if (IO.FileExists(master + _T("/avr-gcc")))
+        return master + _T("/avr-gcc");
+    return _T("");
+}
+
+function AvrMacSmokePreprocessGcc(gccExe)
+{
+    if (gccExe.IsEmpty())
+        return false;
+
+    local cmd = _T("\"") + gccExe + _T("\" -mmcu=atmega2560 -E -x c /dev/null");
+    local code = IO.Execute(cmd);
+    return code == 0;
+}
+
+// Empty string: GNU AVR GCC profile is auto-detected and can preprocess for atmega2560.
+function AvrMacCompilerBlockReason()
+{
+    local compilerID = Wizard.GetCompilerID();
+    if (!GetCompilerFactory().CompilerInheritsFrom(compilerID, _T("avr*")))
+        return _("Please select the GNU GCC compiler for AVR.");
+
+    local profileID = _T("avr-gcc");
+    if (GetCompilerFactory().IsValidCompilerID(compilerID))
+        profileID = compilerID;
+
+    local detectReport = Wizard.AutoDetectCompiler(profileID);
+    local found    = AvrReportField(detectReport, _T("found"));
+    local detected = AvrReportField(detectReport, _T("detected"));
+    local master   = AvrReportField(detectReport, _T("master"));
+
+    if (!found.Matches(_T("1")))
+        return _("The Code::Blocks GNU GCC compiler for AVR profile could not be found.");
+    if (!detected.Matches(_T("1")))
+        return _("AVR GCC is available, but Code::Blocks could not auto-detect its installation directory.");
+    if (master.IsEmpty() || master.Find(_T("/")) != 0)
+        return _("Code::Blocks detected AVR GCC, but returned an invalid installation directory.");
+
+    local gccExe = AvrMacGccExecutableForMaster(master);
+    if (gccExe.IsEmpty())
+        gccExe = AvrResolveExecutable(_T("avr-gcc"));
+    if (gccExe.IsEmpty())
+        return _("The AVR GCC installation directory was detected, but avr-gcc is not present there.");
+
+    if (!AvrMacSmokePreprocessGcc(gccExe))
+        return _("AVR GCC was found, but a preprocessing test for atmega2560 failed.");
+
+    return _T("");
+}
+
+function OnLeave_CompilerPage(fwd)
+{
+    if (!fwd)
+        return true;
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+
+    local reason = AvrMacCompilerBlockReason();
+    if (reason.IsEmpty())
+        return true;
+
+    ShowError(reason + _(" No project was created."));
+    return false;
+}
+
 function BeginWizard()
 {
     local wiz_type = Wizard.GetWizardType();
@@ -396,7 +468,8 @@ function BeginWizard()
         if (PLATFORM == PLATFORM_MAC)
         {
             intro_msg = intro_msg +
-                        _("On macOS, the next page checks avr-gcc, AVR binutils, and srec_cat before compiler selection.\n") +
+                        _("On macOS, the next page checks avr-gcc, AVR binutils, and srec_cat.\n") +
+                        _("The compiler page then auto-detects the GNU GCC for AVR profile before you choose the MCU.\n") +
                         _("Code::Blocks does not install Homebrew and only changes your system after you confirm each step.\n\n");
         }
         intro_msg = intro_msg + _("When you're ready to proceed, please click \"Next\"...");

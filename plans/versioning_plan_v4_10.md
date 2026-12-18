@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18).** Next milestone: **M3** (not started).
+**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 IMPLEMENTED (2026-12-18)** — runtime acceptance **(R)** pending **(U)**. Next: **M4**.
 
 **Do not commit**
 
@@ -243,7 +243,17 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Repeat-run behaviour (no redundant tap/trust when satisfied) **(R)** | **PASS** — exercised during acceptance runs **(U)**. |
 | M2 boundary (no compiler XML / no `AutoDetectCompiler` gate) | **PASS** — **M3** not started. |
 
-**M2 status: ACCEPTED (2026-12-18).** Next milestone: **M3**.
+**M2 status: ACCEPTED (2026-12-18).** M3 implementation: §B.11.
+
+### B.11 M3 implementation record (source)
+
+| Deliverable | Location |
+|-------------|----------|
+| Homebrew-style master search (non-Windows) | `compiler_avr-gcc.xml` — `/opt/homebrew/bin`, `/usr/local/bin` before `/usr` fallback (SDCC pattern). |
+| Compiler page gate (macOS only) | `avr/wizard.script` — `OnLeave_CompilerPage` → `AvrMacCompilerBlockReason()` (`Wizard.AutoDetectCompiler`, master validation, `avr-gcc -mmcu=atmega2560 -E -x c /dev/null` smoke). Toolchain page unchanged (**M2** tools-only). |
+| Preserve valid user master | `wiz.cpp` — `Wiz_AutoDetectCompiler` restores pre-detect master when auto-detect fails but the previous path still contains `avr-gcc` (matches startup auto-detect dialog rule). |
+
+**M3 status: IMPLEMENTED (2026-12-18) — acceptance (§K M3) not yet run on device (R).**
 
 ---
 
@@ -514,9 +524,8 @@ File → New → Project → AVR Project
     |
     +-- [macOS only] Toolchain page
     |       MacBrewProbe / formula query / optional tap+trust+install (AVR + srecord)
-    |       Wizard.AutoDetectCompiler("avr-gcc") + avr-gcc validation
     |
-    +-- Existing: path, compiler page (avr-gcc), processor page
+    +-- Existing: path, compiler page (avr-gcc) → AutoDetect + smoke (M3), processor page
     |
     +-- SetupProject (unchanged templates & post-build contract)
     |       Extensions: macOS managed marker (M5); upload metadata Mega 2560 (M6)
@@ -562,9 +571,10 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 |-------|---------|
 | **Objective** | `avr-gcc` auto-detect on Apple Silicon without manual settings UI. |
 | **Reuse** | `Wizard.AutoDetectCompiler`, `compiler_avr-gcc.xml` search paths (SDCC pattern). |
-| **Files** | `compiler_avr-gcc.xml`, `avr/wizard.script` validation gate before `SetupProject`. |
+| **Files** | `compiler_avr-gcc.xml`, `avr/wizard.script`, `wiz.cpp` (master preserve in `AutoDetectCompiler`). |
 | **Boundary** | No upload/Run changes. |
 | **Acceptance** | **(R)** `detected=1`, valid master, `avr-gcc -mmcu=atmega2560` smoke; preserve valid pre-existing master **(R)**. |
+| **Status** | **IMPLEMENTED (2026-12-18)** — §B.11; **(U)** acceptance pending. |
 | **Stop** | If XML change breaks Windows/Linux autodetect — revert to macOS-only wizard-side path override **(P)** fallback. |
 
 ### M4 — Build acceptance **(R)**

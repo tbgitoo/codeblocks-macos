@@ -1969,7 +1969,25 @@ SQInteger Wiz_AutoDetectCompiler(HSQUIRRELVM v)
         return ConstructAndReturnInstance(v, report);
     }
 
-    const AutoDetectResult result = compiler->AutoDetectInstallationDir();
+    const wxString backupMaster = compiler->GetMasterPath();
+    AutoDetectResult result = compiler->AutoDetectInstallationDir();
+
+    // If auto-detect fails, keep a previously configured master when it still
+    // points at a working compiler executable (startup dialog uses the same rule).
+    if (result != adrDetected && !backupMaster.empty())
+    {
+        wxString pathNoMacros(backupMaster);
+        Manager::Get()->GetMacrosManager()->ReplaceMacros(pathNoMacros);
+        const wxString sep = wxFILE_SEP_PATH;
+        const wxString& progC = compiler->GetPrograms().C;
+        if (wxDirExists(pathNoMacros) &&
+            (wxFileExists(pathNoMacros + sep + wxT("bin") + sep + progC) ||
+             wxFileExists(pathNoMacros + sep + progC)))
+        {
+            compiler->SetMasterPath(backupMaster);
+            result = adrDetected;
+        }
+    }
 
     report << wxT("found=1\n");
     report << wxT("detected=")

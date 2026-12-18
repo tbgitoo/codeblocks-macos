@@ -11,6 +11,10 @@
             <Fallback path="C:\WinAVR"/>
         </if>
         <else>
+            <Search path="/opt/homebrew/bin"
+                    for="C"/>
+            <Search path="/usr/local/bin"
+                    for="C"/>
             <Fallback path="/usr"/>
         </else>
     </Path>
