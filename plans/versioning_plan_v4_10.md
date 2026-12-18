@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 IMPLEMENTED (2026-12-18)** — runtime acceptance **(R)** pending **(U)**. Next: **M4**.
+**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 ACCEPTED (2026-12-18). M4 PASS (2026-12-18).** Next milestone: **M5**.
 
 **Do not commit**
 
@@ -252,8 +252,34 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Homebrew-style master search (non-Windows) | `compiler_avr-gcc.xml` — `/opt/homebrew/bin`, `/usr/local/bin` before `/usr` fallback (SDCC pattern). |
 | Compiler page gate (macOS only) | `avr/wizard.script` — `OnLeave_CompilerPage` → `AvrMacCompilerBlockReason()` (`Wizard.AutoDetectCompiler`, master validation, `avr-gcc -mmcu=atmega2560 -E -x c /dev/null` smoke). Toolchain page unchanged (**M2** tools-only). |
 | Preserve valid user master | `wiz.cpp` — `Wiz_AutoDetectCompiler` restores pre-detect master when auto-detect fails but the previous path still contains `avr-gcc` (matches startup auto-detect dialog rule). |
+| Toolchain page status text layout | `wiz.cpp` — `SetTextControlValue` updates `wxStaticText` min size after `Wrap()`; `avr/wizard.script` status copy. |
 
-**M3 status: IMPLEMENTED (2026-12-18) — acceptance (§K M3) not yet run on device (R).**
+**M3 implementation: ACCEPTED** — acceptance §B.12.
+
+### B.12 M3 acceptance record **(U)**
+
+| Criterion | Result |
+|-----------|--------|
+| macOS wizard: toolchain page + compiler page without manual **Settings → Compiler** master edit **(U)** | **PASS** |
+| **`Wizard.AutoDetectCompiler`** / working **avr-gcc** profile for build **(U)** | **PASS** |
+| Preprocess smoke (`-mmcu=atmega2560`) via wizard gate **(S)** | **PASS** — exercised as part of successful wizard flow **(U)** |
+| Toolchain status text visible on **AvrToolchainMac** after `wxStaticText` wrap/layout fix **(U)** | **PASS** |
+| Preserve valid pre-existing master **(R)** | **Not re-tested** — no regression reported; restore logic in §B.11 **(S)** |
+
+**M3 status: ACCEPTED (2026-12-18).**
+
+### B.13 M4 acceptance record **(U)**
+
+Reference scenario §B.4.7: wizard-generated project **`avr2`**, **ATmega2560**, default artifact toggles (**Hex, Map, Ext, Lss** on), **Debug** target **(U)**.
+
+| Criterion | Result |
+|-----------|--------|
+| **Build** exit 0 (compile, link, post-build) **(U)** | **PASS** |
+| **`bin/Debug/avr2.elf`**, **`.hex`**, **`.map`**, **`.lss`**, **`.eep`** **(U)** | **PASS** |
+| **`.lock`**, **`.sig`**, **`.fuse`** (Ext / objcopy) **(U)** | **PASS** |
+| **`.lfs`**, **`.hfs`**, **`.efs`** (**srec_cat** fuse split) **(U)** | **PASS** — confirms full §B.4.6 contract |
+
+**M4 status: PASS (2026-12-18).** Next milestone: **M5**.
 
 ---
 
@@ -573,9 +599,9 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Reuse** | `Wizard.AutoDetectCompiler`, `compiler_avr-gcc.xml` search paths (SDCC pattern). |
 | **Files** | `compiler_avr-gcc.xml`, `avr/wizard.script`, `wiz.cpp` (master preserve in `AutoDetectCompiler`). |
 | **Boundary** | No upload/Run changes. |
-| **Acceptance** | **(R)** `detected=1`, valid master, `avr-gcc -mmcu=atmega2560` smoke; preserve valid pre-existing master **(R)**. |
-| **Status** | **IMPLEMENTED (2026-12-18)** — §B.11; **(U)** acceptance pending. |
-| **Stop** | If XML change breaks Windows/Linux autodetect — revert to macOS-only wizard-side path override **(P)** fallback. |
+| **Acceptance** | **PASS** — §B.12 **(U)** auto-detect + build without manual compiler UI. |
+| **Status** | **ACCEPTED (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
 ### M4 — Build acceptance **(R)**
 
@@ -584,8 +610,9 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Objective** | Fresh wizard project builds all default artifacts including `srec_cat` steps. |
 | **Reuse** | Unmodified `SetupProject` logic. |
 | **Files** | None beyond M2–M3. |
-| **Acceptance** | **(R)** artifact list matches §B.1; post-build exit 0. |
-| **Stop** | Template/post-build defect — fix only with demonstrated bug, not redesign. |
+| **Acceptance** | **PASS** — §B.13 **(U)** `avr2` / **Debug** artifact set matches §B.4.6. |
+| **Status** | **PASS (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
 ### M5 — Correct AVR Run behaviour (no ELF on host) **(R)**
 

@@ -149,16 +149,16 @@ function AvrMacBlockReason()
 function AvrMacRefreshStatus()
 {
     local reason = AvrMacBlockReason();
-    local msg = _("AVR toolchain (macOS)\n\n");
+    local msg = _T("");
     if (reason.IsEmpty())
     {
-        msg = msg + _("Every required AVR tool responds on this Mac.\n\n") +
+        msg = _("Every required AVR tool responds on this Mac.\n\n") +
               _("You can continue to compiler selection. Code::Blocks does not install anything on this page when tools already work.");
     }
     else
     {
-        msg = msg + reason + _T("\n\n") +
-              _("On macOS, Code::Blocks can ask Homebrew to add the third-party tap osx-cross/avr, trust individual formulae, and install only what is missing.\n") +
+        msg = reason + _T("\n\n") +
+              _("On macOS, Code::Blocks can ask Homebrew to add the third-party tap osx-cross/avr, trust individual formulae, and install only what is missing.\n\n") +
               _("Nothing is changed until you confirm each step when you choose Next.");
     }
     Wizard.SetTextControlValue(_T("statAvrToolchainStatus"), msg);

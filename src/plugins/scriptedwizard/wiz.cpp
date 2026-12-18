@@ -1294,7 +1294,16 @@ void Wiz::SetTextControlValue(const wxString& name, const wxString& value)
         if (wrap < 200)
             wrap = 440;
         label->Wrap(wrap);
-        label->GetParent()->Layout();
+        // Wrapped labels keep a single-line height until min size is updated (wizard pages).
+        label->SetMinSize(label->GetBestSize());
+        for (wxWindow* win = label; win; win = win->GetParent())
+        {
+            win->Layout();
+            if (win == page)
+                break;
+        }
+        if (m_pWizard)
+            m_pWizard->Layout();
     }
 }
 

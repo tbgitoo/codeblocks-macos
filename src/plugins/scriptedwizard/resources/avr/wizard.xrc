@@ -458,7 +458,7 @@
 			<orient>wxVERTICAL</orient>
 			<object class="sizeritem">
 				<object class="wxStaticText" name="statAvrToolchainStatus">
-					<label>Checking required tools...</label>
+					<label>Checking required AVR tools (avr-gcc, binutils helpers, srec_cat)...</label>
 				</object>
 				<flag>wxALL|wxEXPAND</flag>
 				<border>8</border>
