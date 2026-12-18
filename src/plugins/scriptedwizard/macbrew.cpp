@@ -60,19 +60,23 @@ bool RunArgv(const wxString& executable, const wxChar* arg1, const wxChar* arg2,
              long& exitCode, wxString& output, wxString& error, const wxChar* arg3 = nullptr)
 {
     wxProcess process(wxPROCESS_REDIRECT);
-    // wxWidgets 3.0 declares wxExecute(wchar_t**). The strings are not modified.
-    wxChar* argv[5];
-    int n = 0;
-    argv[n++] = const_cast<wxChar*>(executable.wx_str());
+
+    wxArrayString args;
+    args.Add(executable);
     if (arg1)
-        argv[n++] = const_cast<wxChar*>(arg1);
+        args.Add(arg1);
     if (arg2)
-        argv[n++] = const_cast<wxChar*>(arg2);
+        args.Add(arg2);
     if (arg3)
-        argv[n++] = const_cast<wxChar*>(arg3);
-    argv[n] = nullptr;
+        args.Add(arg3);
+
+    wxChar** argv = new wxChar*[args.GetCount() + 1];
+    for (size_t i = 0; i < args.GetCount(); ++i)
+        argv[i] = const_cast<wxChar*>(args[i].wx_str());
+    argv[args.GetCount()] = nullptr;
 
     exitCode = wxExecute(argv, wxEXEC_SYNC, &process);
+    delete[] argv;
     output = ReadAll(process.GetInputStream());
     error = ReadAll(process.GetErrorStream());
     return exitCode != -1;
@@ -109,7 +113,7 @@ bool TapTokenOk(const wxString& tap)
 
 bool TrustFormulaTokenOk(const wxString& formula)
 {
-    if (formula == kAvrBinutilsFormula || formula == kAvrGccFormula)
+    if (formula == kAvrBinutilsFormula)
         return true;
     if (!formula.StartsWith(kAvrGccVersionedPrefix))
         return false;
@@ -478,9 +482,14 @@ public:
         delete m_process;
     }
 
-    // m_executable and m_argvTarget must remain valid until wxExecute has started the child.
-    bool LaunchBrew(const wxChar* verb, const wxChar* optionFlag, bool nonInteractiveBrew)
+    bool LaunchBrewFromArgs(bool nonInteractiveBrew)
     {
+        if (m_args.GetCount() < 2)
+        {
+            Append(wxT("Homebrew was not started because no command was built.\n"));
+            return false;
+        }
+
         m_process = new wxProcess(this);
         m_process->Redirect();
 
@@ -498,21 +507,24 @@ public:
             env.env[wxT("HOMEBREW_NO_AUTO_UPDATE")] = wxT("1");
         }
 
-        // wxWidgets 3.0 declares wxExecute(wchar_t**). The strings are not modified.
-        wxChar* argv[6];
-        int n = 0;
-        argv[n++] = const_cast<wxChar*>(m_executable.wx_str());
-        argv[n++] = const_cast<wxChar*>(verb);
-        if (optionFlag)
+        wxString cmdLine;
+        for (size_t i = 0; i < m_args.GetCount(); ++i)
         {
-            argv[n++] = const_cast<wxChar*>(optionFlag);
-            argv[n++] = const_cast<wxChar*>(m_argvTarget.wx_str());
+            if (i > 0)
+                cmdLine += wxT(' ');
+            cmdLine += m_args[i];
         }
-        else
-            argv[n++] = const_cast<wxChar*>(m_argvTarget.wx_str());
-        argv[n] = nullptr;
+        Append(wxString::Format(wxT("Command: %s\n"), cmdLine));
+
+        // wxExecute needs a null-terminated argv. Strings stay in m_args.
+        wxChar** argv = new wxChar*[m_args.GetCount() + 1];
+        for (size_t i = 0; i < m_args.GetCount(); ++i)
+            argv[i] = const_cast<wxChar*>(m_args[i].wx_str());
+        argv[m_args.GetCount()] = nullptr;
 
         m_pid = wxExecute(argv, wxEXEC_ASYNC, m_process, &env);
+        delete[] argv;
+
         if (m_pid <= 0)
         {
             delete m_process;
@@ -527,23 +539,30 @@ public:
 
     bool StartInstall(const wxString& executable, const wxString& formula)
     {
-        m_executable = executable;
-        m_argvTarget = formula;
-        return LaunchBrew(wxT("install"), nullptr, true);
+        m_args.Clear();
+        m_args.Add(executable);
+        m_args.Add(wxT("install"));
+        m_args.Add(formula);
+        return LaunchBrewFromArgs(true);
     }
 
     bool StartTap(const wxString& executable, const wxString& tap)
     {
-        m_executable = executable;
-        m_argvTarget = tap;
-        return LaunchBrew(wxT("tap"), nullptr, false);
+        m_args.Clear();
+        m_args.Add(executable);
+        m_args.Add(wxT("tap"));
+        m_args.Add(tap);
+        return LaunchBrewFromArgs(false);
     }
 
     bool StartTrustFormula(const wxString& executable, const wxString& formula)
     {
-        m_executable = executable;
-        m_argvTarget = formula;
-        return LaunchBrew(wxT("trust"), wxT("--formula"), false);
+        m_args.Clear();
+        m_args.Add(executable);
+        m_args.Add(wxT("trust"));
+        m_args.Add(wxT("--formula"));
+        m_args.Add(formula);
+        return LaunchBrewFromArgs(false);
     }
 
     bool Cancelled() const { return m_cancelled; }
@@ -657,8 +676,7 @@ private:
 
     wxTextCtrl* m_text;
     wxProcess* m_process;
-    wxString m_executable;
-    wxString m_argvTarget;
+    wxArrayString m_args;
     wxString m_all;
     long m_pid;
     long m_exit;

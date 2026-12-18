@@ -457,16 +457,8 @@
 		<object class="wxBoxSizer">
 			<orient>wxVERTICAL</orient>
 			<object class="sizeritem">
-				<object class="wxStaticText" name="statAvrToolchainLead">
-					<label>AVR toolchain (macOS)</label>
-				</object>
-				<flag>wxALL|wxEXPAND</flag>
-				<border>8</border>
-			</object>
-			<object class="sizeritem">
-				<object class="wxTextCtrl" name="statAvrToolchainStatus">
-					<value>Checking required tools...</value>
-					<style>wxTE_MULTILINE|wxTE_READONLY</style>
+				<object class="wxStaticText" name="statAvrToolchainStatus">
+					<label>Checking required tools...</label>
 				</object>
 				<flag>wxALL|wxEXPAND</flag>
 				<border>8</border>

@@ -149,14 +149,18 @@ function AvrMacBlockReason()
 function AvrMacRefreshStatus()
 {
     local reason = AvrMacBlockReason();
-    local msg = _T("");
+    local msg = _("AVR toolchain (macOS)\n\n");
     if (reason.IsEmpty())
-        msg = _("Every required AVR tool responds on this Mac.\n\n") +
+    {
+        msg = msg + _("Every required AVR tool responds on this Mac.\n\n") +
               _("You can continue to compiler selection. Code::Blocks does not install anything on this page when tools already work.");
+    }
     else
-        msg = reason + _T("\n\n") +
+    {
+        msg = msg + reason + _T("\n\n") +
               _("On macOS, Code::Blocks can ask Homebrew to add the third-party tap osx-cross/avr, trust individual formulae, and install only what is missing.\n") +
-              _("Nothing is changed until you confirm each step on the next page.");
+              _("Nothing is changed until you confirm each step when you choose Next.");
+    }
     Wizard.SetTextControlValue(_T("statAvrToolchainStatus"), msg);
 }
 
@@ -285,16 +289,16 @@ function AvrMacEnsureAvrGccTrusts()
     }
 
     local resolvedGcc = AvrReportField(resolveReport, _T("resolved"));
-    if (!resolvedGcc.IsEmpty())
+    if (resolvedGcc.IsEmpty())
     {
-        if (!AvrMacEnsureTrust(resolvedGcc))
-            return false;
+        ShowError(_("Homebrew resolved an empty AVR GCC formula name. No project was created."));
+        return false;
     }
-    if (!AvrMacGccFormula.Matches(resolvedGcc))
-    {
-        if (!AvrMacEnsureTrust(AvrMacGccFormula))
-            return false;
-    }
+
+    // Trust only the versioned formula (e.g. osx-cross/avr/avr-gcc@9). The install alias
+    // osx-cross/avr/avr-gcc is not a valid brew trust target when the tap points it at @9.
+    if (!AvrMacEnsureTrust(resolvedGcc))
+        return false;
     return true;
 }
 

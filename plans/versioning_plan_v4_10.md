@@ -222,8 +222,8 @@ No contradictory **(S)** evidence found that would require re-running the failur
 | Separate binutils formula | **`osx-cross/avr/avr-binutils`** (dependency of GCC; also requires formula trust). |
 | Trust CLI | **`brew trust --formula <full-name>`**; read-only query **`brew trust --json v1`** — trusted formulae appear as quoted strings in JSON (e.g. `"osx-cross/avr/avr-binutils"`). |
 | Trust entire tap | **`brew trust --tap`** exists; **not used** by Code::Blocks — per-formula trust only **(P)**. |
-| Trust allowlist in code | `osx-cross/avr/avr-gcc`, `osx-cross/avr/avr-binutils`, and `osx-cross/avr/avr-gcc@` + digits (versioned siblings) — **not** arbitrary tap formulae. |
-| Alias vs trust at install | **`brew install osx-cross/avr/avr-gcc` loads the resolved formula** (today **`osx-cross/avr/avr-gcc@9`** via `brew formula …` → `Formula/avr-gcc@9.rb`). Trusting the alias alone is **insufficient** — wizard resolves with `brew formula` and requests trust for the versioned name **(S)** M2 fix. |
+| Trust allowlist in code | `osx-cross/avr/avr-binutils` and `osx-cross/avr/avr-gcc@` + digits (resolved install formula). **Not** the install alias `osx-cross/avr/avr-gcc` **(S)** §B.8. |
+| Alias vs trust at install | **`brew install osx-cross/avr/avr-gcc`** uses the tap alias; **`brew trust --formula`** must target the **resolved** name (e.g. **`osx-cross/avr/avr-gcc@9`**). The wizard **does not** call trust on the alias **`osx-cross/avr/avr-gcc`** — Homebrew rejects that as a trust target **(S)** runtime evidence 2025-12-18. |
 
 ### B.9 M2 implementation record (source)
 

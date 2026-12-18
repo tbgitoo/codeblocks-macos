@@ -1278,11 +1278,23 @@ bool Wiz::IsCheckboxChecked(const wxString& name)
 void Wiz::SetTextControlValue(const wxString& name, const wxString& value)
 {
     wxWizardPage* page = m_pWizard->GetCurrentPage();
-    if (page)
+    if (!page)
+        return;
+
+    if (wxTextCtrl* win = dynamic_cast<wxTextCtrl*>(page->FindWindowByName(name, page)))
     {
-        wxTextCtrl* win = dynamic_cast<wxTextCtrl*>(page->FindWindowByName(name, page));
-        if (win)
-            win->SetValue(value);
+        win->SetValue(value);
+        return;
+    }
+
+    if (wxStaticText* label = dynamic_cast<wxStaticText*>(page->FindWindowByName(name, page)))
+    {
+        label->SetLabel(value);
+        int wrap = page->GetClientSize().GetWidth() - 24;
+        if (wrap < 200)
+            wrap = 440;
+        label->Wrap(wrap);
+        label->GetParent()->Layout();
     }
 }
 
