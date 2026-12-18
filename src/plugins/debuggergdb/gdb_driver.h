@@ -118,6 +118,10 @@ class GDB_driver : public DebuggerDriver
         bool m_windowsPcHoldingAtEntry = false;
 #endif
 
+        /** True after UI “Next line”; chain gdb `next` past libstdc++ header stops. */
+        bool m_stepOverSuppressStl;
+        int m_stepOverChainDepth;
+
         // for remote debugging usage (mainly)
         ProjectBuildTarget* m_pTarget;
 

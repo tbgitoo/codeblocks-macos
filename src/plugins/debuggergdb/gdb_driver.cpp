@@ -42,6 +42,31 @@ static wxRegEx reThreadSwitch2("^\\[Switching to thread .*\\]#0[[:blank:]]+(0x[A
 //  ([^:]+) corresponds to the path in linux or to the path within windows disk in windows to current file;
 //  ([0-9]+) corresponds to line number in current file;
 //  (0x[0-9A-Fa-f]+) correponds to current memory address.
+namespace
+{
+
+bool IsCppLibraryHeader(const wxString& file)
+{
+    if (file.empty())
+        return false;
+
+    wxString norm = file;
+    norm.Replace(wxT("\\"), wxT("/"));
+    norm.MakeLower();
+
+    if (norm.Contains(wxT("/include/c++/")))
+        return true;
+    if (norm.Contains(wxT("/lib/gcc/")) && norm.Contains(wxT("/include/c++")))
+        return true;
+    if (norm.EndsWith(wxT("/include/c++/bits/allocator.h"))
+        || norm.EndsWith(wxT("/include/c++/bits/new_allocator.h"))
+        || norm.EndsWith(wxT("/include/c++/bits/basic_string.h")))
+        return true;
+    return false;
+}
+
+} // namespace
+
 static wxRegEx reBreak("\032*([A-Za-z]*[:]*)([^:]+):([0-9]+):[0-9]+:[begmidl]+:(0x[0-9A-Fa-f]+)");
 
 static wxRegEx reBreak2("^(0x[A-Fa-f0-9]+) in (.*) from (.*)");
@@ -100,7 +125,9 @@ GDB_driver::GDB_driver(DebuggerGDB* plugin) :
     m_GDBVersionMajor(0),
     m_GDBVersionMinor(0),
     m_attachedToProcess(false),
-    m_catchThrowIndex(-1)
+    m_catchThrowIndex(-1),
+    m_stepOverSuppressStl(false),
+    m_stepOverChainDepth(0)
 {
     //ctor
     m_needsUpdate = false;
@@ -184,6 +211,18 @@ void GDB_driver::Prepare(bool isConsole, int printElements, const RemoteDebuggin
     QueueCommand(new DebuggerCmd(this, "set filename-display absolute"));
     // Disable ANSI escape sequences, new in GDB 8.2
     QueueCommand(new DebuggerCmd(this, "set style enabled off"));
+
+    // MinGW libstdc++ headers ship with line tables for inlined members (allocator,
+    // basic_string, …). `next` then opens those files even though the UI means
+    // “step over”. Skip the STL headers and std:: entry points when stepping.
+    if (g_DebugLanguage != dl_Fortran)
+    {
+        QueueCommand(new DebuggerCmd(this, "skip -gfile */include/c++/*"));
+        QueueCommand(new DebuggerCmd(this, "skip -gfile *\\include\\c++\\*"));
+        QueueCommand(new DebuggerCmd(this, "skip -rfunction ^std::"));
+        QueueCommand(new DebuggerCmd(this, "skip -rfunction ^__gnu_cxx::"));
+        QueueCommand(new DebuggerCmd(this, "skip -rfunction ^__cxx11::"));
+    }
 
     if (platform::windows && isConsole && !m_pDBG->IsProgramConsoleDebug())
         QueueCommand(new DebuggerCmd(this, "set new-console on"));
@@ -348,6 +387,8 @@ void GDB_driver::Continue()
 #if defined(__WXMSW__)
     m_windowsPcHoldingAtEntry = false;
 #endif
+    m_stepOverSuppressStl = false;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     if (m_IsStarted)
         QueueCommand(new GdbCmd_Continue(this));
@@ -366,30 +407,40 @@ void GDB_driver::Continue()
 
 void GDB_driver::Step()
 {
+    m_stepOverSuppressStl = true;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     QueueCommand(new DebuggerContinueBaseCmd(this, "next"));
 }
 
 void GDB_driver::StepInstruction()
 {
+    m_stepOverSuppressStl = false;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     QueueCommand(new GdbCmd_StepInstruction(this));
 }
 
 void GDB_driver::StepIntoInstruction()
 {
+    m_stepOverSuppressStl = false;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     QueueCommand(new GdbCmd_StepIntoInstruction(this));
 }
 
 void GDB_driver::StepIn()
 {
+    m_stepOverSuppressStl = false;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     QueueCommand(new DebuggerContinueBaseCmd(this, "step"));
 }
 
 void GDB_driver::StepOut()
 {
+    m_stepOverSuppressStl = false;
+    m_stepOverChainDepth = 0;
     ResetCursor();
     QueueCommand(new DebuggerContinueBaseCmd(this, "finish"));
 }
@@ -1282,6 +1333,8 @@ void GDB_driver::ParseOutput(const wxString& output)
         m_ProgramIsStopped = true;
     }
 
+    bool chainStepOverStl = false;
+
     // if program is stopped, update various states
     if (m_needsUpdate)
     {
@@ -1296,7 +1349,23 @@ void GDB_driver::ParseOutput(const wxString& output)
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
         }
-        if (m_Cursor.changed || m_forceUpdate)
+
+        if (m_stepOverSuppressStl && m_Cursor.changed && m_ProgramIsStopped)
+        {
+            if (IsCppLibraryHeader(m_Cursor.file) && m_stepOverChainDepth < 250)
+            {
+                ++m_stepOverChainDepth;
+                m_Cursor.changed = false;
+                m_needsUpdate = false;
+                m_QueueBusy = false;
+                QueueCommand(new DebuggerContinueBaseCmd(this, "next"), DebuggerDriver::High);
+                chainStepOverStl = true;
+            }
+            else
+                m_stepOverChainDepth = 0;
+        }
+
+        if (!chainStepOverStl && (m_Cursor.changed || m_forceUpdate))
             NotifyCursorChanged();
     }
 
@@ -1312,7 +1381,7 @@ void GDB_driver::ParseOutput(const wxString& output)
     }
 #endif
 
-    if (m_ProgramIsStopped)
+    if (m_ProgramIsStopped || chainStepOverStl)
         RunQueue();
 }
 

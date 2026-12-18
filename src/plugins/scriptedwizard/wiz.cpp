@@ -37,6 +37,7 @@
     #include <globals.h>
     #include <infowindow.h>
     #include "logmanager.h"
+    #include <macrosmanager.h>
     #include <manager.h>
     #include <projectbuildtarget.h>
     #include <projectmanager.h>
