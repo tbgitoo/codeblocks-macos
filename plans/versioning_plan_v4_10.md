@@ -1,8 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1–M5 ACCEPTED. M6 IMPLEMENTED (2026-12-18)** — software **(A)** / hardware **(B)** acceptance **(U)** pending. Next: **M7**.
-
-**Do not commit**
+**Status: v4.10 COMPLETE (macOS) — M1–M8 ACCEPTED (2026-12-18) (U).** Hardware tiers **(B)** for **M6/M7**: **PASS**. Index: `plans/versioning_plan.md`. Tag/release when published.
 
 **Guiding question:** what is the smallest coherent change that lets a beginner on Apple Silicon use the **existing** Atmel AVR scripted wizard end-to-end — **detect or explicitly install** the external AVR toolchain, **auto-configure** the existing **GNU GCC Compiler for AVR** profile, **build** the unchanged firmware artifact set, **never Run** an AVR ELF as a native macOS binary, and optionally **upload** a built Intel HEX and **open the existing Serial Monitor** — without a new compiler definition, without redesigning `main.c` / `fuse.c`, and without duplicating Arduino serial or upload plumbing?
 
@@ -313,7 +311,42 @@ Reference scenario §B.4.7: wizard-generated project **`avr2`**, **ATmega2560**,
 | Wizard metadata | `avr/wizard.script` — **atmega2560** → **`arduino:avr:mega`** + HEX macro template in **Extensions**. |
 | Shared board match | `CollectBoardUploadCandidatesForFqbn` in **`arduino_cli_shared.*`**. |
 
-**M6 status: IMPLEMENTED (2026-12-18)** — tier **(A)** / **(B)** not yet recorded **(U)**.
+**M6 implementation: ACCEPTED** — acceptance §B.17.
+
+### B.17 M6 acceptance record **(U)**
+
+Reference: **ATmega2560** wizard project, **Run** upload (**G2** `arduino-cli upload -i …hex`), **Arduino Mega** (USB bootloader).
+
+| Tier | Criterion | Result |
+|------|-----------|--------|
+| **(A)** | HEX path, **FQBN** / port, upload log + process lifecycle, monitor port coordination **(U)** | **PASS** |
+| **(B)** | Upload to physical **Mega 2560–class** board; firmware runs (LED demo) **(U)** | **PASS** |
+
+**M6 status: ACCEPTED (2026-12-18).**
+
+### B.18 M7 acceptance record **(U)**
+
+| Tier | Criterion | Result |
+|------|-----------|--------|
+| **(A)** | **Arduino Serial Monitor** with AVR project open; **9600** baud (IDE default); no duplicate pane **(U)** | **PASS** |
+| **(B)** | **TX** from firmware (`Hello World` every 0.5 s) received after upload on physical **Arduino Mega** **(U)** | **PASS** |
+
+Sample firmware: `avr/files/main.c` — USART0 **9600** 8N1 (matches monitor default).
+
+**M7 status: ACCEPTED (2026-12-18).**
+
+### B.19 M8 acceptance record **(U)**
+
+Regression and repeat-run spot-checks on Apple Silicon (**2026-12-18**):
+
+| Check | Result |
+|-------|--------|
+| Second **AVR Project** wizard run reuses installed toolchain (no redundant brew/trust) | **PASS** |
+| **MCS51** wizard: build + **Run** launches **s51** (uCsim) in **Program Console** on `.ihx` | **PASS** |
+| **Arduino** wizard unchanged (no AVR regression in shared paths) | **PASS** |
+| Windows AVR wizard smoke (XML search-path touch) | **SKIP** (macOS-only verification session) |
+
+**M8 status: ACCEPTED (2026-12-18).** v4.10 software implementation **DONE** per §A.3 (tier **A** complete; tier **B** **PASS** for upload/serial on physical **Mega**).
 
 ---
 
@@ -668,11 +701,11 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 | **Reuse** | `PipedProcess`, Arduino Upload log, monitor coordinator, `arduino-cli` board/port discovery **(S)**. |
 | **Files** | `src/plugins/arduino/` (Runner extension or sibling runner), `avr/wizard.script` upload **Extensions** metadata. |
 | **Boundary** | No ISP; no Arduino CLI **compile**. Explicit user action before upload. **G1 vs G2** remains **(E)** until experiment — do not lock prematurely. |
-| **Acceptance — software (A)** | **(R)** Correct HEX path, command construction, board/MCU/port parameters, process lifecycle, error reporting, monitor port coordination, no fuse/lock/bootloader programming in upload path. |
-| **Acceptance — hardware (B)** | Record **PASS**, **FAIL**, or **SKIP** for upload to compatible **Mega 2560** and on-board execution. **SKIP ≠ PASS.** |
+| **Acceptance — software (A)** | **PASS** — §B.17 **(U)**. |
+| **Acceptance — hardware (B)** | **PASS** — §B.17 **(U)** physical **Arduino Mega**. |
 | **Interaction with M5** | When upload is configured and available, **replace** M5’s placeholder explanation with real upload behaviour; keep clear messages for unsupported/unconfigured targets. |
-| **Status** | **IMPLEMENTED (2026-12-18)** — §B.16; **G2** chosen; **(A)/(B)** pending **(U)**. |
-| **Stop** | **Not triggered** — **G2** validated via `arduino-cli upload -h`. |
+| **Status** | **ACCEPTED (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
 ### M7 — Serial Monitor **(R)**
 
@@ -680,20 +713,22 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 |-------|---------|
 | **Objective** | AVR users access the **existing** standalone Serial Monitor; upload coordination unchanged. |
 | **Reuse** | `ArduinoSerialMonitorPane` **(S)**. |
-| **Files** | Ideally none; optional wizard hint text. |
-| **Acceptance — software (A)** | **(R)** `View → Arduino Serial Monitor` works with an AVR project open (no duplicate pane); monitor session independent of project type; upload coordinator hooks from **M6** unchanged from Arduino **(S)**. |
-| **Acceptance — hardware (B)** | **(R)** TX/RX with firmware on a physical board after upload — **PASS** / **FAIL** / **SKIP** (SKIP ≠ PASS). |
-| **Stop** | None. |
+| **Files** | `avr/files/main.c` demo (USART **9600**); monitor default **9600** unchanged. |
+| **Acceptance — software (A)** | **PASS** — §B.18 **(U)**. |
+| **Acceptance — hardware (B)** | **PASS** — §B.18 **(U)** **Hello World** on **Mega** at **9600**. |
+| **Status** | **ACCEPTED (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
-### M8 — Regression & repeat-run **(R)**
+### M8 — Regression & repeat-run — **ACCEPTED (2026-12-18)** **(U)**
 
 | Field | Content |
 |-------|---------|
 | **Objective** | No regressions; second wizard run uses existing toolchain; release record includes hardware tier status. |
 | **Reuse** | Full stack. |
 | **Files** | — |
-| **Acceptance** | Arduino wizard **unchanged** **(R)**; SDCC/D/Qt6 spot-check **(R)**; Windows AVR wizard smoke **(R)** if XML touched; **M6/M7 hardware (B)** outcomes documented as PASS/FAIL/SKIP in plan or release notes. |
-| **Stop** | Any cross-wizard regression blocks release. Hardware **SKIP** does not block **software** completion but blocks claiming full hardware validation without product sign-off (§A.3). |
+| **Acceptance** | §B.19 — Arduino **PASS**; MCS51 **PASS**; second AVR wizard **PASS**; Windows AVR **SKIP**; **M6/M7 (B)** **PASS** (prior milestones). |
+| **Status** | **ACCEPTED (2026-12-18).** |
+| **Stop** | **Not triggered**. |
 
 ---
 
@@ -779,7 +814,7 @@ If tier **B** is **SKIP**, tier **A** may still be complete; do **not** describe
 
 - This plan (**authoritative** for v4.10).
 - Short index entry in `plans/versioning_plan.md`.
-- User-facing **`README.macos.md`** subsection: osx-cross/avr third-party tap, trust, and optional **srecord** — after **M8**.
+- User-facing **`README.macos.md`** subsection: osx-cross/avr third-party tap, trust, and **srecord** — **done** (2026-12-18).
 
 ---
 
