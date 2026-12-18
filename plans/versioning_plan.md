@@ -35,6 +35,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.9 (Qt6 project wizard on Apple Silicon; retire QT4/QT5 entries)
   → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree — shipped inside v4.9, no separate tag)
   → v4.10 (AVR project wizard on Apple Silicon: Homebrew toolchain, no native ELF Run, upload + Serial Monitor reuse)
+  → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -93,6 +94,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 | **v4.10** | **COMPLETE (macOS)** — **M1–M8 ACCEPTED** **(U)** **2026-12-18** — AVR wizard (toolchain, build, no ELF Run, Mega upload, Serial **9600**); regression spot-check (second AVR, MCS51 **s51**); Windows AVR smoke **SKIP**. Publication tag pending. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
+| **v4.11** | **Planning revised** — **live in-process** plugin dev (Run reload from project dir); **M0** signing/dyld **(INS)**; **PluginDevRunner** + PluginManager dev load **(planned)**; in-app SDK **(B)**. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 
 
 ### One-line outcomes
@@ -134,6 +136,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | Latest public Apple Silicon DMG (**tag `v4.9`**): QT4/QT5 removed; Qt6 wizard (Homebrew `qtbase`); Standard and MOC project kinds; MOC output under `obj/<target>/` (v4.9.1 behavior, no separate release). |
 | **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
 | **v4.10** | File → New → Project → AVR Project on Apple Silicon detects or installs the tap toolchain and SRecord, configures **GNU GCC Compiler for AVR**, builds default firmware artifacts, never Runs an AVR ELF on macOS, and can upload a built HEX to a Mega-class board via reused Arduino upload plumbing plus the standalone Serial Monitor. |
+| **v4.11** | Plugin wizard for students with only an installed DMG: in-app SDK, build in a normal project folder, **Run** loads/reloads the dylib **inside the running IDE** (no restart, no install-to-plugins-dir dev loop); optional `.cbplugin` for sharing; §15 hot-reload acceptance. |
 
 
 ---
