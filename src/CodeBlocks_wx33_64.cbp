@@ -1609,6 +1609,12 @@
 		<Unit filename="plugins/compilergcc/compilerflagdlg.h">
 			<Option target="Compiler" />
 		</Unit>
+		<Unit filename="plugins/compilergcc/avrfirmwarerunner.cpp">
+			<Option target="Compiler" />
+		</Unit>
+		<Unit filename="plugins/compilergcc/avrfirmwarerunner.h">
+			<Option target="Compiler" />
+		</Unit>
 		<Unit filename="plugins/compilergcc/compilergcc.cpp">
 			<Option target="Compiler" />
 		</Unit>

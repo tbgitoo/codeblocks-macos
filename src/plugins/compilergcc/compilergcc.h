@@ -26,6 +26,10 @@
 #include "compilererrors.h"
 #include "compiler_defs.h"
 
+#ifdef __WXMAC__
+#include "avrfirmwarerunner.h"
+#endif
+
 enum CompilerOptionsType
 {
     cotGlobal = 0,
@@ -360,6 +364,11 @@ class CompilerGCC : public cbCompilerPlugin
         bool   m_LogBuildProgressPercentage;
 
         cbArtProvider *m_pArtProvider;
+
+#ifdef __WXMAC__
+        AvrFirmwareRunner m_avrFirmwareRunner;
+        bool              m_avrFirmwareRunnerRegistered;
+#endif
 
 #ifdef __WXMSW__
         // One normal Run. The UI already disables Run while IsRunning(), so a

@@ -1009,5 +1009,8 @@ function SetupProject(project)
     //project.SetVar(_T("DEBUGGER"), Debugger, false);
     //project.SetVar(_T("DEBUGGER_CONNECTION"), DebuggerCon, false);
 
+    if (PLATFORM == PLATFORM_MAC)
+        project.AddToExtensions(_T("avr/macos_managed:value=true"));
+
     return true;
 }

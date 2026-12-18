@@ -28,6 +28,7 @@ libcompiler_la_SOURCES = advancedcompileroptionsdlg.cpp \
 			compilererrors.cpp \
 			compilerflagdlg.cpp \
 			compilergcc.cpp \
+			avrfirmwarerunner.cpp \
 			compilerGDC.cpp \
 			compilerICC.cpp \
 			compilerIAR.cpp \

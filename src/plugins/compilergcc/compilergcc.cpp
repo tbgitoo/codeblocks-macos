@@ -331,6 +331,9 @@ CompilerGCC::CompilerGCC() :
     m_IsWorkspaceOperation(false),
     m_LogBuildProgressPercentage(false),
     m_pArtProvider(nullptr)
+#ifdef __WXMAC__
+    , m_avrFirmwareRunnerRegistered(false)
+#endif
 {
     if (!Manager::LoadResource("compiler.zip"))
         NotifyMissingFile("compiler.zip");
@@ -493,10 +496,28 @@ void CompilerGCC::OnAttach()
     Manager::Get()->RegisterEventSink(cbEVT_WORKSPACE_CLOSING_COMPLETE, new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnWorkspaceClosed));
 
     Manager::Get()->RegisterEventSink(cbEVT_COMPILE_FILE_REQUEST,     new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnCompileFileRequest));
+
+#ifdef __WXMAC__
+    if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
+    {
+        m_avrFirmwareRunnerRegistered = runnerManager->RegisterRunner(&m_avrFirmwareRunner);
+        if (!m_avrFirmwareRunnerRegistered)
+            Manager::Get()->GetLogManager()->Log(_("AvrFirmwareRunner registration failed"));
+    }
+#endif
 }
 
 void CompilerGCC::OnRelease(bool appShutDown)
 {
+#ifdef __WXMAC__
+    if (m_avrFirmwareRunnerRegistered)
+    {
+        if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
+            runnerManager->UnregisterRunner(&m_avrFirmwareRunner);
+        m_avrFirmwareRunnerRegistered = false;
+    }
+#endif
+
     // disable script functions
     ScriptBindings::gBuildLogId = -1;
 
@@ -2575,6 +2596,16 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
         m_pProject->SetCurrentlyCompilingTarget(nullptr);
         return 1;
     }
+
+#ifdef __WXMAC__
+    if (!runnerSelected && AvrFirmwareRunner::ProjectTargetsAvrFirmware(m_pProject))
+    {
+        CompilerGCCRunnerLogAdapter logAdapter(this);
+        AvrFirmwareRunner::LogMacAvrRunBlocked(&logAdapter);
+        m_pProject->SetCurrentlyCompilingTarget(nullptr);
+        return 1;
+    }
+#endif
 
     wxString out = UnixFilename(target->GetOutputFilename());
     Manager::Get()->GetMacrosManager()->ReplaceEnvVars(out);

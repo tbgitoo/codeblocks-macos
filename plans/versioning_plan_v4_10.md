@@ -1,6 +1,6 @@
 # Code::Blocks v4.10 — AVR project wizard on Apple Silicon
 
-**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 ACCEPTED (2026-12-18). M4 PASS (2026-12-18).** Next milestone: **M5**.
+**Status: M1 ACCEPTED (2026-12-17). M2 ACCEPTED (2026-12-18). M3 ACCEPTED (2026-12-18). M4 PASS (2026-12-18). M5 IMPLEMENTED (2026-12-18)** — **(U)** acceptance pending. Next: **M6**.
 
 **Do not commit**
 
@@ -279,7 +279,18 @@ Reference scenario §B.4.7: wizard-generated project **`avr2`**, **ATmega2560**,
 | **`.lock`**, **`.sig`**, **`.fuse`** (Ext / objcopy) **(U)** | **PASS** |
 | **`.lfs`**, **`.hfs`**, **`.efs`** (**srec_cat** fuse split) **(U)** | **PASS** — confirms full §B.4.6 contract |
 
-**M4 status: PASS (2026-12-18).** Next milestone: **M5**.
+**M4 status: PASS (2026-12-18).**
+
+### B.14 M5 implementation record (source)
+
+| Deliverable | Location |
+|-------------|----------|
+| macOS AVR Run interception | `avrfirmwarerunner.{h,cpp}` — `cbRunner` registered from **CompilerGCC**; `Prepare` logs explanation, `Run` is no-op (**Handled**). |
+| Build+Run continuity | Existing **RunnerManager** + `m_RunAfterCompileRunnerOwned` path (same as Arduino). |
+| Fallback if Runner not selected | `CompilerGCC::RunActiveProjectAfterPrepare` — macOS guard before host `.elf` launch. |
+| Wizard project marker | `avr/wizard.script` — `project.AddToExtensions("avr/macos_managed:value=true")` on macOS only; `Accepts()` also matches **avr-gcc** targets for pre-marker projects. |
+
+**M5 status: IMPLEMENTED (2026-12-18) — acceptance §K M5 not yet run on device (R).**
 
 ---
 
@@ -620,10 +631,11 @@ Sequential: **do not start milestone N+1 until N is accepted.**
 |-------|---------|
 | **Objective** | Prevent native execution of **`avr.elf`** on macOS; preserve normal AVR **compile/link** (Build unchanged). |
 | **Reuse** | **`CompilerGCC`** Run path and/or **`RunnerManager`** only as needed to **suppress** host launch **(S)** — **not** Arduino upload yet. |
-| **Files** | `avr/wizard.script` (minimal macOS markers if required for dispatch), `compilergcc` only if inspection shows it is required for suppression **(R)**. **No** `plugins/arduino/` upload implementation in M5. |
+| **Files** | `avrfirmwarerunner.{h,cpp}`, `compilergcc.{h,cpp}`, `avr/wizard.script`. **No** `plugins/arduino/` upload. |
 | **Boundary** | **No** firmware upload. **No** Program Console changes. |
 | **Acceptance** | **(R)** Run / Build+Run never executes `.elf` (no **126**). **(R)** When upload is **not** available (M5 default), user sees a **clear explanation** instead of host execution. **(R)** Build still produces `.elf` / `.hex` as today. |
-| **Stop** | If the only safe fix requires upload logic — **stop** and narrow M5 scope; upload belongs in **M6**. |
+| **Status** | **IMPLEMENTED (2026-12-18)** — §B.14; **(U)** acceptance pending. |
+| **Stop** | **Not triggered**. |
 
 ### M6 — Firmware upload (Mega 2560 USB) **(R)**
 
