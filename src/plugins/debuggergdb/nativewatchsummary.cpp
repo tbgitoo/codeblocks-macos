@@ -17,13 +17,8 @@
 namespace
 {
 
-wxString ChildSymbol(const cb::shared_ptr<cbWatch> &child)
-{
-    wxString symbol;
-    if (child)
-        child->GetSymbol(symbol);
-    return symbol;
-}
+bool IsStdVectorType(const wxString &type);
+wxString ExtractVectorElementType(const wxString &type);
 
 wxString ChildValue(const cb::shared_ptr<cbWatch> &child)
 {
@@ -120,11 +115,20 @@ bool TypeAllowsAppleLibcxxString(const cb::shared_ptr<GDBWatch> &watch)
     type.Trim(true);
     type.Trim(false);
 
+    if (HasAppleLibcxxStringFingerprint(watch))
+    {
+        if (type.empty() || IsAppleLibcxxStringType(type))
+            return true;
+        // Expression watches like listetypen[i] sometimes keep the container type.
+        if (IsStdVectorType(type))
+            return true;
+        return false;
+    }
+
     if (!type.empty())
         return IsAppleLibcxxStringType(type);
 
-    // Locals from "info locals" often have no type string; require the full ABI fingerprint.
-    return HasAppleLibcxxStringFingerprint(watch);
+    return false;
 }
 
 bool ParseLeadingInteger(const wxString &raw, unsigned long long &out)
@@ -540,9 +544,21 @@ bool TypeAllowsLibstdcxxString(const cb::shared_ptr<GDBWatch> &watch)
     watch->GetType(type);
     type.Trim(true);
     type.Trim(false);
+
+    if (HasLibstdcxxStringFingerprint(watch))
+    {
+        if (type.empty() || IsLibstdcxxCharStringType(type))
+            return true;
+        // Expression watches like listetypen[0] / listetypen[i] may still carry vector type.
+        if (IsStdVectorType(type))
+            return true;
+        return false;
+    }
+
     if (!type.empty())
         return IsLibstdcxxCharStringType(type);
-    return HasLibstdcxxStringFingerprint(watch);
+
+    return false;
 }
 
 /** MinGW / libstdc++ cxx11 basic_string<char>. Local buffer holds at most 15 characters. */
@@ -775,6 +791,9 @@ bool HasLibstdcxxVectorFingerprint(const cb::shared_ptr<GDBWatch> &watch)
 
 bool TypeAllowsStdVectorSummary(const cb::shared_ptr<GDBWatch> &watch)
 {
+    if (HasLibstdcxxStringFingerprint(watch) || HasAppleLibcxxStringFingerprint(watch))
+        return false;
+
     wxString type;
     watch->GetType(type);
     type.Trim(true);
@@ -860,6 +879,26 @@ wxString FormatVectorSummaryFromGdbSize(const cb::shared_ptr<GDBWatch> &watch, u
     watch->GetType(type);
     const wxString elemType = ExtractVectorElementType(type);
     return FormatVectorElementCountSummary(watch, size, elemType, size, false);
+}
+
+wxString RefineWhatisForIndexedExpressionImpl(const wxString &symbol, const wxString &whatisType)
+{
+    wxString sym = symbol;
+    sym.Trim(true);
+    sym.Trim(false);
+    wxString t = whatisType;
+    t.Trim(true);
+    t.Trim(false);
+    if (sym.empty() || t.empty() || !IsStdVectorType(t))
+        return t;
+
+    const int lb = sym.Find(wxT('['));
+    const int rb = sym.Find(wxT(']'));
+    if (lb == wxNOT_FOUND || rb == wxNOT_FOUND || rb <= lb)
+        return t;
+
+    const wxString elem = ExtractVectorElementType(t);
+    return elem.empty() ? t : elem;
 }
 
 } // namespace
@@ -966,4 +1005,9 @@ bool TryNativeWatchSummary(cb::shared_ptr<GDBWatch> watch)
     }
 
     return applied;
+}
+
+wxString RefineWhatisForIndexedExpression(const wxString &symbol, const wxString &whatisType)
+{
+    return RefineWhatisForIndexedExpressionImpl(symbol, whatisType);
 }

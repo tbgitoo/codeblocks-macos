@@ -283,6 +283,30 @@ TEST(WrongTypeDeclines)
     CHECK(!TryNativeWatchSummary(w));
 }
 
+TEST(IndexedVectorElement_VectorTypeStillSummarizes)
+{
+    const wxString vectorType =
+        wxT("std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >, std::allocator<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > > >");
+    const wxString dump = LibstdcxxDump(wxT("0x5ffe40 \"listety\""), wxT("8"),
+                                        wxT("\"listety\\000\\000\\000\\000\\000\\000\\000\""));
+    cb::shared_ptr<GDBWatch> w(new GDBWatch(wxT("listetypen[0]")));
+    w->SetType(vectorType);
+    CHECK(ParseGDBWatchValue(w, dump));
+    CHECK(TryNativeWatchSummary(w));
+    CHECK_EQUAL(wxT("\"listety\""), ParentValue(w));
+}
+
+TEST(RefineWhatisForIndexedExpression)
+{
+    const wxString vectorType =
+        wxT("std::vector<std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > >");
+    const wxString elem =
+        wxT("std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> >");
+    CHECK_EQUAL(elem, RefineWhatisForIndexedExpression(wxT("listetypen[i]"), vectorType));
+    CHECK_EQUAL(elem, RefineWhatisForIndexedExpression(wxT("listetypen[0]"), vectorType));
+    CHECK_EQUAL(vectorType, RefineWhatisForIndexedExpression(wxT("listetypen"), vectorType));
+}
+
 TEST(StringFieldInsideStruct)
 {
     const wxString field = LibstdcxxDump(wxT("0xf2927ffb10 \"blublua\""), wxT("7"),

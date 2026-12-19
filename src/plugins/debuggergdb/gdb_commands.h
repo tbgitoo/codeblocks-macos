@@ -1086,6 +1086,12 @@ class GdbCmd_FindWatchType : public DebuggerCmd
             if (!m_firstTry && !tmp.empty())
                 tmp = tmp.substr(0, tmp.length() - 1);
 
+            tmp.Trim(true);
+            tmp.Trim(false);
+            wxString symbol;
+            m_watch->GetSymbol(symbol);
+            tmp = RefineWhatisForIndexedExpression(symbol, tmp);
+
             wxString old_type;
             m_watch->GetType(old_type);
             if(old_type != tmp)

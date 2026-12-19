@@ -35,4 +35,7 @@ void SetGdbVectorElementCountSummary(cb::shared_ptr<GDBWatch> watch, unsigned lo
 /** True when `whatis` should run before `.size()` so the element type is known. */
 bool VectorWatchNeedsWhatisForSummary(cb::shared_ptr<GDBWatch> watch);
 
+/** GDB `whatis` on vector[i] sometimes returns the container; use the element type. */
+wxString RefineWhatisForIndexedExpression(const wxString &symbol, const wxString &whatisType);
+
 #endif // NATIVEWATCHSUMMARY_H

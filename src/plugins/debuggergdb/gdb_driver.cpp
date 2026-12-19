@@ -125,9 +125,9 @@ GDB_driver::GDB_driver(DebuggerGDB* plugin) :
     m_GDBVersionMajor(0),
     m_GDBVersionMinor(0),
     m_attachedToProcess(false),
-    m_catchThrowIndex(-1),
     m_stepOverSuppressStl(false),
-    m_stepOverChainDepth(0)
+    m_stepOverChainDepth(0),
+    m_catchThrowIndex(-1)
 {
     //ctor
     m_needsUpdate = false;
