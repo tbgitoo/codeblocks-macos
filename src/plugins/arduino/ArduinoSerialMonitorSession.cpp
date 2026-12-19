@@ -21,6 +21,8 @@
 #include <wx/filename.h>
 #include <wx/stdpaths.h>
 
+#include <algorithm>
+
 #if defined(__WXMSW__)
 #include "terminal_output_cleaner.h"
 #include <string>
@@ -29,6 +31,36 @@
 namespace
 {
     const int g_arduinoMonitorTerminateEventId = wxNewId();
+
+    /// Bytes at the end of @p data that belong to an incomplete UTF-8 code point (0–3).
+    size_t Utf8IncompleteSuffixByteCount(const uint8_t* data, size_t len)
+    {
+        if (!data || len == 0)
+            return 0;
+
+        const size_t maxLookback = std::min(len, size_t(4));
+        for (size_t i = 1; i <= maxLookback; ++i)
+        {
+            const uint8_t c = data[len - i];
+            if ((c & 0xC0) == 0x80)
+                continue;
+
+            size_t need = 1;
+            if ((c & 0xE0) == 0xC0)
+                need = 2;
+            else if ((c & 0xF0) == 0xE0)
+                need = 3;
+            else if ((c & 0xF8) == 0xF0)
+                need = 4;
+
+            const size_t have = i;
+            if (have < need)
+                return have;
+            return 0;
+        }
+
+        return std::min(len, size_t(3));
+    }
 }
 
 BEGIN_EVENT_TABLE(ArduinoSerialMonitorSession, wxEvtHandler)
@@ -384,20 +416,16 @@ wxString ArduinoSerialMonitorSession::DecodeUtf8Incrementally(const uint8_t* dat
     if (m_utf8Pending.empty())
         return wxEmptyString;
 
-    if (m_utf8Pending.size() > 3)
-    {
-        const size_t safeLen = m_utf8Pending.size() - 3;
-        wxString converted = wxString::FromUTF8(
-            reinterpret_cast<const char*>(m_utf8Pending.data()), safeLen);
+    const size_t incomplete = Utf8IncompleteSuffixByteCount(m_utf8Pending.data(), m_utf8Pending.size());
+    const size_t safeLen = m_utf8Pending.size() - incomplete;
+    if (safeLen == 0)
+        return wxEmptyString;
 
-        if (!converted.empty() || safeLen > 0)
-        {
-            m_utf8Pending.erase(m_utf8Pending.begin(), m_utf8Pending.begin() + static_cast<std::ptrdiff_t>(safeLen));
-            return converted;
-        }
-    }
+    wxString converted = wxString::FromUTF8(
+        reinterpret_cast<const char*>(m_utf8Pending.data()), safeLen);
 
-    return wxEmptyString;
+    m_utf8Pending.erase(m_utf8Pending.begin(), m_utf8Pending.begin() + static_cast<std::ptrdiff_t>(safeLen));
+    return converted;
 }
 
 bool ArduinoSerialMonitorSession::SendText(const wxString& text, ArduinoMonitorLineEnding ending)
