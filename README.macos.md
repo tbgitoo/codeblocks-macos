@@ -157,6 +157,15 @@ make install
 
 The staged installation is written to `_cb_install`, and `make_cb_app_bundle.sh` creates `CodeBlocks.app` from it. Quit any running copy before replacing an existing application bundle.
 
+**Maintainer checks (v4.11 plugin SDK):** After `make install`, the wizard SDK tree is under `_cb_install/share/codeblocks/templates/wizard/plugins/sdk/`. Set `HOST_APP` to the bundle you want to link against (defaults to `/Applications/CodeBlocks.app`) so verification does not require overwriting your daily app:
+
+```bash
+./osx/m1-plugin-sdk-offtree-verify.sh
+HOST_APP=/path/to/CodeBlocks.app ./osx/m2-plugin-sdk-runtime-verify.sh
+```
+
+M2 uses an isolated `--user-data-dir` (default `/tmp/cb-m2-e2-userdata`); it installs a test plugin only under that tree.
+
 To create the release disk image after a successful application build:
 
 ```bash

@@ -1,0 +1,4 @@
+// v4.11 M2 — runs from user scripts/startup.script after first IDE start.
+Log(_T("M2_E2_STARTUP_SCRIPT"));
+local rc = ExecuteToolPlugin(_T("M2ToolTest"));
+Log(_T("M2_E2_EXECUTE_RC=") + rc);
