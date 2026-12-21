@@ -485,7 +485,21 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
         wxArrayString tmpsrcdirs = GetArrayFromString(*srcDir, ";", true);
         // and copy files from each source dir we got
         for (size_t i = 0; i < tmpsrcdirs.GetCount(); ++i)
-            CopyFiles(theproject, prjdir, tmpsrcdirs[i], copyBatchPrefixes);
+        {
+            wxString copySpec = tmpsrcdirs[i];
+            copySpec.Trim(true).Trim(false);
+            wxString srcRel = copySpec;
+            wxString destSub;
+            const int at = copySpec.Find('@');
+            if (at != wxNOT_FOUND)
+            {
+                srcRel = copySpec.Left(at);
+                destSub = copySpec.Mid(at + 1);
+                srcRel.Trim(true).Trim(false);
+                destSub.Trim(true).Trim(false);
+            }
+            CopyFiles(theproject, prjdir, srcRel, destSub, copyBatchPrefixes);
+        }
     }
     caller.Finish();
 
@@ -840,6 +854,13 @@ namespace
         return norm;
     }
 
+    bool RelPathUnderTree(const wxString& norm, const wxString& treeRoot)
+    {
+        if (treeRoot.empty())
+            return false;
+        return norm == treeRoot || norm.StartsWith(treeRoot + "/");
+    }
+
     wxString CopyFilesBatchKey(const wxString& relToProject, const wxArrayString& batchPrefixes)
     {
         const wxString norm = NormalizedCopyFilesRelPath(relToProject);
@@ -849,6 +870,16 @@ namespace
             prefix.Trim(true).Trim(false);
             if (prefix.empty())
                 continue;
+            // Plugin wizard SDK: one prompt for sdk/ tree and legacy flat wx|codeblocks|metadata copies.
+            if (prefix == "sdk")
+            {
+                if (RelPathUnderTree(norm, "sdk") || RelPathUnderTree(norm, "wx")
+                    || RelPathUnderTree(norm, "codeblocks") || RelPathUnderTree(norm, "metadata"))
+                {
+                    return "sdk";
+                }
+                continue;
+            }
             if (norm == prefix || norm.StartsWith(prefix + "/"))
                 return prefix;
         }
@@ -857,6 +888,7 @@ namespace
 } // namespace
 
 void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxString& srcdir,
+                    const wxString& destSubdirUnderProject,
                     const wxArrayString& batchOverwritePrefixes)
 {
     enum class BatchOverwriteChoice { Unset, Yes, No };
@@ -868,6 +900,9 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxStrin
     if ( !wxDirExists(enumdirs + "/") )
         enumdirs = ConfigManager::GetFolder(sdDataGlobal) + "/templates/wizard/" + srcdir;
     wxString basepath = wxFileName(enumdirs).GetFullPath();
+    wxString destRoot = prjdir;
+    if (!destSubdirUnderProject.empty())
+        destRoot = prjdir + wxFILE_SEP_PATH + destSubdirUnderProject;
 
     if ( wxDirExists(enumdirs + "/") )
     {
@@ -890,7 +925,7 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxStrin
 
         wxString dstfile = srcfile;
         // fixup destination filename (remove srcdir from path)
-        dstfile.Replace(basepath, prjdir);
+        dstfile.Replace(basepath, destRoot);
 
         // make sure the destination directory exists
         wxFileName fname(dstfile);

@@ -280,10 +280,11 @@ function GetBaseDevelPath(version)
 //   codeblocks development folder provided by the $(#cb) global variable. This allows to debug the plugin easily.
 //   If the debugging process is started, codeblocks starts gdb with "$(#cb)/devel/codeblocks" as host application
 //   with the "debug" personality to create some kind of isolation from the working environment.
+// Optional @subdir copies template tree into project subfolder (see wiz.cpp CopyFiles).
 function GetFilesDir()
 {
     if (PLATFORM == PLATFORM_MAC)
-        return _T("plugins/sdk;plugins/macos");
+        return _T("plugins/sdk@sdk;plugins/macos@macos");
     return _T("");
 }
 
@@ -597,6 +598,27 @@ function PluginMacValidateHostApp(path)
     return app;
 }
 
+function PluginMacMidFrom(haystack, fromPos)
+{
+    local len = haystack.Length() - fromPos;
+    if (len <= 0)
+        return _T("");
+    return haystack.Mid(fromPos, len);
+}
+
+function PluginMacFindFrom(haystack, needle, fromPos)
+{
+    if (fromPos > 0)
+    {
+        local tail = PluginMacMidFrom(haystack, fromPos);
+        local i = tail.Find(needle);
+        if (i == -1)
+            return -1;
+        return fromPos + i;
+    }
+    return haystack.Find(needle);
+}
+
 function PluginMacJsonStringValue(json, key)
 {
     local mark = _T("\"") + key + _T("\": \"");
@@ -609,7 +631,7 @@ function PluginMacJsonStringValue(json, key)
     if (i == -1)
         return _T("");
     i += mark.Length();
-    local j = json.Find(_T("\""), i);
+    local j = PluginMacFindFrom(json, _T("\""), i);
     if (j == -1)
         return _T("");
     return json.Mid(i, j - i);
@@ -623,17 +645,17 @@ function PluginMacJsonStringArray(json, key)
     if (start == -1)
         return out;
     start += keyMark.Length();
-    local end = json.Find(_T("]"), start);
+    local end = PluginMacFindFrom(json, _T("]"), start);
     if (end == -1)
         return out;
     local block = json.Mid(start, end - start);
     local pos = 0;
     while (true)
     {
-        pos = block.Find(_T("\""), pos);
+        pos = PluginMacFindFrom(block, _T("\""), pos);
         if (pos == -1)
             break;
-        local pos2 = block.Find(_T("\""), pos + 1);
+        local pos2 = PluginMacFindFrom(block, _T("\""), pos + 1);
         if (pos2 == -1)
             break;
         out.push(block.Mid(pos + 1, pos2 - pos - 1));
@@ -647,7 +669,7 @@ function PluginMacWxMajorMinor(version)
     local d1 = version.Find(_T("."));
     if (d1 == -1)
         return version;
-    local d2 = version.Find(_T("."), d1 + 1);
+    local d2 = PluginMacFindFrom(version, _T("."), d1 + 1);
     if (d2 == -1)
         return version;
     return version.Mid(0, d2);
@@ -711,12 +733,12 @@ function SetupProjectMac(project)
     target.AddLinkLib(_T("codeblocks.0"));
     local wxCoreLib = wxCore;
     if (wxCoreLib.Find(_T("lib")) == 0)
-        wxCoreLib = wxCoreLib.Mid(3);
+        wxCoreLib = wxCoreLib.Mid(3, wxCoreLib.Length() - 3);
     if (wxCoreLib.Find(_T(".dylib")) != -1)
         wxCoreLib = wxCoreLib.Mid(0, wxCoreLib.Find(_T(".dylib")));
     local wxBaseLink = wxBaseLib;
     if (wxBaseLink.Find(_T("lib")) == 0)
-        wxBaseLink = wxBaseLink.Mid(3);
+        wxBaseLink = wxBaseLink.Mid(3, wxBaseLink.Length() - 3);
     if (wxBaseLink.Find(_T(".dylib")) != -1)
         wxBaseLink = wxBaseLink.Mid(0, wxBaseLink.Find(_T(".dylib")));
     target.AddLinkLib(wxCoreLib);
