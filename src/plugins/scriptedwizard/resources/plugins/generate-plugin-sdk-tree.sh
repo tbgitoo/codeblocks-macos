@@ -88,7 +88,7 @@ copy_wx_inc_path() {
 WX_INC_PATHS=()
 while IFS= read -r p; do
     [[ -n "$p" ]] && WX_INC_PATHS+=("$p")
-done < <(echo "$WX_CXXFLAGS" | tr ' ' '\n' | sed -n 's/^-I//p' | sort -u)
+done < <(echo "$WX_CXXFLAGS" | tr ' ' '\n' | sed -n 's/^-I//p')
 if [[ ${#WX_INC_PATHS[@]} -eq 0 ]]; then
     echo "wx-config --cxxflags produced no -I paths" >&2
     exit 1
@@ -124,13 +124,22 @@ REL_CB_INCLUDES=(
     codeblocks/wxscintilla/include
 )
 REL_WX_INCLUDES=()
+REL_WX_LIB_INCLUDES=()
+REL_WX_OTHER_INCLUDES=()
 for p in "${WX_INC_PATHS[@]}"; do
+    rel=""
     if [[ "$p" == "$WX_PREFIX/"* ]]; then
-        REL_WX_INCLUDES+=("wx/${p#$WX_PREFIX/}")
+        rel="wx/${p#$WX_PREFIX/}"
     else
-        REL_WX_INCLUDES+=("wx/external/$(echo "$p" | sed 's|^/||' | tr '/' '_')")
+        rel="wx/external/$(echo "$p" | sed 's|^/||' | tr '/' '_')"
+    fi
+    if [[ "$rel" == *"/lib/wx/include/"* ]]; then
+        REL_WX_LIB_INCLUDES+=("$rel")
+    else
+        REL_WX_OTHER_INCLUDES+=("$rel")
     fi
 done
+REL_WX_INCLUDES=("${REL_WX_LIB_INCLUDES[@]}" "${REL_WX_OTHER_INCLUDES[@]}")
 
 METADATA="$OUTPUT/metadata/sdk-metadata.json"
 {

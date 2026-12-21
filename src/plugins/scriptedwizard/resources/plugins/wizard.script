@@ -664,6 +664,26 @@ function PluginMacJsonStringArray(json, key)
     return out;
 }
 
+function PluginMacSortSdkIncludeDirs(incDirs)
+{
+  // wx/setup.h lives under lib/wx/include/... — must precede generic wx/include/wx-* paths.
+    local libWx = [];
+    local other = [];
+    foreach (rel in incDirs)
+    {
+        if (rel.Find(_T("lib/wx/include")) != -1)
+            libWx.push(rel);
+        else
+            other.push(rel);
+    }
+    local sorted = [];
+    foreach (rel in libWx)
+        sorted.push(rel);
+    foreach (rel in other)
+        sorted.push(rel);
+    return sorted;
+}
+
 function PluginMacWxMajorMinor(version)
 {
     local d1 = version.Find(_T("."));
@@ -693,6 +713,7 @@ function SetupProjectMac(project)
 
     project.SetVar(_T("cb_host_app"), PluginMacHostApp, false);
     project.SetVar(_T("cb_host_frameworks"), frameworks, false);
+    project.AddToExtensions(_T("cb_plugin_wizard/macos:value=true"));
 
     SetupProjectBuildOptions(project);
 
@@ -707,7 +728,8 @@ function SetupProjectMac(project)
     target.SetObjectOutput(_T(".objs/default"));
 
     local sdkRoot = UnixFilename(project.GetBasePath() + _T("/sdk"), wxPATH_UNIX);
-    local incDirs = PluginMacJsonStringArray(metaText, _T("include_directories_relative_to_sdk"));
+    local incDirs = PluginMacSortSdkIncludeDirs(
+        PluginMacJsonStringArray(metaText, _T("include_directories_relative_to_sdk")));
     foreach (rel in incDirs)
         project.AddIncludeDir(sdkRoot + _T("/") + rel);
 

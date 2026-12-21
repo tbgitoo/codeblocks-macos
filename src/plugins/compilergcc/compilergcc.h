@@ -28,6 +28,7 @@
 
 #ifdef __WXMAC__
 #include "avrfirmwarerunner.h"
+#include "pluginmacinstallrunner.h"
 #endif
 
 enum CompilerOptionsType
@@ -366,8 +367,10 @@ class CompilerGCC : public cbCompilerPlugin
         cbArtProvider *m_pArtProvider;
 
 #ifdef __WXMAC__
-        AvrFirmwareRunner m_avrFirmwareRunner;
-        bool              m_avrFirmwareRunnerRegistered;
+        AvrFirmwareRunner         m_avrFirmwareRunner;
+        bool                      m_avrFirmwareRunnerRegistered;
+        PluginMacInstallRunner    m_pluginMacInstallRunner;
+        bool                      m_pluginMacInstallRunnerRegistered;
 #endif
 
 #ifdef __WXMSW__

@@ -94,7 +94,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 | **v4.10** | **COMPLETE (macOS)** — **M1–M8 ACCEPTED** **(U)** **2026-12-18** — AVR wizard (toolchain, build, no ELF Run, Mega upload, Serial **9600**); regression spot-check (second AVR, MCS51 **s51**); Windows AVR smoke **SKIP**. Publication tag pending. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
-| **v4.11** | **M3 COMPLETE (2026-12-21)** — wizard `CopyFiles` + macOS host link/identity (`m3-plugin-wizard-verify.sh`). **M4** Run integration next. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
+| **v4.11** | **M4 COMPLETE (2026-12-21)** — `PluginMacInstallRunner` user-local install on Run; M3 wizard path user-verified. **M5** next. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 
 
 ### One-line outcomes

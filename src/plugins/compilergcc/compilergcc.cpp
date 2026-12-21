@@ -333,6 +333,7 @@ CompilerGCC::CompilerGCC() :
     m_pArtProvider(nullptr)
 #ifdef __WXMAC__
     , m_avrFirmwareRunnerRegistered(false)
+    , m_pluginMacInstallRunnerRegistered(false)
 #endif
 {
     if (!Manager::LoadResource("compiler.zip"))
@@ -503,6 +504,10 @@ void CompilerGCC::OnAttach()
         m_avrFirmwareRunnerRegistered = runnerManager->RegisterRunner(&m_avrFirmwareRunner);
         if (!m_avrFirmwareRunnerRegistered)
             Manager::Get()->GetLogManager()->Log(_("AvrFirmwareRunner registration failed"));
+
+        m_pluginMacInstallRunnerRegistered = runnerManager->RegisterRunner(&m_pluginMacInstallRunner);
+        if (!m_pluginMacInstallRunnerRegistered)
+            Manager::Get()->GetLogManager()->Log(_("PluginMacInstallRunner registration failed"));
     }
 #endif
 }
@@ -515,6 +520,12 @@ void CompilerGCC::OnRelease(bool appShutDown)
         if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
             runnerManager->UnregisterRunner(&m_avrFirmwareRunner);
         m_avrFirmwareRunnerRegistered = false;
+    }
+    if (m_pluginMacInstallRunnerRegistered)
+    {
+        if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
+            runnerManager->UnregisterRunner(&m_pluginMacInstallRunner);
+        m_pluginMacInstallRunnerRegistered = false;
     }
 #endif
 
