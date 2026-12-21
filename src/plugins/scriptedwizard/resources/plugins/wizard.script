@@ -684,6 +684,34 @@ function PluginMacSortSdkIncludeDirs(incDirs)
     return sorted;
 }
 
+function PluginMacWxLibIncludeRel(metaText)
+{
+    local incDirs = PluginMacJsonStringArray(metaText, _T("include_directories_relative_to_sdk"));
+    foreach (rel in incDirs)
+    {
+        if (rel.Find(_T("lib/wx/include")) != -1)
+            return rel;
+    }
+    return _T("");
+}
+
+function PluginMacDisableSdkWxTemplateSources(project)
+{
+    local n = project.GetFilesCount();
+    for (local i = 0; i < n; i = i + 1)
+    {
+        local pf = project.GetFile(i);
+        if (IsNull(pf))
+            continue;
+        local rel = pf.relativeFilename;
+        if (rel.Find(_T("sdk/wx/")) == -1)
+            continue;
+        if (rel.Find(_T(".cpp")) == -1)
+            continue;
+        pf.compile = false;
+    }
+}
+
 function PluginMacWxMajorMinor(version)
 {
     local d1 = version.Find(_T("."));
@@ -728,14 +756,31 @@ function SetupProjectMac(project)
     target.SetObjectOutput(_T(".objs/default"));
 
     local sdkRoot = UnixFilename(project.GetBasePath() + _T("/sdk"), wxPATH_UNIX);
+    local wxLibRel = PluginMacWxLibIncludeRel(metaText);
+    if (wxLibRel.IsEmpty())
+    {
+        ShowError(_("SDK metadata is missing the wx lib include path (lib/wx/include/...)."));
+        return false;
+    }
+    local setupHdr = UnixFilename(sdkRoot + _T("/") + wxLibRel + _T("/wx/setup.h"), wxPATH_UNIX);
+    if (!IO.FileExists(setupHdr))
+    {
+        ShowError(_("SDK wx setup.h is missing at:\n") + setupHdr);
+        return false;
+    }
+
     local incDirs = PluginMacSortSdkIncludeDirs(
         PluginMacJsonStringArray(metaText, _T("include_directories_relative_to_sdk")));
     foreach (rel in incDirs)
-        project.AddIncludeDir(sdkRoot + _T("/") + rel);
+        target.AddIncludeDir(sdkRoot + _T("/") + rel);
 
     local defines = PluginMacJsonStringArray(metaText, _T("compiler_defines"));
     foreach (def in defines)
-        project.AddCompilerOption(_T("-D") + def);
+        target.AddCompilerOption(_T("-D") + def);
+
+    // Force wx/setup.h before any wx header (avoids wxUSE_THREADS=0 / missing wxMutex when
+    // global compiler include paths point at Homebrew wx-* without lib/wx/include).
+    target.AddCompilerOption(_T("-include ") + setupHdr);
 
     local wxVer = PluginMacJsonStringValue(metaText, _T("wx_widgets_version"));
     local wxBase = PluginMacJsonStringValue(metaText, _T("wx_basename"));
@@ -778,6 +823,8 @@ function SetupProjectMac(project)
     target.SetAlwaysRunPostBuildSteps(true);
 
     DebugSymbolsOn(target, Wizard.GetCompilerID());
+
+    PluginMacDisableSdkWxTemplateSources(project);
 
     return true;
 }

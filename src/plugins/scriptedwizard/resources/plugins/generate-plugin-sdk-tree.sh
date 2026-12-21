@@ -98,6 +98,9 @@ for p in "${WX_INC_PATHS[@]}"; do
     copy_wx_inc_path "$p"
 done
 
+# These are #include-only wx template sources; plugin projects link WXUSINGDLL and must not compile them.
+find "$OUTPUT/wx" -type f \( -name 'arrimpl.cpp' -o -name 'listimpl.cpp' -o -name 'thrimpl.cpp' \) -delete
+
 if ! find "$OUTPUT/wx" -name setup.h -path '*/wx/setup.h' -print -quit 2>/dev/null | grep -q .; then
     echo "Generated wx tree does not contain wx/setup.h" >&2
     exit 1

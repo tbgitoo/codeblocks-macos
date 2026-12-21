@@ -861,6 +861,22 @@ namespace
         return norm == treeRoot || norm.StartsWith(treeRoot + "/");
     }
 
+    // wx arrimpl/listimpl/thrimpl live in the include tree for #include only; never compile
+    // them into macOS plugin projects (WXUSINGDLL — threading is in the host wx dylibs).
+    bool MacPluginSdkCopiedFileShouldNotCompile(const wxString& relToProject,
+                                                const wxString& destSubdirUnderProject)
+    {
+        if (destSubdirUnderProject != "sdk")
+            return false;
+
+        wxString norm = relToProject;
+        norm.Replace("\\", "/");
+        if (!norm.Lower().EndsWith(".cpp"))
+            return false;
+
+        return norm.Contains("/wx/") || norm.StartsWith("sdk/wx/");
+    }
+
     wxString CopyFilesBatchKey(const wxString& relToProject, const wxArrayString& batchPrefixes)
     {
         const wxString norm = NormalizedCopyFilesRelPath(relToProject);
@@ -984,6 +1000,12 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxStrin
 
         // and add it to the project
         Manager::Get()->GetProjectManager()->AddFileToProject(relToProject, theproject, targetIndices);
+
+        if (MacPluginSdkCopiedFileShouldNotCompile(relToProject, destSubdirUnderProject))
+        {
+            if (ProjectFile* pf = theproject->GetFileByFilename(relToProject, false, true))
+                pf->compile = false;
+        }
     }
 
     theproject->EndAddFiles();

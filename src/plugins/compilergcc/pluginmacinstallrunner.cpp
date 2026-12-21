@@ -7,10 +7,11 @@
 
 #ifdef __WXMAC__
 
+#include "filefilters.h"
+
 #ifndef CB_PRECOMP
     #include "cbproject.h"
     #include "configmanager.h"
-    #include "filefilters.h"
     #include "globals.h"
     #include "macrosmanager.h"
     #include "projectbuildtarget.h"
@@ -321,9 +322,9 @@ cbRunnerRunResult PluginMacInstallRunner::Run()
         cltNormal);
 
     cbMessageBox(
-        _("The plugin was installed under your user Code::Blocks data folder.\n\n")
-        _("Please quit and restart Code::Blocks to load it.\n")
-        _("(Plugins are not loaded or replaced while the IDE is running.)"),
+        _("The plugin was installed under your user Code::Blocks data folder.\n\n"
+          "Please quit and restart Code::Blocks to load it.\n"
+          "(Plugins are not loaded or replaced while the IDE is running.)"),
         _("Install complete"),
         wxOK | wxICON_INFORMATION);
 
