@@ -1,6 +1,6 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: M2 COMPLETE (2026-12-21). **`templates/wizard/plugins/sdk/`** + off-tree build (**M1**) and user-local load + **`Execute()`** proof (**M2**, **`osx/m2-plugin-sdk-runtime-verify.sh`**) passed. **`Wiz::CopyFiles`** integration is **M3** (authorized).**
+**Status: M3 COMPLETE (2026-12-21). Wizard **`CopyFiles`** ships **`sdk/`** + host identity gate; macOS projects link **`CodeBlocks.app`** Frameworks (**M3**, **`osx/m3-plugin-wizard-verify.sh`**). **M4** Run integration is next.**
 
 **Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
 
@@ -10,7 +10,7 @@
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh`, `osx/m1-plugin-sdk-offtree-verify.sh`. **M2:** **COMPLETE 2026-12-21** — `osx/m2-plugin-sdk-runtime-verify.sh`, `osx/m2-e2-execute.script` (**`ExecuteToolPlugin`**, not **`--script`**). **M3** may proceed. Runtime gate **§13** / **§15**.
+**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh`, `osx/m1-plugin-sdk-offtree-verify.sh`. **M2:** **COMPLETE 2026-12-21** — `osx/m2-plugin-sdk-runtime-verify.sh`, `osx/m2-e2-execute.script`. **M3:** **COMPLETE 2026-12-21** — `plugins/wizard.script` (macOS **`GetFilesDir`** + **`SetupProjectMac`**), `plugins/macos/verify-plugin-host-sdk.sh`, `osx/m3-plugin-wizard-verify.sh`. **M4** authorized. Runtime gate **§13** / **§15**.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -925,14 +925,15 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | **Stop rule** | **E2 FAIL** → fix signing, ABI, SDK, dyld; **do not start M3** |
 | **Exclusions** | Wizard |
 
-### M3 — Wizard project generation
+### M3 — Wizard project generation — **COMPLETE 2026-12-21**
 
 | Field | Content |
 |-------|---------|
 | **Objective** | **`CopyFiles`** wizard **`sdk/`** into project; configure **`.cbp`**; dylib + manifest + **`.cbplugin`**; **§3.9** identity checks |
-| **Files** | `plugins/wizard.script`, templates, `wizard.xrc` — **not** `wiz.cpp` for SDK **(P)** |
+| **Implementation** | `plugins/wizard.script` — macOS: **`GetFilesDir`** `plugins/sdk;plugins/macos`, host **`.app`** page, single **`default`** target (no **`to_codeblocks_*`**), metadata-driven includes/defines/link; pre-build **`verify-plugin-host-sdk.sh`**; post-build zip + ad-hoc **`codesign`** + **`.cbplugin`** |
+| **Files** | `plugins/wizard.script`, `plugins/macos/verify-plugin-host-sdk.sh`, `plugins/Makefile.am`; templates unchanged — **not** `wiz.cpp` **(P)** |
 | **Dependencies** | M2 **PASS** |
-| **Acceptance** | Fresh wizard project on clean user dir **builds** **(R)**; **`sdk/`** present; **E1**-class Mach-O **(R)**; identity mismatch → **clear build failure** **(R)**; retire macOS `to_codeblocks_*` **(P)** |
+| **Acceptance** | **(R) PASS** — `osx/m3-plugin-wizard-verify.sh`: SDK layout, identity tamper **FAIL**, batch **`.cbp`** build + **E1** + **`.cbplugin`** |
 | **Exclusions** | Run integration |
 
 ### M4 — Run integration

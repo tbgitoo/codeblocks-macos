@@ -17,6 +17,7 @@ PluginSettings <- {
     HasToolbar = false
 }
 WxVersion <- 0; //0 - wx 2.8, 1 -  wx 3.0, 2 -  wx 3.1
+PluginMacHostApp <- _T("");
 
 // -----------------------------------------------------------------------------
 // init wizard
@@ -36,6 +37,13 @@ function BeginWizard()
                      _("   1. $(#cb) pointing to Code::Blocks base dir (where CodeBlocks.cbp is)\n") +
                      _("   2. $(#wx) or $(#wx3n) pointing to wxWidgets base directory\n\n\n");
     }
+    else if (PLATFORM == PLATFORM_MAC)
+    {
+        intro_msg += _("\nOn macOS this wizard copies the plugin SDK from this Code::Blocks installation\n") +
+                     _("into your project (sdk/ folder), links against the selected Code::Blocks.app\n") +
+                     _("Frameworks, and builds a distributable .cbplugin.\n\n") +
+                     _("You do not need Homebrew wxWidgets, pkg-config, or a source checkout.\n\n");
+    }
 
     intro_msg += _("When you're ready to proceed, please click \"Next\"...");
 
@@ -43,14 +51,53 @@ function BeginWizard()
     Wizard.AddProjectPathPage();
     Wizard.AddPage(_T("PluginOptions"));
     Wizard.AddPage(_T("PluginInfo"));
-    local options = _T("wxWidgets 2.8;wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3");
-    if (PLATFORM != PLATFORM_MSW)
-        options += _(";system default");
 
-    // Select wxwidgets version.
-    local wxVersionMsg = _("Please select the wxWidgets version you want to use for the default configuration.");
-    Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"), wxVersionMsg, options, WxVersion);
+    if (PLATFORM == PLATFORM_MAC)
+    {
+        PluginMacHostApp = GetConfigManager().Read(_T("/cb_plugin_wizard/mac/host_app"),
+                                                   PluginMacDefaultHostApp());
+        local hostMsg = _("Select the Code::Blocks application used to run and link this plugin.\n") +
+                        _("This must be the same distribution that provided the wizard SDK copied into your project.\n") +
+                        _("Typically the running app: Code::Blocks.app");
+        Wizard.AddGenericSelectPathPage(_T("PluginMacHostApp"), hostMsg,
+                                        _("Code::Blocks.app location:"), PluginMacHostApp);
+    }
+    else
+    {
+        local options = _T("wxWidgets 2.8;wxWidgets 3.0;wxWidgets 3.1;wxWidgets 3.2;wxWidgets 3.3");
+        if (PLATFORM != PLATFORM_MSW)
+            options += _(";system default");
+
+        local wxVersionMsg = _("Please select the wxWidgets version you want to use for the default configuration.");
+        Wizard.AddGenericSingleChoiceListPage(_T("wxVersionPage"), wxVersionMsg, options, WxVersion);
+    }
     Wizard.AddCompilerPage(_T(""), _T("gcc*"), true, false);
+}
+
+// -----------------------------------------------------------------------------
+function OnLeave_PluginIntro(fwd)
+{
+    if (fwd && PLATFORM == PLATFORM_MAC)
+    {
+        if (!PluginMacEnsureSdkPresent())
+            return false;
+    }
+    return true;
+}
+
+// -----------------------------------------------------------------------------
+function OnLeave_PluginMacHostApp(fwd)
+{
+    if (fwd && PLATFORM == PLATFORM_MAC)
+    {
+        local dir = Wizard.GetTextControlValue(_T("txtFolder"));
+        local resolved = PluginMacValidateHostApp(VerifyDirectory(dir));
+        if (resolved.IsEmpty())
+            return false;
+        PluginMacHostApp = dir;
+        GetConfigManager().Write(_T("/cb_plugin_wizard/mac/host_app"), dir);
+    }
+    return true;
 }
 
 // -----------------------------------------------------------------------------
@@ -233,8 +280,26 @@ function GetBaseDevelPath(version)
 //   codeblocks development folder provided by the $(#cb) global variable. This allows to debug the plugin easily.
 //   If the debugging process is started, codeblocks starts gdb with "$(#cb)/devel/codeblocks" as host application
 //   with the "debug" personality to create some kind of isolation from the working environment.
+function GetFilesDir()
+{
+    if (PLATFORM == PLATFORM_MAC)
+        return _T("plugins/sdk;plugins/macos");
+    return _T("");
+}
+
+// Optional (wiz.cpp): project-relative trees that get one overwrite prompt instead of per file.
+function GetCopyFilesOverwriteBatch()
+{
+    if (PLATFORM == PLATFORM_MAC)
+        return _T("sdk;macos");
+    return _T("");
+}
+
 function SetupProject(project)
 {
+    if (PLATFORM == PLATFORM_MAC)
+        return SetupProjectMac(project);
+
     SetupProjectBuildOptions(project);
 
     // Create the "default" target
@@ -481,7 +546,197 @@ function SetupTarget(target, isSystemWide, targetWxVersion)
 //
 ////////////////////////////////////////////////////////////////////////////////
 
+// -----------------------------------------------------------------------------
+// macOS — SDK resource tree + host Frameworks (v4.11)
+// -----------------------------------------------------------------------------
 
+function PluginMacDefaultHostApp()
+{
+    local exe = GetFolder(sdBase);
+    local marker = _T("/Contents/MacOS");
+    local idx = exe.Find(marker);
+    if (idx != -1)
+        return exe.Mid(0, idx);
+    return exe;
+}
+
+function PluginMacEnsureSdkPresent()
+{
+    local meta = GetFolder(sdDataGlobal) + _T("/templates/wizard/plugins/sdk/metadata/sdk-metadata.json");
+    if (!IO.FileExists(meta))
+    {
+        ShowError(_("Plugin development SDK not included in this Code::Blocks distribution.\n") +
+                  _("Install a build that ships templates/wizard/plugins/sdk/ (maintainer make install)."));
+        return false;
+    }
+    return true;
+}
+
+function PluginMacValidateHostApp(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+    local app = path;
+    if (IO.DirectoryExists(app + _T("/Contents/MacOS")))
+        ;
+    else if (app.Find(_T("/Contents/MacOS")) != -1)
+        app = app.Mid(0, app.Find(_T("/Contents/MacOS")));
+    else
+    {
+        ShowError(_("Please select the Code::Blocks.app bundle (or its Contents/MacOS folder)."));
+        return _T("");
+    }
+    local cbBin = app + _T("/Contents/MacOS/codeblocks");
+    local fw = app + _T("/Contents/Frameworks/libcodeblocks.0.dylib");
+    if (!IO.FileExists(cbBin) || !IO.FileExists(fw))
+    {
+        ShowError(_("The selected path does not look like a Code::Blocks application bundle\n") +
+                  _("(expected Contents/MacOS/codeblocks and Contents/Frameworks)."));
+        return _T("");
+    }
+    return app;
+}
+
+function PluginMacJsonStringValue(json, key)
+{
+    local mark = _T("\"") + key + _T("\": \"");
+    local i = json.Find(mark);
+    if (i == -1)
+    {
+        mark = _T("\"") + key + _T("\":\"");
+        i = json.Find(mark);
+    }
+    if (i == -1)
+        return _T("");
+    i += mark.Length();
+    local j = json.Find(_T("\""), i);
+    if (j == -1)
+        return _T("");
+    return json.Mid(i, j - i);
+}
+
+function PluginMacJsonStringArray(json, key)
+{
+    local out = [];
+    local keyMark = _T("\"") + key + _T("\": [");
+    local start = json.Find(keyMark);
+    if (start == -1)
+        return out;
+    start += keyMark.Length();
+    local end = json.Find(_T("]"), start);
+    if (end == -1)
+        return out;
+    local block = json.Mid(start, end - start);
+    local pos = 0;
+    while (true)
+    {
+        pos = block.Find(_T("\""), pos);
+        if (pos == -1)
+            break;
+        local pos2 = block.Find(_T("\""), pos + 1);
+        if (pos2 == -1)
+            break;
+        out.push(block.Mid(pos + 1, pos2 - pos - 1));
+        pos = pos2 + 1;
+    }
+    return out;
+}
+
+function PluginMacWxMajorMinor(version)
+{
+    local d1 = version.Find(_T("."));
+    if (d1 == -1)
+        return version;
+    local d2 = version.Find(_T("."), d1 + 1);
+    if (d2 == -1)
+        return version;
+    return version.Mid(0, d2);
+}
+
+function SetupProjectMac(project)
+{
+    local hostResolved = PluginMacValidateHostApp(ReplaceMacros(PluginMacHostApp));
+    if (hostResolved.IsEmpty())
+        return false;
+
+    local frameworks = hostResolved + _T("/Contents/Frameworks");
+    local metaPath = UnixFilename(project.GetBasePath() + _T("/sdk/metadata/sdk-metadata.json"), wxPATH_UNIX);
+    if (!IO.FileExists(metaPath))
+    {
+        ShowError(_("Project SDK metadata is missing (sdk/metadata/sdk-metadata.json).\n") +
+                  _("The wizard SDK copy step may have failed."));
+        return false;
+    }
+    local metaText = IO.ReadFileContents(metaPath);
+
+    project.SetVar(_T("cb_host_app"), PluginMacHostApp, false);
+    project.SetVar(_T("cb_host_frameworks"), frameworks, false);
+
+    SetupProjectBuildOptions(project);
+
+    local target = project.GetBuildTarget(_T("default"));
+    if (IsNull(target))
+        target = project.AddBuildTarget(_T("default"));
+
+    target.SetTargetType(ttDynamicLib);
+    target.SetOutputFilename(PluginSettings.Name);
+    target.SetCreateDefFile(false);
+    target.SetCreateStaticLib(false);
+    target.SetObjectOutput(_T(".objs/default"));
+
+    local sdkRoot = UnixFilename(project.GetBasePath() + _T("/sdk"), wxPATH_UNIX);
+    local incDirs = PluginMacJsonStringArray(metaText, _T("include_directories_relative_to_sdk"));
+    foreach (rel in incDirs)
+        project.AddIncludeDir(sdkRoot + _T("/") + rel);
+
+    local defines = PluginMacJsonStringArray(metaText, _T("compiler_defines"));
+    foreach (def in defines)
+        project.AddCompilerOption(_T("-D") + def);
+
+    local wxVer = PluginMacJsonStringValue(metaText, _T("wx_widgets_version"));
+    local wxBase = PluginMacJsonStringValue(metaText, _T("wx_basename"));
+    local wxMM = PluginMacWxMajorMinor(wxVer);
+    local wxCore = _T("lib") + wxBase + _T("_core-") + wxMM + _T(".dylib");
+    local wxBaseLib = _T("libwx_baseu-") + wxMM + _T(".dylib");
+
+    if (!IO.FileExists(frameworks + _T("/") + wxCore) ||
+        !IO.FileExists(frameworks + _T("/") + wxBaseLib))
+    {
+        ShowError(_("Selected Code::Blocks.app is missing expected wxWidgets libraries in Frameworks:\n") +
+                  wxCore + _T("\n") + wxBaseLib);
+        return false;
+    }
+
+    target.AddLibDir(_T("$(cb_host_frameworks)"));
+    target.AddLinkLib(_T("codeblocks.0"));
+    local wxCoreLib = wxCore;
+    if (wxCoreLib.Find(_T("lib")) == 0)
+        wxCoreLib = wxCoreLib.Mid(3);
+    if (wxCoreLib.Find(_T(".dylib")) != -1)
+        wxCoreLib = wxCoreLib.Mid(0, wxCoreLib.Find(_T(".dylib")));
+    local wxBaseLink = wxBaseLib;
+    if (wxBaseLink.Find(_T("lib")) == 0)
+        wxBaseLink = wxBaseLink.Mid(3);
+    if (wxBaseLink.Find(_T(".dylib")) != -1)
+        wxBaseLink = wxBaseLink.Mid(0, wxBaseLink.Find(_T(".dylib")));
+    target.AddLinkLib(wxCoreLib);
+    target.AddLinkLib(wxBaseLink);
+    target.AddLinkerOption(_T("-Wl,-install_name,@loader_path/") + PluginSettings.Name + DOT_EXT_DYNAMICLIB);
+    target.AddLinkerOption(_T("-Wl,-rpath,@executable_path/../Frameworks"));
+
+    target.AddCommandsBeforeBuild(_T("bash \"") +
+                                  UnixFilename(project.GetBasePath() + _T("/macos/verify-plugin-host-sdk.sh"), wxPATH_UNIX) +
+                                  _T("\" \"$(cb_host_app)\""));
+    target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".zip manifest") + DOT_EXT_XML);
+    target.AddCommandsAfterBuild(_T("codesign --force --sign - \"$(TARGET_OUTPUT_FILE)\""));
+    target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".cbplugin ") +
+                                 _T("$(TARGET_OUTPUT_FILE) ") + PluginSettings.Name + _T(".zip"));
+    target.SetAlwaysRunPostBuildSteps(true);
+
+    DebugSymbolsOn(target, Wizard.GetCompilerID());
+
+    return true;
+}
 
 // -----------------------------------------------------------------------------
 // return the header contents string

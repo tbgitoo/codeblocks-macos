@@ -8,6 +8,9 @@
  */
 
 #include <sdk.h>
+
+#include <map>
+
 #ifndef CB_PRECOMP
     #include <wx/button.h>
     #include <wx/checkbox.h>
@@ -468,13 +471,21 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
         Clear();
         return nullptr;
     }
+    wxArrayString copyBatchPrefixes;
+    const wxString *batchSpec = nullptr;
+    if (caller.CallByNameAndReturn0(_SC("GetCopyFilesOverwriteBatch"), batchSpec))
+    {
+        if (batchSpec && !batchSpec->empty())
+            copyBatchPrefixes = GetArrayFromString(*batchSpec, ";", true);
+    }
+
     if (srcDir && !srcDir->empty())
     {
         // now break them up (remember: semicolon-separated list of dirs)
         wxArrayString tmpsrcdirs = GetArrayFromString(*srcDir, ";", true);
         // and copy files from each source dir we got
         for (size_t i = 0; i < tmpsrcdirs.GetCount(); ++i)
-            CopyFiles(theproject, prjdir, tmpsrcdirs[i]);
+            CopyFiles(theproject, prjdir, tmpsrcdirs[i], copyBatchPrefixes);
     }
     caller.Finish();
 
@@ -820,8 +831,37 @@ wxString Wiz::GenerateFile(const wxString& basePath, const wxString& filename, c
     return wxEmptyString; // failed
 }
 
-void Wiz::CopyFiles(cbProject* theproject, const wxString&  prjdir, const wxString& srcdir)
+namespace
 {
+    wxString NormalizedCopyFilesRelPath(const wxString& relPath)
+    {
+        wxString norm = relPath;
+        norm.Replace("\\", "/");
+        return norm;
+    }
+
+    wxString CopyFilesBatchKey(const wxString& relToProject, const wxArrayString& batchPrefixes)
+    {
+        const wxString norm = NormalizedCopyFilesRelPath(relToProject);
+        for (size_t i = 0; i < batchPrefixes.GetCount(); ++i)
+        {
+            wxString prefix = NormalizedCopyFilesRelPath(batchPrefixes[i]);
+            prefix.Trim(true).Trim(false);
+            if (prefix.empty())
+                continue;
+            if (norm == prefix || norm.StartsWith(prefix + "/"))
+                return prefix;
+        }
+        return wxEmptyString;
+    }
+} // namespace
+
+void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxString& srcdir,
+                    const wxArrayString& batchOverwritePrefixes)
+{
+    enum class BatchOverwriteChoice { Unset, Yes, No };
+    std::map<wxString, BatchOverwriteChoice> batchChoices;
+
     // first get the dir with the files
     wxArrayString filesList;
     wxString enumdirs = ConfigManager::GetFolder(sdDataUser) + "/templates/wizard/" + srcdir;
@@ -857,28 +897,58 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString&  prjdir, const wxStri
         wxString dstdir = fname.GetPath(wxPATH_GET_VOLUME | wxPATH_GET_SEPARATOR);
         CreateDirRecursively(dstdir);
 
+        fname.MakeRelativeTo(prjdir);
+        const wxString relToProject = fname.GetFullPath();
+        fname = wxFileName(dstfile);
+
         // copy the file
         bool do_copy = true; // default case: file most likely does *not* exist
         if (wxFileName::FileExists(dstfile))
         {
-            wxString query_overwrite;
-            query_overwrite.Printf(
-              "Warning:\n"
-              "The wizard is about to OVERWRITE the following existing file:\n"+
-              wxFileName(dstfile).GetFullPath()+"\n\n"+
-              "Are you sure that you want to OVERWRITE the file?\n\n"+
-              "(If you answer 'No' the existing file will be kept.)");
-            if (cbMessageBox(query_overwrite, "Confirmation",
-                             wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT) != wxID_YES)
+            const wxString batchKey = CopyFilesBatchKey(relToProject, batchOverwritePrefixes);
+            if (!batchKey.empty())
             {
-                do_copy = false; // keep the old (existing) file
+                BatchOverwriteChoice& choice = batchChoices[batchKey];
+                if (choice == BatchOverwriteChoice::Unset)
+                {
+                    wxString query_overwrite;
+                    query_overwrite.Printf(
+                        _("Warning:\n"
+                          "The wizard is about to overwrite existing files under:\n"
+                          "%s/%s/\n"
+                          "(including Code::Blocks SDK and wx header trees where applicable.)\n\n"
+                          "Overwrite all files in this tree?\n\n"
+                          "(If you answer 'No', existing files in this tree will be kept.)"),
+                        prjdir.wx_str(),
+                        batchKey.wx_str());
+                    choice = cbMessageBox(query_overwrite, _("Confirmation"),
+                                          wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT) == wxID_YES
+                                 ? BatchOverwriteChoice::Yes
+                                 : BatchOverwriteChoice::No;
+                }
+                do_copy = choice == BatchOverwriteChoice::Yes;
+            }
+            else
+            {
+                wxString query_overwrite;
+                query_overwrite.Printf(
+                  _("Warning:\n"
+                    "The wizard is about to OVERWRITE the following existing file:\n"
+                    "%s\n\n"
+                    "Are you sure that you want to OVERWRITE the file?\n\n"
+                    "(If you answer 'No' the existing file will be kept.)"),
+                  wxFileName(dstfile).GetFullPath().wx_str());
+                if (cbMessageBox(query_overwrite, _("Confirmation"),
+                                 wxICON_QUESTION | wxYES_NO | wxNO_DEFAULT) != wxID_YES)
+                {
+                    do_copy = false; // keep the old (existing) file
+                }
             }
         }
         if (do_copy) wxCopyFile(srcfile, dstfile, true);
 
         // and add it to the project
-        fname.MakeRelativeTo(prjdir);
-        Manager::Get()->GetProjectManager()->AddFileToProject(fname.GetFullPath(), theproject, targetIndices);
+        Manager::Get()->GetProjectManager()->AddFileToProject(relToProject, theproject, targetIndices);
     }
 
     theproject->EndAddFiles();

@@ -176,7 +176,8 @@ class Wiz : public cbWizardPlugin
         void OnAttach() override;
         void OnRelease(bool appShutDown) override;
         void Clear();
-        void CopyFiles(cbProject* theproject, const wxString&  prjdir, const wxString& srcdir);
+        void CopyFiles(cbProject* theproject, const wxString& prjdir, const wxString& srcdir,
+                       const wxArrayString& batchOverwritePrefixes = wxArrayString());
         wxString GenerateFile(const wxString& basePath, const wxString& filename, const wxString& contents);
 
         Wizards m_Wizards;

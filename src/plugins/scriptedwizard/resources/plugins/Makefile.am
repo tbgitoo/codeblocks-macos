@@ -11,6 +11,10 @@ dist_templates_DATA = $(srcdir)/templates/*.cpp \
 		 $(srcdir)/templates/*.h \
 		 $(srcdir)/templates/*.xml
 
+macosdir = $(pkgdatadir)/macos
+
+dist_macos_DATA = macos/verify-plugin-host-sdk.sh
+
 EXTRA_DIST = generate-plugin-sdk-tree.sh
 
 PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
