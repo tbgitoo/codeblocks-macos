@@ -1,14 +1,16 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: PLAN REVISED — live in-process plugin development central (2026-12-18). M0 signing/dyld retained. Implementation not started. M1 blocked until M0 accepted; wizard milestones blocked until load/reload architecture accepted.**
+**Status: M0 ACCEPTED (2026-12-21). Architecture: maintainer build assembles **SDK resource directory** under **plugin wizard resources**; **`Wiz::CopyFiles`** copies into **project `sdk/`**; plugin **links** host **`Frameworks`** only. **M1 authorized — NOT STARTED.** No implementation in v4.11 plan tasks to date.**
 
-**Guiding question:** what is the smallest reliable change that lets a **student with only an installed Code::Blocks DMG** use **File → New → Project → Code::Blocks plugin** to **edit → build → Run** in the **same IDE session**, loading the plugin **directly from the project output directory** (with unload/reload on each Run), using an **in-app SDK** and **`@rpath` linkage to the host app** — without source tree, without `_cb_install`, and without copying into `CodeBlocks.app` or the user `plugins/` folder for development?
+**Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
+
+**Authoritative policies:** **three environments** §1.1; **§3.0** inspection; **SDK resource tree + `CopyFiles`** §3.10; **dyld** §3.8; **install** §3.7; **Run** §7; **milestones** §13.
 
 **Platform scope (implementation):** Primary acceptance on **Apple Silicon macOS**. Windows and Linux wizard paths must remain functional; macOS-specific logic must be gated (`PLATFORM_MAC` / `PLATFORM == PLATFORM_MSW` patterns used elsewhere).
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0 constraint:** Prerequisite **M0** locks signing, library validation policy, dyld resolution, and SDK delivery. **Do not start M1 until M0 is accepted.** No experimental plugin loading was performed while authoring this plan **(authorized after M0 accept; product proof is §15 / M6)**.
+**M0:** **ACCEPTED 2026-12-21** — see **§M0.6** and **M0 acceptance record** below. **M1** may begin when implementation is explicitly requested; remains **NOT STARTED**. **Runtime feasibility** gates at **M2** (§13). Product proof is **§15**.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -18,58 +20,132 @@
 
 Code::Blocks plugins are **in-process modules** loaded with `wxDynamicLibrary` / dyld inside the **already running** host. Besides C++ ABI and SDK **2.26.0**, macOS adds **code signing**, optional **Hardened Runtime library validation**, and **install-name / `@rpath` resolution** — independent of whether `PluginManager` accepts a `.cbplugin`.
 
-The existing wizard investigation (§11–§12) remains valid for templates and `.cbplugin` packaging. v4.11 now centers on **live in-process development**; **M0** (signing/dyld/SDK) plus **§4–§7** (lifecycle, reload, Run) are prerequisites.
+v4.11 adds a **build-generated SDK resource directory** (installed with the plugin wizard), **`CopyFiles`** into each new project, and optional **filesystem-only** install on Run. Details **§3.10**; wizard gaps **§11**.
 
-### 1.1 Central requirement **(P)**
+### 1.1 Three environments **(P)**
 
-**Run / Build+Run** must **load or replace** the plugin **inside the running IDE** from the **project build output**, without restart, without modifying **`CodeBlocks.app`**, and **without** using the normal **user `plugins/`** directory for the dev loop.
+| Environment | Role |
+|-------------|------|
+| **A. Maintainer build** | Collects **smallest complete** header set + metadata into **`templates/wizard/plugins/sdk/`** **(M1)** from actual compile inputs; `make install` + app bundle rsync **(S)** §3.10. Homebrew wx **only here**. |
+| **B. Generated plugin project** | **`sdk/`** copied by **`Wiz::CopyFiles`**; **`.cbp`** include/link flags; links **host `Frameworks`**; **no** runtime dylibs in project **(P)**. |
+| **C. Installed Code::Blocks runtime** | Loads plugins from user **`plugins/`**; **no** dev headers at runtime **(INS §3.0)**. **Not modified** during student dev/Run install **(P)**; new wizard resources ship only via **maintainer rebuild**. |
 
-### 1.2 Architectural decisions **(P)**
+### 1.2 Central requirement **(P)**
 
-| Topic | Recommendation |
-|-------|------------------|
-| **Run integration** | **`cbRunner`** via `RunnerManager` in `CompilerGCC::RunActiveProjectAfterPrepare` (`compilergcc.cpp` L2400–L2504) **(S)** — **not** `HostApplication` / second IDE (`plugins/wizard.script` L421–L466). |
-| **PluginManager** | New **development load/unload/reload** from absolute dylib path; resolve **manifest zip** beside dylib **(S)** (`ReadManifestFile` L787 uses `LocateDataFile` only today). |
-| **SDK** | **(B)** in-app plugin SDK; link **`@rpath` / `Frameworks`** **(INS)**; **`_cb_install` not** student path **(P)**. |
-| **Signing** | §3 M0; per-rebuild **ad-hoc sign** plugin **(P)**; future host **`disable-library-validation`** **(I)**. |
-| **Hot replacement** | **Unproven** **(R)** — see §5; do **not** claim until **§15** acceptance passes. |
+1. **Build** produces a native plugin module (`.dylib` / `.dll` / `.so`) plus **`PluginName.zip`** (`manifest.xml`) and optionally **`.cbplugin`** under the project output directory.
+2. **Run** prompts whether to **install** the built plugin into the **user-local** Code::Blocks plugin tree (§3.7):
+   - **No** — **no** changes to installed plugin files.
+   - **Yes** — install per **`InstallPlugin`** layout **(S)**; **ad-hoc `codesign`** the plugin dylib on macOS only **(P)**; **`CodeBlocks.app` is not modified**; prompt **restart Code::Blocks** to load (startup scan §4).
 
-### 1.3 Milestone gate
+### 1.3 Architectural decisions **(P)**
+
+| Topic | Decision |
+|-------|----------|
+| **SDK delivery** | **Build-generated resource tree** beside plugin wizard files **§3.10**; **`CopyFiles`** to project — **no** archive, download, or separate SDK install **(P)**. |
+| **Compile vs link** | **Headers** from project **`sdk/`**; **libraries** from **installed app** `Frameworks` (macOS) **(P)**. |
+| **Install destination (default)** | **User-local** §3.7 — **not** mutating `CodeBlocks.app` on Run. |
+| **Signing** | Ad-hoc sign **plugin dylib** before install **(P)** §8.2; **no** app re-sign on normal Run. |
+| **Dyld** | §3.8 — user-local plugins; no in-bundle-only rpath as sole strategy. |
+| **Host compatibility** | Project records **SDK resource identity** (`metadata/`); build checks **host distribution identity** §3.9 / **M3**. |
+| **Run** | **Filesystem-only** §7 — **not** `InstallPlugin` **(S)** §4.4. |
+| **Live reload** | **Out of scope.** |
+
+### 1.4 Milestone gate
 
 ```text
-M0 accept → M1 SDK in app → M2 dev load/reload → M3 Runner → M4 build/sign order → M5 wizard → M6 E2E → M7 regression
+M0 Architecture → M1 SDK resource generation → M2 Manual runtime proof → M3 Wizard + CopyFiles → M4 Run integration → M5 E2E + regression
 ```
 
-**Final acceptance:** distributed **`CodeBlocks.app`**; plugin loaded from **project output**; dev loop **without** user `plugins/` install.
+**M2 is the runtime feasibility gate** — if M2 fails, stop before wizard/Run work and fix signing, ABI, SDK, or dyld.
+
+**Current distribution note (INS):** inspected **`/Applications/CodeBlocks.app`** has **no** wizard **`sdk/`** tree yet **§3.0**; **M1+** acceptance uses **staging** `CodeBlocks.app` from this repository **§3.10**.
 
 ---
 
-## 2. Revised educational workflow **(P)**
+## 2. Target workflow **(P)**
 
 | Step | User action | System behaviour |
 |------|-------------|------------------|
-| 1 | Open Code::Blocks (installed DMG) | Normal startup; **no** source tree required |
-| 2 | **File → New → Project → Code::Blocks plugin** | Wizard uses **in-app SDK** paths **(P)** |
-| 3 | Edit plugin source | Project lives in a **writable directory of the student’s choice** |
-| 4 | **Build** | Compiler produces dylib (+ manifest zip beside it **(P)**) under `bin/<Target>/` |
-| 5 | **Run** | **`PluginDevRunner`** loads dylib from **that output path** into **this** process **(P)** |
-| 6 | Invoke tool/menu action | Visible capability (e.g. version 1 message) |
-| 7 | Edit source again | — |
-| 8 | **Build and Run** | Prior dev plugin **unloaded**; new dylib **loaded** **(R)**; **no** IDE restart |
-| 9 | Invoke action again | New behaviour (e.g. version 2); v1 must not run **(R)** |
-| 10+ | Repeat 7–9 | No duplicate menus/callbacks **(R)** |
+| 1 | Open Code::Blocks (installed distribution) | No source tree required |
+| 2 | **File → New → Project → Code::Blocks plugin** | Wizard **`CopyFiles`** SDK resource into project **`sdk/`**, configures host **`Frameworks`**, **single Release** target **(P)** |
+| 3 | Edit plugin source | Normal project in any writable directory |
+| 4 | **Build** | Outputs **`PluginName.dylib`** (platform naming per §10) + **`PluginName.zip`** (`manifest.xml`) under `bin/<Target>/`; post-link **ad-hoc sign** on macOS **(P)** |
+| 5 | **Run** | Ask **update current installation?** |
+| 5a | **No** | Done (or log hint: build artifacts in `bin/`) |
+| 5b | **Yes** | Install to **user-local** **`…/share/codeblocks/plugins/`** + zip in **`…/share/codeblocks/`** §3.7 **(S)**; macOS **`codesign -s -`** on dylib only **(P)**; **`CodeBlocks.app` unchanged**; prompt **restart** |
+| 6 | Restart IDE | Startup scan loads new plugin **(S)** |
+| 7 | Use tool/menu action | Visible demo (e.g. message box) |
 
-**Explicitly out of scope for the dev loop:** copying into `CodeBlocks.app`, installing into user `plugins/` solely to test, rebuilding the IDE, spawning a second Code::Blocks via `HostApplication` **(S)**.
+**Iterate:** edit → **Build** → **Run → Yes** → restart to pick up changes. No in-process reload.
 
-**Optional out of band:** build **`.cbplugin`** and **Install** for sharing — **§M8**, not required for classroom iteration.
+**Out of scope:** hot load/unload, `PluginManager` dev registry, spawning a second IDE via `HostApplication` for everyday use **(S)** (`wizard.script` L421–L466 legacy `to_codeblocks_*` retired or hidden on macOS **(P)**).
 
-**Persistence policy (P):** development loads are **session-/project-scoped**; they are **not** discovered from `plugins/` on the next launch unless the student **installs** **(S)** (`main.cpp` L1502–L1510 startup scan is directory-based only).
+**Optional:** **Environment → Plugins → Install** with **`.cbplugin`** from the same build — same layout as Run **(S)**; Run is the guided path for students.
 
 ---
 
 ## 3. M0 — Signing, library validation, and dyld architecture
 
-### M0.1 — Current signing configuration **(INS)+(S)**
+### M0.0 — Installed application SDK inventory **(INS 2026-12-21)**
+
+**Target:** `/Applications/CodeBlocks.app` (definitive macOS distribution). **Compared to:** repository `_cb_install` from `make install` **(S)** `README.macos.md` — **staging only**, not a wizard target **(P)**.
+
+#### Runtime present in the app **(INS)**
+
+| Component | Finding |
+|-----------|---------|
+| **Main executable** | `Contents/MacOS/codeblocks` — **arm64** **(INS)** `file` |
+| **`Frameworks/libcodeblocks.0.dylib`** | **arm64**; `LC_ID_DYLIB` `@rpath/libcodeblocks.0.dylib`; `LC_RPATH` `@loader_path` **(INS)** |
+| **wxWidgets runtime** | **22** `libwx_*-3.2*.dylib` in `Frameworks`; host links `@rpath/libwx_osx_cocoau_*-3.2.dylib` and `libwx_baseu_*-3.2.dylib` **(INS)** |
+| **Shipped plugins** | **17** dylibs under `Contents/Resources/share/codeblocks/plugins/` **(INS)**; e.g. `libAstyle.dylib` uses in-bundle `LC_RPATH` `@loader_path/../../../../Frameworks` **(INS)** |
+| **Host `LC_RPATH`** | `@executable_path/../Frameworks` **(INS)** |
+
+#### Development SDK **absent** from the app **(INS)**
+
+| Check | Result |
+|-------|--------|
+| `cbplugin.h`, `sdk.h`, `manager.h`, `pluginmanager.h` under bundle | **Not found** **(INS)** `find` |
+| `include/codeblocks/**` public SDK tree | **Absent** **(INS)** |
+| `*.pc` / `SDK_VERSION.txt` / plugin link metadata | **Absent** **(INS)** |
+| wxWidgets **development** headers (`wx/wx.h`, `wx/setup.h`, …) | **Absent** **(INS)** |
+| Headers under `Resources/share/codeblocks` | **45** `.h` files — **wizard/project templates only** (e.g. `templates/wizard/plugins/templates/tool_template.h`), **not** the SDK **(INS)** |
+
+**Conclusion (INS):** the installed app ships a **complete plugin runtime**, not a **compile-time SDK** (wizard **`sdk/`** resource tree is **M1** deliverable, not present in this inspection).
+
+#### Minimal `cbToolPlugin` compile requirements **(S)+(INS)**
+
+Wizard template `tool_template.cpp` **(S)** includes **`sdk.h`** → **`sdk_precomp.h`** → **`sdk_common.h`** **(S)** → **`<wx/wxprec.h>`** and many wx/CB headers **(S)**. Transitive SDK headers match `src/include/Makefile.am` **`ALLHEADERS`** / **`sdk_HEADERS`** (~**123** `.h` under `include/codeblocks/` plus **`tinyxml/`**, **`wxscintilla/`**, **`scripting/`** subdirs) **(S)**.
+
+**wx compile-time:** **`sdk_common.h`** requires **system/wx include paths** and defines matching the **bundled 3.2 dylibs** (e.g. `WXUSINGDLL`, `__WXOSX_COCOA__` **(I)** from maintainer `wx-config` **(INS)** below).
+
+#### `_cb_install` comparison **(INS 2026-12-21)**
+
+| Item | `_cb_install` | `CodeBlocks.app` |
+|------|---------------|------------------|
+| `include/codeblocks/*.h` | **123** headers + subdirs **(INS)** | **0** |
+| `lib/pkgconfig/codeblocks.pc` | **Present** — prefix points at `_cb_install` **(INS)** | **Absent** |
+| `lib/libcodeblocks.0.dylib` | **arm64**; **`otool -L`** shows **absolute** `_cb_install` + **`/opt/homebrew/opt/wxwidgets@3.2/...`** **(INS)** | **`@rpath`** deps in bundle **(INS)** |
+| wx **dev** headers | **Not** in `_cb_install`; maintainer build uses **Homebrew** `wx-config` **(INS)** | **Absent** |
+
+**`make_cb_app_bundle.sh` (S)** copies `share/codeblocks` and plugin **dylibs** from `$PREFIX`; it does **not** copy `include/codeblocks` or wx headers into the bundle **(S)** — consistent with **(INS)**.
+
+#### SDK feasibility answers **(gate for architecture — feasibility retained)**
+
+| Q | Answer | Tag |
+|---|--------|-----|
+| **A.** Complete usable SDK in app today? | **No** | **(INS)** |
+| **B.** Missing components? | **(1)** Full **`include/codeblocks/**`** (+ tinyxml, wxscintilla, scripting includes per `codeblocks.pc.in` **(S)**). **(2)** wx **3.2** dev headers + **`setup.h`** matching bundled dylibs. **(3)** Link/include **metadata** (version **2.26.0** **(S)** `cbplugin.h`, arch **arm64**, `Frameworks` paths, `@rpath` rules **§3.8**). | **(INS)+(S)** |
+| **C.** Can CB headers/metadata be collected at maintainer build? | **Yes** — into **`templates/wizard/plugins/sdk/`** **§3.10** from **`make install`** + wx build inputs **(S)+(I)**. | **(I)** |
+| **D.** wx dev headers required? | **Yes** for templates using **`sdk.h`** **(S)**. | **(S)** |
+| **E.** Ship wx headers to students? | **Yes (P)** — in wizard **`sdk/`** tree → **`CopyFiles`** to project; same wx build as **`Frameworks`** **(INS)**. | **(P)** |
+| **F.** wx in wizard resources? | **LGPL** attribution **(I)**; size in `share/` **(I)**; **M1** verifies **smallest complete** set for supported templates **(P)**. | **(I)** |
+| **G.** Student build without Homebrew? | **After M1+M3**, **yes** **(P)** — project **`sdk/`** + host **`Frameworks`** only. | **(P)** |
+| **H.** SDK tied to distribution build? | **Yes** **(P)** — **`metadata/`** identity + host **`Frameworks`** from same distribution; **§3.9**. | **(P)** |
+| **I.** Enough in inspected app for compile today? | **No** — no wizard **`sdk/`** yet **(INS)**; **M1** generates tree; **M3** copies via **`CopyFiles`**. | **(INS)** |
+
+**Architectural gate (P):** **SDK resource directory + `Wiz::CopyFiles`** **§3.10** — **no** `wiz.cpp` changes for extraction **(P)**. Student defaults exclude `_cb_install`, source tree, Homebrew, downloads.
+
+### M0.1 — Current signing configuration **(INS 2026-12-18)+(S)**
 
 **Artifact inspected:** `/Applications/CodeBlocks.app` on Apple Silicon **(INS 2026-12-18)**. **Repository:** `make_cb_app_bundle.sh` **(S)**.
 
@@ -86,7 +162,7 @@ M0 accept → M1 SDK in app → M2 dev load/reload → M3 Runner → M4 build/si
 | **Notarization** | **Not performed** (`README.macos.md`) | **(S)** |
 | **Gatekeeper (`spctl`)** | `spctl -a -vv` → **rejected** for host and bundled plugin dylib (expected for unsigned/ad-hoc distribution) | **(INS)** |
 
-**Independently signed code / ad-hoc plugins:** With **Hardened Runtime off**, macOS is **more permissive** than a future notarized host **(I)**. **Whether a user-local ad-hoc plugin actually loads into today’s ad-hoc app** is **not established** by inspection alone **(E: M1)** — do **not** infer success from self-signing of the host alone.
+**Independently signed code / ad-hoc plugins:** With **Hardened Runtime off**, macOS is **more permissive** than a future notarized host **(I)**. **Whether a user-local ad-hoc plugin actually loads** is **not** established by inspection alone — **runtime proof is M2** **(R)**, not M0.
 
 **If release artifact unavailable** (other machines), run the same read-only profile:
 
@@ -128,9 +204,10 @@ Notarization does **not** inherently forbid plugins; **Hardened Runtime + librar
 **Practical policy:**
 
 - **Local / education:** build Release plugin → **`codesign --force --sign -`** on the `.dylib` → pack `.cbplugin` → user install. Document in README/wizard post-build **(M4/M5)**.
-- **Do not** require maintainer signing identity or re-signing `CodeBlocks.app`.
+- **Do not** require maintainer signing identity or **re-signing `CodeBlocks.app`** for the **default user-local** workflow **(P)**.
+- **Global install** (mutating `CodeBlocks.app`): modifying the bundle may invalidate signatures; **do not** prescribe blind `codesign --force --deep --sign -` on the whole app **(P)** — nested **GDB** uses **`com.apple.security.cs.debugger`** (`osx/gdb.entitlements` **(S)**); any future global-install signing procedure must **preserve nested entitlements** and be **separately verified** **(R)**.
 
-### M0.4 — Dynamic library resolution **(INS)+(S)+(I)**
+### M0.4 — Dynamic library resolution (host vs bundled plugins) **(INS)+(S)+(I)**
 
 **Distributed host** (`CodeBlocks.app`) **(INS):**
 
@@ -138,78 +215,204 @@ Notarization does **not** inherently forbid plugins; **Hardened Runtime + librar
 |--------|-------------------|
 | `MacOS/codeblocks` | `LC_RPATH` → `@executable_path/../Frameworks`; deps `@rpath/libcodeblocks.0.dylib`, `@rpath/libwx_*-3.2.dylib` |
 | `Frameworks/libcodeblocks.0.dylib` | `LC_ID_DYLIB` → `@rpath/libcodeblocks.0.dylib`; pulls wx via `@rpath` |
-| Bundled `Resources/.../plugins/libAstyle.dylib` | `LC_ID_DYLIB` → `@loader_path/libAstyle.dylib`; **loads** `@rpath/libcodeblocks.0.dylib`; **`LC_RPATH`** → `@loader_path/../../../../Frameworks` (resolves to `Contents/Frameworks` from plugin dir) |
+| Bundled `Resources/.../plugins/libAstyle.dylib` | `LC_ID_DYLIB` → `@loader_path/libAstyle.dylib`; **loads** `@rpath/libcodeblocks.0.dylib`; **`LC_RPATH`** → `@loader_path/../../../../Frameworks` (resolves to `Contents/Frameworks` **only** from the in-bundle plugin directory **(INS)**) |
 
-**Source of bundling rules:** `make_cb_app_bundle.sh` L382–L391 (plugin rpath), L394–L421 (dependency vendoring into `Frameworks`) **(S)**.
+**Source of in-bundle plugin rpath:** `make_cb_app_bundle.sh` L382–L391 **(S)**.
 
-**`_cb_install` / autotools dev tree** **(INS)** — **not** acceptable as runtime model for DMG acceptance:
+**`_cb_install` / Homebrew** **(INS)** — **rejected** for student/runtime acceptance: absolute `/…/_cb_install/…` or `/opt/homebrew/…` in `LC_LOAD_DYLIB` **(P)**.
 
-| Binary | Problem |
-|--------|---------|
-| `bin/codeblocks` | Absolute `/…/_cb_install/lib/libcodeblocks.0.dylib`, `/opt/homebrew/.../libwx_*` |
-| `lib/codeblocks/plugins/libDisplayEvents.dylib` | Absolute `_cb_install` + **Homebrew wx** paths |
+**Link model (build time) (P):** compile against **project `sdk/`** (from **`CopyFiles`** **§3.10**); link **host** `CodeBlocks.app/Contents/Frameworks/*.dylib`; emit **`@rpath/…`** per host **(INS)**; **no** Homebrew / `_cb_install` rpaths **(P)**.
 
-A plugin built like `_cb_install` artifacts will **reference libraries outside** `CodeBlocks.app` **(INS)**. **Adding `-rpath` to `_cb_install` is explicitly rejected** for product architecture **(P)**.
+**Runtime resolution for user-local plugins:** see **§3.8** (authoritative). **Do not** copy the in-bundle-only `@loader_path/../../../../Frameworks` recipe as the sole strategy for user-local install **(P)**.
 
-**Intended link model for user plugins (P):**
+**M1/M2 Mach-O acceptance** must inspect **full** relevant load commands (`otool -l`: `LC_LOAD_DYLIB`, `LC_ID_DYLIB`, `LC_RPATH`), not merely presence of `@rpath` in `otool -L` **(P)**.
 
-1. **Compile** against SDK headers (from **app-shipped SDK** or maintainer tree).
-2. **Link** against the **same install names** as the host bundle: `-install_name @rpath/libcodeblocks.0.dylib`, wx dylibs already using `@rpath` in `Frameworks` **(INS)** — link using **`CodeBlocks.app/Contents/Frameworks/*.dylib`** as **`-L` / explicit inputs**, not Homebrew paths.
-3. Set plugin **`LC_ID_DYLIB`** to `@loader_path/libName.dylib` (or basename policy from §8.2).
-4. Set plugin **`LC_RPATH`** to `@loader_path/../../../../Frameworks` **or** rely on **transitive** resolution from `@rpath/libcodeblocks` if loader search path includes host rpaths **(E: M1)** — bundled plugins use **both** `@rpath` dep and plugin rpath **(INS)**.
-5. **No** post-install `install_name_tool` on `CodeBlocks.app`.
+### M0.5 — SDK distribution **(P)** — informed by **§3.0**, **§3.10**
 
-**Adjustments likely required (implementation, post-M0):** wizard link flags; optional thin **`codeblocks-plugin.pc`** or JSON in app SDK stating `FRAMEWORKS_DIR` and canonical `@rpath` flags; optional **post-link** `install_name_tool` on the **plugin only**.
+| Approach | Role in v4.11 |
+|----------|----------------|
+| **Build-generated `sdk/` resource tree** + **`Wiz::CopyFiles`** | **Selected (P)** — **M1** populates **`templates/wizard/plugins/sdk/`**; **M3** copies into project |
+| **Archives, compression, extraction APIs** | **Rejected (P)** |
+| **Source / `_cb_install` / Homebrew** | **Maintainer inputs only** — not in generated `.cbp` **(P)** |
+| **In-app compile headers / separate SDK install** | **Rejected (P)** |
 
-### M0.5 — SDK distribution reconsideration **(P)**
+**M1 resource tree (P)** — **smallest complete** set for **supported plugin templates** (not a hand-maintained per-file list; prefer installed header groups **§3.10**):
 
-| Approach | Students w/ DMG only | ABI match | Maintenance | Verdict |
-|----------|---------------------|-----------|-------------|---------|
-| **A. Full source + `_cb_install`** | **Poor** — requires IDE rebuild | High if same commit | Maintainer workflow | **Keep for CI/maintainers**, **not** primary student story |
-| **B. SDK inside `CodeBlocks.app`** | **Good** — headers + version file + link metadata beside `Frameworks` | Tight coupling to that DMG | Bump SDK when shipping DMG | **Preferred student path (P)** |
-| **C. Separate versioned SDK archive** | Good if URL matches DMG version | Risk of skew | Extra release artifact | **Fallback** if **B** blocked |
+1. Required **Code::Blocks** public + transitive SDK headers (**S)** `src/include/Makefile.am`, `codeblocks.pc.in` — **M1** proves via template compile.
+2. Required **wx** dev headers + **`wx/setup.h`** from the wx build behind bundled dylibs **(P)**.
+3. Required third-party headers exposed through the SDK **(R)** during **M1**.
+4. **`metadata/`**: SDK **2.26.0**, distribution build/revision identity **§3.9**, arch, wx config, compiler defines, linker policy **§3.8** — **no** maintainer absolute paths **(P)**.
 
-**B content (minimal) (P):** `include/codeblocks/**` (same as `make install`), `SDK_VERSION.txt` (2.26.0 + build/revision), `lib/pkgconfig/codeblocks-plugin.pc` with **`-I…`** and **linker flags that only emit `@rpath` deps** against `../../../Frameworks` from a known relative layout — **not** implementation in M0.
+**Exclude (P):** full source tree, full Homebrew prefix, runtime dylibs, unrelated wx tools. **Students:** project **`sdk/`** + host **`Frameworks`** only.
 
-**wxWidgets:** Students **do not** install Homebrew wx for **DMG-targeted** plugins; they link **bundled** `@rpath` wx **(INS)**. Maintainer builds still use Homebrew wx to **produce** `Frameworks` **(S)**.
+### M0.6 — M0 acceptance criteria **(architecture only)**
 
-### M0.6 — M0 acceptance criteria and experiments
-
-**M0 is accepted when** the following are **recorded and agreed** (no plugin load required):
+**M0 is accepted when** the following are **recorded and agreed**. **M0 does not require successful plugin execution.**
 
 | # | Criterion |
 |---|-----------|
-| M0-A | Inspection table §M0.1 complete for current DMG or commands documented |
+| M0-A | Inspection table §M0.1 complete for **`/Applications/CodeBlocks.app`** **(INS)** or commands documented |
 | M0-B | Future host entitlement strategy documented (§M0.2) with security note |
 | M0-C | Plugin signing policy (§M0.3) chosen |
-| M0-D | Dyld model (§M0.4) chosen; `_cb_install` rpath **rejected** for acceptance |
-| M0-E | SDK path **(B)** primary, **(A)** maintainer-only **(§M0.5)** |
-| M0-F | Smallest **post-M0** experiments listed **(E)** |
+| M0-D | Dyld strategy (§3.8) defined; uncertainties listed; in-bundle-only rpath **not** assumed for user-local plugins |
+| M0-E | **Build-generated SDK resource tree** + **`Wiz::CopyFiles`**; maintainer-only source paths **(§M0.5, §3.10)** |
+| M0-F | **User-local install** default **(§3.7)**; global in-app install **advanced/manual only** |
+| M0-G | **Minimal runtime experiments** specified for **M1/M2** **(E)** — see §3.8 and §13 |
+| M0-H | **§3.0** accepted; **§3.10** install path + **`CopyFiles`** provisioning agreed; **M1** scope (**smallest complete** header set) agreed **(INS)** |
 
-**Smallest safe experiments (authorized only after M0 acceptance):**
+**Not M0 gates:** **E2** (user-local load after restart) → **M2** **(R)**. **E1** → **M1** **(R)**.
 
-| ID | Experiment | Establishes |
-|----|------------|-------------|
-| **E1** | Manually link minimal dylib with `@rpath` model; `otool -L` matches bundled plugin pattern | Link recipe |
-| **E2** | `codesign -s -` plugin; install user-local; load in **unchanged** `/Applications/CodeBlocks.app` | Ad-hoc host + ad-hoc plugin |
-| **E3** | Repeat E2 after a **lab** host rebuilt with HR + `disable-library-validation` (maintainer-only test build) | Future notarized path **(optional)** |
+**Deferred experiments:** **E3** — HR + `disable-library-validation` on notarized host **(maintainer-only, post-v4.11 packaging)**.
 
-**M0 stop:** If **E2** fails on current ad-hoc DMG, **stop M1** and re-assess dyld/signing before wizard work.
+### M0 acceptance record
+
+| Field | Value |
+|-------|--------|
+| **M0 status** | **ACCEPTED** |
+| **Date** | **2026-12-21** |
+| **Approved architecture** | Build-generated **`templates/wizard/plugins/sdk/`**; project provisioning via existing **`Wiz::CopyFiles`** **(S)**; no **`wiz.cpp`** SDK extraction changes; link host **`Frameworks`**; policies **§3.7–§3.9**, **§7**, **§8** |
+| **M1** | **Authorized — NOT STARTED** |
+| **Out of scope** | DMG/release packaging; modifying inspected **`/Applications/CodeBlocks.app`**; plugin build/run during planning |
+
+**Criterion check (M0-A … M0-H):** all eight satisfied by sections **§M0.1–§M0.9**, **§3.10**, **§3.7**, **§3.8**, and milestone **§13** as revised **2026-12-21**.
 
 ### M0 milestone record (matrix)
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Lock macOS plugin architecture: signing, HR policy, dyld, SDK delivery |
-| **Files** | This plan §3; `make_cb_app_bundle.sh`; `osx/gdb.entitlements`; `code_signing.md` |
-| **Modifications** | **None** (plan only in this task) |
+| **Objective** | Architecture acceptance: signing, HR policy, dyld, **§3.10** SDK resource tree + **`CopyFiles`**, **install policy** |
+| **Status** | **ACCEPTED 2026-12-21** |
+| **Files** | This plan §3; `resources/plugins/Makefile.am`; `wiz.cpp` `CopyFiles`; `make_cb_app_bundle.sh`; `osx/gdb.entitlements`; `code_signing.md` |
 | **Dependencies** | None |
-| **Acceptance** | M0-A … M0-F |
-| **Verification** | Read-only inspection **(INS)** + architecture sign-off |
-| **Risks** | E2/E3 may force bundler entitlement + SDK packaging work before wizard |
-| **Exclusions** | No app changes; no trial plugin load during M0 authoring |
+| **Acceptance** | **M0-A … M0-H** **(§M0.6)** — met |
+| **Verification** | Read-only inspection **(INS)** + this acceptance record |
+| **Exclusions** | No implementation; no runtime plugin proof |
 
-**M0 addendum (live dev):** E2 in §M0.6 is **superseded for product acceptance** by **§15 E2E** (load from project dir, no user `plugins/`). M0 experiments may still use install-path loads to isolate dyld/signing only.
+### M0.7 — Installation policy **(§3.7)** **(P)+(S)**
+
+**Default Run install (macOS and product direction):** **user-local**, `forAllUsers = false` in **`InstallPlugin`** terms **(S)** (`pluginmanager.cpp` L278–L282).
+
+| Item | Path **(S)** `configmanager.cpp` |
+|------|----------------------------------|
+| **Config / user data root** | `GetUserDataFolder()` — macOS: `wxStandardPaths::GetUserDataDir()` **(S)** L563–L580 (typically `~/Library/Application Support/<app>/`; Code::Blocks uses this for `config_folder`) |
+| **`data_path_user`** | `config_folder + "/share/codeblocks"` **(S)** L1519–L1529 |
+| **User plugins directory** | `data_path_user + "/plugins"` — created at startup **(S)** L1537; returned by `GetFolder(sdPluginsUser)` **(S)** L540 |
+| **User manifest / resources** | `resourceDir = GetFolder(sdDataUser)` = **`data_path_user`** **(S)** L281, L315–L317 — **`PluginName.zip`** extracted to **`…/share/codeblocks/PluginName.zip`** |
+
+**Illustrative macOS layout (derive at runtime via `ConfigManager`, do not hard-code home):**  
+`<GetUserDataFolder()>/share/codeblocks/plugins/<Plugin>.dylib`  
+and  
+`<GetUserDataFolder()>/share/codeblocks/<Plugin>.zip`.
+
+**Path naming note (S)+(R):** `SetAppName("codeblocks")` (`app.cpp` L632) drives `wxStandardPaths::GetUserDataDir()` on macOS. The support-directory basename may be **`codeblocks`**, not **`Code::Blocks`**, on disk — confirm during **M2** on the distributed app. Windows uses `%APPDATA%\CodeBlocks` explicitly **(S)** L568–L570.
+
+**Discovery:** `MainFrame::ScanForPlugins()` scans **user** `plugins/` **before** global **(S)** `main.cpp` L1502–L1509 — user-local installs are picked up on **restart** without touching `CodeBlocks.app`.
+
+**Global (in-app) install:** `forAllUsers = true` → `sdPluginsGlobal` / `sdDataGlobal` **(S)** L273–L276 — e.g. `Contents/Resources/share/codeblocks/plugins/` on macOS **(S)** L1486–L1500. **Not** the default Run workflow **(P)**. Exposed only via **manual** **Environment → Plugins → Install** checkbox **(S)** `pluginsconfigurationdlg.cpp` L262–L263 or maintainer docs.
+
+**Normal workflow does not modify `CodeBlocks.app`, does not require admin rights, does not re-sign the app bundle** **(P)**.
+
+### M0.8 — Dyld strategy for user-local plugins **(§3.8)** **(S)+(I)+(E)**
+
+| Fact **(S)/(INS)** | Implication |
+|--------------------|-------------|
+| Host **`codeblocks`** has `LC_RPATH` `@executable_path/../Frameworks` **(INS)** | While the **host** runs from `Contents/MacOS`, **`@executable_path/../Frameworks`** resolves to bundled **`Frameworks`**. |
+| In-bundle shipped plugins use `LC_RPATH` `@loader_path/../../../../Frameworks` **(INS)** | Valid **only** when the dylib lives under **`…/Contents/Resources/share/codeblocks/plugins/`** — **four** `..` segments reach **`Contents`**, then **`Frameworks`**. |
+| User-local plugin path is **outside** the `.app` bundle **(P)** | **`@loader_path/../../../../Frameworks` from user `plugins/` does not reach `CodeBlocks.app/Contents/Frameworks`** **(I)** — **reject** that path as the **only** rpath for user-local plugins. |
+
+**Requirements (P):**
+
+- Dependencies must link as **`@rpath/libcodeblocks.0.dylib`** (and wx **`@rpath/…`** as needed), matching **`Frameworks`** install names **(INS)** — not absolute Homebrew/`_cb_install` paths.
+- **Hypothesis (I):** add plugin **`LC_RPATH`** `@executable_path/../Frameworks` so that, when the **host executable** loads the plugin from user data, dyld resolves **`@rpath`** against the **running app’s** `Frameworks` directory (same token the host uses).
+- **Alternative hypothesis (I):** host **`LC_RPATH`** alone may suffice for some dependency graphs without plugin rpath — **do not assume**; verify in **M2**.
+- **Optional post-link** `install_name_tool -add_rpath` on the **plugin dylib only** to record the chosen strategy **(P)** — never patch **`CodeBlocks.app`**.
+
+**Smallest experiments:**
+
+| ID | Milestone | Procedure | Pass if **(R)** |
+|----|-----------|-----------|-----------------|
+| **E1** | **M1** | Build minimal off-tree dylib with SDK link metadata; **`otool -l`** full `LC_*` review | Only `@rpath` (and system) deps; **no** `/opt/homebrew`, `_cb_install`, or maintainer-tree absolutes; rpath entries documented |
+| **E2** | **M2** | Ad-hoc sign plugin; **user-local filesystem layout** (not **`InstallPlugin` API**); **restart** unchanged `CodeBlocks.app`; tool action visible | dyld loads plugin; manifest via `LocateDataFile` **(S)** |
+
+**If E2 fails:** stop before **M3** wizard work; revisit §3.8 link flags, signing, SDK version, arch **(P)**.
+
+### M0.9 — Host-bound SDK and compatibility **(§3.9)** **(P)+(S)**
+
+- **Compile-time** headers: **project `sdk/`** copied from wizard **`templates/wizard/plugins/sdk/`** via **`CopyFiles`** **(P)**.
+- **Link/runtime:** host **`Contents/Frameworks`** — **no** mixing SDK resource from distribution **A** with another app’s **`Frameworks`** **(P)**.
+- **Wizard** uses **running** install (`ConfigManager::GetExecutableFolder` **(S)**) or browse **`CodeBlocks.app`** for **link** paths only **(P)**.
+- If wizard **`sdk/`** resource directory is **missing**, error **“plugin development SDK not included in this distribution”** — **no** `$(#cb)`, `_cb_install`, Homebrew, network **(P)**.
+
+**Recorded at generation (M3) (P):**
+
+| Field | Use at plugin build |
+|-------|---------------------|
+| **SDK resource identity** (`metadata/`) | Match headers to distribution that built the resource tree |
+| **Host `CodeBlocks.app` path** | Link `…/Contents/Frameworks/*.dylib` |
+| **SDK version** (`PLUGIN_SDK_VERSION_*` **(S)** `cbplugin.h`) | Manifest / registration |
+| **Distribution build/revision identity** | Compare to selected host — **mismatch → fail build** **(P)** |
+
+**SDK_VERSION** alone does not guarantee ABI **(I)**. **No** compatibility service **(P)**. **M3** / **§15**.
+
+### 3.10 — SDK resource directory, installation, and project generation **(P)+(S)**
+
+**Sequence (P):** maintainer build → collect headers/config into **`sdk/`** under plugin wizard resources → `make install` → bundle rsync → student wizard → **`CopyFiles`** → project **`sdk/`** → build → optional Run install → restart.
+
+#### Installed layout (illustrative — names **M1** detail)
+
+```text
+templates/wizard/plugins/
+  wizard.script
+  wizard.xrc
+  templates/
+  sdk/
+    codeblocks/
+    wx/
+    metadata/
+```
+
+**Generation (M1):** collect from **actual** build inputs (install prefix header groups, wx include dir + **`setup.h`**, defines). **No** hardcoded wx version, Homebrew paths, `_cb_install`, maintainer home, or `CodeBlocks.app` path in generated projects **(P)**.
+
+**Smallest complete set (P):** everything required to compile **supported plugin templates**; prefer configured **include directory groups** over fragile per-file lists; **M1** must compile templates from a **manual `CopyFiles`-equivalent** copy of the tree; completeness over saving a few MB **(P)**.
+
+#### Existing infrastructure **(S)** — selected, no `wiz.cpp` changes for SDK **(P)**
+
+| Step | Mechanism |
+|------|-----------|
+| Install | `resources/plugins/Makefile.am` — extend install rules so **`sdk/**`** ships with wizard assets (**M1**) |
+| Prefix path | `$PREFIX/share/codeblocks/templates/wizard/plugins/sdk/` |
+| App bundle | `make_cb_app_bundle.sh` rsync `share/codeblocks/` → `Contents/Resources/share/codeblocks/` **(S)** L104–L107 |
+| Project copy | **`Wiz::CopyFiles`** **(S)** `wiz.cpp` L823–L877 — `srcdir` e.g. **`plugins/sdk`** relative to `templates/wizard/` |
+
+**Rejected (P):** archives/compression; tar/unzip in wizard; new Squirrel extract bindings; SDK-specific **`wiz.cpp`** changes; external helpers.
+
+**If M1/M3 hit a real `CopyFiles` limitation:** document at that milestone and reassess — **no** planned workaround here **(P)**.
+
+#### Generated project **(M3)**
+
+```text
+MyPlugin/
+  MyPlugin.cbp
+  MyPlugin.cpp / .h
+  manifest.xml
+  sdk/          # same structure as wizard sdk/ subset
+    codeblocks/
+    wx/
+    metadata/
+```
+
+Compile from **`sdk/`** only (plus system SDK); link host **`Frameworks`** **§3.8**; **no** runtime dylibs in project **(P)**.
+
+#### Implementation artifact scope **(P)**
+
+| Artifact | Role |
+|----------|------|
+| `_cb_install` | Maintainer **`make install`** prefix — **source** for **M1** collection |
+| `/Applications/CodeBlocks.app` | **INS 2026-12-21** reference — **do not modify** |
+| **Staging `CodeBlocks.app`** | Repo-built bundle for **M2+** — includes wizard **`sdk/`** after **M1** |
+| **Release DMG** | **Out of project implementation scope** — not an acceptance prerequisite |
+
+**macOS primary;** Win/Linux keep existing wizard paths unless **M5** extends resource-tree pattern — gate with platform checks **(P)**.
 
 ---
 
@@ -233,67 +436,120 @@ A plugin built like `_cb_install` artifacts will **reference libraries outside**
 
 - **`DetachPlugin`** — `RemoveAllEventSinksFor`, `Release`/`OnRelease` (`pluginmanager.cpp` L208–L218; `cbplugin.cpp` L82–L107).
 - **`UnloadPlugin`** — detach, `freeProc`, `LibLoader::RemoveLibrary`, remove from `m_Plugins` (L1237–L1273).
-- **`UninstallPlugin`** — filesystem removal + `UnloadPlugin` (L373+, L453). **Not** the dev-loop primitive.
+- **`UninstallPlugin`** — filesystem removal + `UnloadPlugin` (L373+, L453).
+
+**Student workflow:** files installed while IDE may be open, but **new code activates only after restart** **(P)** — not via hot reload.
 
 ### 4.3 Execute
 
 `ExecutePlugin(name)` → tool plugin `Execute()` (L1333–L1347).
 
----
+### 4.4 `InstallPlugin` — live unload/load **(S)** (Run must not use wholesale)
 
-## 5. Feasibility of live replacement **(S)+(I)**
+**Confirmed (S):** `PluginManager::InstallPlugin` **(L221–L370)** is **not** filesystem-only.
 
-**Exists:** unload frees name slot (`RegisterPlugin` L707–L708); library refcount in `LibLoader` (L108–L141); `PLUGIN_RELEASED` triggers menu/toolbar cleanup path (`main.cpp` L5144–L5170, `PluginsUpdated` L1197+).
+| Step | Behaviour **(S)** |
+|------|-------------------|
+| Replace existing name | **`UninstallPlugin`** **(L267)** → **`DetachPlugin`** + **`UnloadPlugin`** **(L442–L453)** in the **running** IDE |
+| After extract | **`ScanForPlugins`** + **`LoadAllPlugins`** **(L352–L353)** — **attaches** plugin **in-session** |
+| UI | **`cbEVT_PLUGIN_INSTALLED`** **(L365–L367)** |
 
-**Blockers / risks:**
+**v4.11 Run (P):** must **not** call **`InstallPlugin`** (or equivalent that triggers **`LoadAllPlugins`**) if the IDE is running. **M4** should reuse **`.cbplugin` extract / path layout** from **`InstallPlugin`** **(L286–L346)** or duplicate that **file copy** logic — **filesystem install to user-local dirs only**, then **restart** prompt.
 
-| Item | Notes |
-|------|--------|
-| Manifest beside dylib | **Not supported** — `ReadManifestFile` L787 |
-| `LoadPlugin` without `AttachPlugin` | Load alone insufficient **(S)** |
-| Same logical name as installed plugin | `FindPluginByName` blocks registration **(S)** |
-| dyld re-load same path | Platform-dependent **(I)** — **(E)** in M6 |
-| Arbitrary C++ unload safety | **Not guaranteed** — wizard sample contract only **(P)** |
-
-**Hot-reload contract (sample):** tool plugin; no threads; minimal `OnRelease`; no extra XRC unless `LoadResource` extended.
-
-**Hot replacement is not demonstrated in this investigation.**
+**Manual **Environment → Plugins → Install**** remains the existing UI path **(S)** (may live-load — **out of scope** to change for v4.11).
 
 ---
 
-## 6. Direct load from project output **(P)**
+## 5. Live reload — out of scope **(P)**
 
-Example: `~/Documents/MyPlugin/bin/Release/libMyPlugin.dylib` + sibling `MyPlugin.zip` containing `manifest.xml`.
-
-**Minimum changes:** manifest lookup in dylib directory; optional `PluginElement::development` flag; unload on project close; **no** copy to `GetPluginsFolder` on Run.
+Earlier drafts required in-process load/replace from the project output directory. **Dropped for v4.11.** Unloading third-party C++ inside a running IDE remains high-risk **(I)**; restart after install is the supported model.
 
 ---
 
-## 7. Build, signing, and Run integration **(S)+(P)**
+## 6. Install layout on Run **(S)+(P)**
 
-- **Cannot** invoke `PluginManager` from post-build shell **(I)**.
-- **`PluginDevRunner`** (`cbRunner`) in **`compilergcc`**, `Accepts` via project extension **(P)** — mirrors `AvrFirmwareRunner` (`compilergcc.cpp` L2400+).
-- **Unload before link** when dylib is loaded **(I)** macOS/Windows.
-- **Re-sign** dylib after each successful link (`codesign -s -`) before load **(P)**.
-- Wizard **`HostApplication` / `to_codeblocks_*`** spawns **another** IDE — **wrong** for student Run **(S)** (`wizard.script` L421–L466).
+**Authoritative destination:** **§3.7** (user-local default).
+
+On Run → **Yes**, file layout must match **`InstallPlugin`** with **`forAllUsers = false`** **(S)** (`pluginmanager.cpp` L278–L282, L286–L318):
+
+- **`PluginName.dylib`** → user **`plugins/`**
+- **`PluginName.zip`** → user **`share/codeblocks/`**
+
+| Platform | User-local roots **(S)** |
+|----------|--------------------------|
+| **macOS** | Under `data_path_user` **(§3.7)** — e.g. `~/Library/Application Support/Code::Blocks/share/codeblocks/…` |
+| **Windows** | `%APPDATA%\CodeBlocks\share\codeblocks\…` pattern **(S)** L568–L570, L1519–L1529 |
+| **Linux** | XDG user data + `/share/codeblocks` **(S)** L1520–L1527 |
+
+**macOS signing (default workflow):** **`codesign --force --sign -`** on the **plugin dylib** only **(P)** — **not** the app bundle.
 
 ---
 
-## 8. Failure and recovery **(P)**
+## 7. Build and Run integration **(S)+(P)**
 
-Build fail → keep previous plugin. Load fail → log; avoid unload-before-build if possible. Native crash → may kill IDE. Recovery: `--safe-mode`, `try_to_activate` **(S)**.
+**Build:** project **`sdk/`** **§3.10**; host **`Frameworks`** link **§3.8**; `-DBUILDING_PLUGIN`; post-build manifest + **`.cbplugin`**; ad-hoc sign macOS **(P)**; **§3.9** identity **(M3)**.
+
+**Run constraints (P):** confirmation → optional **user-local file install** → **restart**; **no** `LoadPlugin` / `UnloadPlugin` / `AttachPlugin` / `DetachPlugin` during Run **(S)** §4.4.
+
+**Investigation order (M4):**
+
+| Candidate | Notes |
+|-----------|--------|
+| **Filesystem install mirroring `InstallPlugin` extracts** | Copy dylib + zip (+ icons) to **`sdPluginsUser` / `sdDataUser`** **(S)** L278–L317 **without** `ScanForPlugins`/`LoadAllPlugins` **(S)** L352–L353. May share **`ExtractFile`** helpers **(S)**. |
+| **`.cbplugin` from build output** | Wizard already builds `.cbplugin` **(S)** — unpack to user-local paths on Run → Yes. |
+| **`PluginManager::InstallPlugin` as-is** | **Rejected for Run** while IDE runs — live detach/unload/load **(S)** §4.4. |
+| **Scripting `InstallPlugin`** | Calls full **`InstallPlugin`** **(S)** `sc_globals.cpp` L251–L253 — **same rejection**. |
+| **`cbRunner` / `PluginInstallRunner`** | **Conditional** thin runner: dialog; **`codesign` build-output dylib before any install copy** **(P)**; transactional filesystem install **§8.2**; log restart — **only if** wizard cannot meet UX **(P)**. |
+
+**Compiler hook point if needed:** `CompilerGCC::RunActiveProjectAfterPrepare` (`compilergcc.cpp` L2392–L2504) **(S)** — same family as `AvrFirmwareRunner`.
+
+**Out of scope for default Run:** `HostApplication` second IDE **(S)**; **global** install without explicit advanced action **(P)**.
 
 ---
 
-## 9. Windows notes **(I)**
+## 8. Failure, recovery, and safe plugin replacement **(P)**
 
-Shared Runner architecture **(P)**; DLL locking and import-lib/CRT match **(E)** in M7. Not required for macOS ship.
+### 8.1 Failure cases
+
+| Case | Behaviour **(P)** |
+|------|-------------------|
+| Build / link fails | No install; previous installed plugin unchanged |
+| User declines install on Run | No file copies |
+| Copy or sign fails | Log error; do not claim success; **no partial orphan** (see §8.2) |
+| Plugin fails at next startup | `try_to_activate` / **--safe-mode** **(S)** |
+| SDK missing in app | Wizard/build fails fast with clear message **(§3.9)** |
+
+### 8.2 Transactional plugin installation **(P)+(R)**
+
+A Run install comprises **related artifacts**: native **dylib**; **`PluginName.zip`** (manifest); optional **icons** and **manifest extras** **(S)** `pluginmanager.cpp` L286–L346.
+
+**Invariant (P):** either the **complete new version** is installed, or the **previous complete version** remains available. **No** mismatched dylib vs zip after failure or interruption.
+
+| # | Requirement |
+|---|-------------|
+| T1 | **No** live unload/reload/attach/detach on Run **(P)** §4.4 |
+| T2 | **Transactional** update: staging, backup, rollback, or equivalent **(P)** — mechanism **not** prescribed until **M4** inspects **`ExtractFile`** / overwrite **(S)** |
+| T3 | **macOS:** **`codesign -s -` on build-output dylib before installation begins** **(P)** — **do not** sign only the installed copy after replacement |
+| T4 | **First-time install failure:** **no** partial plugin tree left behind **(P)** |
+| T5 | **Update failure:** prior **complete** install usable after **restart** **(R)** |
+| T6 | **New version active only after restart** **(P)** |
+| T7 | **Windows DLL locking** — **M5** regression **(I)** |
+
+**Acceptance:** **§15.2** (install failure matrix).
+
+---
+
+## 9. Windows / Linux notes **(I)**
+
+Same **build + optional user-local install** model. Windows: copy to user `share\codeblocks\plugins\` **(S)**; no app re-sign. Linux: user-local paths per **§6**. Regression in **M5**.
+
+**SDK resource tree:** macOS **primary**. Win/Linux retain **`pkg-config`** path **(§11.4)** unless **M5** adds parity — platform-gated **(P)**.
 
 ---
 
 ## 10. Minimal demo plugin **(P)**
 
-Tool plugin: **version 1 / version 2** messages in `Execute()` — see §15.
+**`cbToolPlugin`** with `Execute()` showing a fixed string (e.g. `Hello from MyPlugin`). Acceptance: visible **after restart** following Run install — **§15**.
 
 ---
 
@@ -327,9 +583,11 @@ Generated files (`GetGeneratedFile`, L180–L191): `Name.h`, `Name.cpp`, `manife
 | Target | Purpose |
 |--------|---------|
 | **`default`** | Build distributable plugin; post-build `.cbplugin` + `cp` hack + zip |
-| **`to_codeblocks_wx28` … `to_codeblocks_wx33`** | Output under `$(#cb)/devel[30…33]/share/codeblocks/plugins/`; host app `devel*/codeblocks` for Run/Debug |
+| **`to_codeblocks_wx28` … `to_codeblocks_wx33`** | **Legacy** — devel-tree / second-IDE workflow **(S)** — **remove from macOS student wizard (P)** |
 
-Virtual target **`All`** rebuilds all six variants — heavy and **wrong for macOS product** (single wx stack).
+Virtual target **`All`** rebuilds all six variants — **retire on macOS (P)**.
+
+**Development-tree separation (P):** `_cb_install`, `output_33_64` (Windows), `$(#cb)/devel*`, and **`to_codeblocks_*`** are **maintainer/staging** paths — **not** v4.11 wizard targets. In-tree plugins continue using existing **Makefiles** / `.cbp` **(S)**. **Do not** change Windows/Linux wizard behaviour except **regression guard (M5)** **(P)**.
 
 ### 11.4 Compile/link assumptions **(S)**
 
@@ -374,7 +632,7 @@ Wizard assumes global variable **`$(#cb)`** = directory containing `CodeBlocks.c
 | **Install succeeds but no menu/action** | Plugin disabled in config; `OnAttach` not doing visible work; safe mode |
 | Obsolete UX | wx 2.8–3.1 options confuse macOS users |
 
-**No v4.11 runtime capture of a single failing log** — treat as **(I)** until **M1/M4 (R)**.
+**No v4.11 runtime capture of a single failing log** — treat as **(I)** until **M2/M5 (R)**.
 
 ### 11.9 Comparison to working in-tree plugins **(S)**
 
@@ -458,31 +716,33 @@ C++ standard: IDE uses project/compiler defaults (verify against `codeblocks` bi
 
 #### 12.5.3 Discoverable from distribution **(S)+(I)**
 
-| Datum | From DMG app alone | From `_cb_install` / source build |
+| Datum | From inspected installed app alone | From `_cb_install` / source build |
 |-------|-------------------|-----------------------------------|
 | SDK version | Running app logs / About | `cbplugin.h` |
 | wx version | `otool -L` on `CodeBlocks.app/.../codeblocks` **(R)** | `wx-config --version` |
 | `libcodeblocks` for link | Inside `Contents/Frameworks` after bundle **(I)** | `lib/libcodeblocks.dylib` + `.pc` |
-| Headers | **Not bundled** | `include/codeblocks/` |
-| `codeblocks.pc` | **Not bundled** | `lib/pkgconfig/codeblocks.pc` |
+| Compile headers | **Not in app (INS §3.0)** — wizard **`sdk/`** → **`CopyFiles`** → project **`sdk/`** **§3.10** | `include/codeblocks/` |
+| wx dev headers | **Not in app** — in wizard **`sdk/wx/`** **§3.10** | Maintainer wx build **(INS)** |
+| Link metadata | **Not in app** — **`sdk/metadata/`** + generated `.cbp` | `codeblocks.pc` |
 
 #### 12.5.4 Release vs Debug **(I)**
 
-Plugins should be built **Release** to match distributed DMG unless developers run a **Debug personality** host from `devel` tree. Mixing Debug plugin with Release host is **unsupported** without experiment **(E)**.
+Plugins should be built **Release** to match the **distributed application** unless using a **Debug** host from `devel` **(I)**. Debug plugin + Release host is **unsupported** without experiment **(E)**.
 
 ---
 
-### 12.6 SDK distribution options
+### 12.6 SDK distribution (product direction)
 
-**Product direction: §3 M0.5 + §2.** Summary:
+**Authoritative: §M0.5, §3.10.**
 
-| Approach | Role in v4.11 **(P)** |
-|----------|------------------------|
-| **A. Source tree / `_cb_install`** | **Maintainers and CI** only; `codeblocks.pc` from `make install`; must still emit **app-compatible `@rpath` link** when testing against DMG |
-| **B. SDK inside `CodeBlocks.app`** | **Primary for students** — headers + version metadata + link flags relative to `Contents/Frameworks` **(implementation: post-M0 milestone)** |
-| **C. Separate SDK archive** | Fallback if **B** cannot ship in time; version string must match DMG |
+| Layer | Delivery **(P)** |
+|-------|------------------|
+| **Compile headers** | **`templates/wizard/plugins/sdk/`** → **`CopyFiles`** → **project `sdk/`** |
+| **Libraries** | **Host** `Frameworks` at link time |
+| **Maintainer** | `_cb_install` / configured wx — **M1** collection only |
+| **Rejected** | Archives; in-app compile SDK; separate installer; download; macOS `$(#cb)` / `to_codeblocks_*` **(P)** |
 
-Wizard discovery on macOS should prefer **`CodeBlocks.app` path** → SDK root inside bundle **(P)**, not `$(#cb)` devel defaults.
+macOS wizard uses **running host path** for **link** settings only; includes come from **`sdk/`**, not bundle headers **(P)**.
 
 ---
 
@@ -518,19 +778,19 @@ After bundling (`make_cb_app_bundle.sh` L104–L112, `configmanager.cpp` L1486�
 
 **No process isolation** — user plugin dir still runs in-process **(S)**.
 
-#### 12.7.5 Installed-plugin path vs live dev **(S)+(P)**
+#### 12.7.5 Installed-plugin path **(S)+(P)**
 
-User-local **`.cbplugin` install** without touching `.app` **is implemented** **(S)**. That path **does not** satisfy §1.1: it requires install + typically restart/menu refresh, and uses `plugins/` not project output. **Live dev requires M2–M4** (§13).
+**`InstallPlugin`** implements user-local **file layout** **(S)** but **live** load **(S)** §4.4. v4.11 **Run** uses **filesystem-only** install to the same destinations **(§6)** with user consent.
 
 ---
 
-### 12.8 Optional install workflow **(P)** — not the student dev loop
+### 12.8 Install workflow summary **(P)**
 
-**Primary dev:** §2 / §7 — **in-process Run**; failures §8.
+**Primary:** §2 Build → §7 Run (optional copy) → restart. Failures §8.
 
-**Optional sharing:** **§M8** `.cbplugin` → user **Install**. **Optional isolation:** duplicate app + `--user-data-dir` **(S)**.
+**Also valid:** **Environment → Plugins → Install** using wizard-built **`.cbplugin`**.
 
-**Wizard must not** copy into `CodeBlocks.app` or user `plugins/` on **Run** **(P)**.
+**Wizard must not** silently copy into `CodeBlocks.app` on **Build** — only after explicit **Run** confirmation **(P)**.
 
 ---
 
@@ -563,9 +823,9 @@ Wizard default: dylib + nested zip with manifest — **correct pattern** (`wizar
 |--------|---------|
 | **`default` (Release)** | Produces `.cbplugin` for install |
 | **Optional `debug`** | Defines `cbDEBUG`, links against debug devel if present — advanced |
-| **Retire / hide on macOS:** `to_codeblocks_wx28`…`wx31`, multi-wx virtual `All` | Replace with **one** optional `to_devel` tied to detected wx |
+| **Retire on macOS:** `to_codeblocks_*`, virtual `All`, **`to_devel`** | **Single** `default`/Release target **(P)** |
 
-Simplest MVP: **one** Release target + correct post-build **(P)**.
+Simplest MVP: **one** Release target + correct post-build **(P)** — **no** devel-tree targets **(P)**.
 
 ---
 
@@ -575,34 +835,34 @@ Simplest MVP: **one** Release target + correct post-build **(P)**.
 
 | Page | macOS change |
 |------|----------------|
-| Intro | Plugin dev uses **in-app plugin SDK** + **Frameworks** link model; **no** full IDE rebuild; optional maintainer source path in advanced docs |
+| Intro | **`CopyFiles`** wizard **`sdk/`** into project; link **installed** **`Frameworks`**; **no** external SDK **(P)** |
 | Plugin options / info | **Unchanged** (type, name, metadata) |
 | wx version | **Remove** obsolete choices — target is **host-bundled wx** (`Frameworks`), not Homebrew |
 | Compiler | **Apple clang** (same as distributed app build) |
-| **Run** | **No `HostApplication`** on macOS dev target; `cb_plugin_dev` extension → **`PluginDevRunner`** **(P)** |
+| **Run** | **M4:** **filesystem-only** install from **`.cbplugin`** / build artifacts (**§7**, **§4.4**); **`PluginInstallRunner` conditional**; no `HostApplication` **(P)** |
 | **Host app / SDK** | Auto-detect **`CodeBlocks.app`** for include/link against `Contents/Frameworks` |
 
 #### 12.10.2 Automatic discovery **(P)**
 
-Priority order **(proposed)**:
+Priority order **(proposed)** — **installed distribution only (P)**:
 
-1. Running IDE: `ConfigManager::GetExecutableFolder()` / bundle `Contents/MacOS` → derive `Contents/Frameworks` and app-shipped SDK path **(S)** — wizard may ask user to confirm **(E)**.
-2. Explicit browse to **`CodeBlocks.app`**.
-3. **Maintainer only:** `_cb_install` or source tree with **override** to force `@rpath` link script (not default student path).
+1. **SDK resource:** `CopyFiles` from **`plugins/sdk`** (under `templates/wizard/`) **(S)** §3.10 **(M3)**.
+2. **Host for link:** running IDE bundle → **`Contents/Frameworks`** **(S)**; browse if needed.
+3. If **`sdk/`** resource **missing** → **error**; **no** `$(#cb)`, `_cb_install`, Homebrew, `pkg-config` on macOS **(P)** **§3.9**.
 
-**Do not** default to `` `pkg-config --libs codeblocks` `` from Homebrew/`_cb_install` on macOS **(P)** — it embeds absolute prefix paths **(INS)**.
+**Maintainers** building plugins **inside the Code::Blocks source tree** use existing **Makefiles** / `.cbp` — **not** this wizard path **(P)** *(historical wizard/`$(#cb)` investigation remains in §11)*.
 
-Wx: **no `wx-config` on macOS student path** — link listed `@rpath` dylibs from `Frameworks` per M0.4 **(P)**.
+Wx: **no `wx-config` on macOS student path** — link listed `@rpath` dylibs from `Frameworks` per **§3.8** **(P)**.
 
 #### 12.10.3 Linker / install names **(P)** — aligned with M0.4
 
 Generated projects must:
 
 - Link against `…/CodeBlocks.app/Contents/Frameworks/libcodeblocks.0.dylib` and required `libwx_*` **at build time only**.
-- Emit **load commands** matching bundled plugins: `@rpath/libcodeblocks.0.dylib`, plugin `LC_ID_DYLIB` `@loader_path/…`, plugin `LC_RPATH` `@loader_path/../../../../Frameworks` **(INS)**.
+- Emit **`LC_LOAD_DYLIB`** install names `@rpath/libcodeblocks.0.dylib` (and required wx **`@rpath/…`**); plugin `LC_ID_DYLIB` `@loader_path/…`; plugin **`LC_RPATH`** per **§3.8** (not in-bundle-only `@loader_path/../../../../Frameworks` for user-local target) **(P)**.
 - **Reject** `-rpath` pointing at `_cb_install`, `/opt/homebrew`, or user home build trees.
 
-**Post-link:** `codesign --force --sign -` on the plugin dylib before zipping `.cbplugin` **(§M0.3)**.
+**Post-link:** `codesign --force --sign -` on the **build-output** dylib (before `.cbplugin` / before Run install) **(§M0.3, §8.2 T3)**.
 
 #### 12.10.4 Preserve other platforms **(P)**
 
@@ -611,7 +871,7 @@ Generated projects must:
 
 #### 12.10.5 Shared wizard infrastructure **(P)**
 
-Avoid `wiz.cpp` changes unless adding a **reusable** “SDK prefix probe” is needed. Prefer **`plugins/wizard.script` only** + optional tiny Squirrel helper duplication (OpenCV pattern).
+**`plugins/wizard.script`** + **`Makefile.am`** install of **`sdk/`** tree **(M1/M3)**. **No `wiz.cpp` changes** for SDK provisioning **(P)**.
 
 ---
 
@@ -627,142 +887,127 @@ Avoid `wiz.cpp` changes unless adding a **reusable** “SDK prefix probe” is n
 
 #### 12.11.2 Acceptance visibility **(R)**
 
-User can invoke **Tools → Plugins → [Title]** (exact menu path **R** at implementation) and see the message/log line. **Product acceptance** uses §10 + **§15** (hot reload), not install alone.
+User can invoke **Tools → Plugins → [Title]** (exact menu path **R** at implementation) and see the message/log line after **restart** following install — **§15**.
 
 ---
 
-## 13. Proposed implementation milestones
+## 13. Implementation milestones **(M0–M5)**
 
-Sequential: **M0 accept → M1 → …** Wizard milestones (**M5+**) blocked until **M3** proves in-process reload.
+Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runtime proof fails.
 
-### M0 — Signing, dyld, SDK architecture **(INS)+(P)**
-
-| Field | Content |
-|-------|---------|
-| **Objective** | §3 — signing, `@rpath`, in-app SDK direction; live-dev addendum |
-| **Acceptance** | M0-A … M0-F |
-| **Exclusions** | PluginManager / Runner code |
-
-### M1 — Plugin SDK inside distribution **(R)**
+### M0 — Architecture acceptance — **ACCEPTED 2026-12-21**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Ship headers + version metadata + link flags for `Frameworks` in `CodeBlocks.app` **(B)** |
-| **Files** | `make_cb_app_bundle.sh`; optional `osx/codeblocks-plugin.pc.in` |
-| **Dependencies** | M0 |
-| **Acceptance** | Student machine **without** source tree can compile minimal dylib with correct `otool -L` **(R)** |
-| **Exclusions** | Wizard |
+| **Objective** | Approve **SDK resource tree** + **`Wiz::CopyFiles`** **§3.10**; signing **§M0.3**; dyld **§3.8**; install **§3.7**; identity **§3.9** |
+| **Status** | **COMPLETE** — acceptance record **§M0.6** |
+| **Exclusions** | Implementation; plugin build/run |
 
-### M2 — Development load path **(R)** — **core architecture**
+### M1 — SDK resource generation — **NOT STARTED**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Load/unload from **absolute dylib path**; manifest zip **beside** dylib; dev registry; no user-`plugins/` copy |
-| **Files** | `src/sdk/pluginmanager.cpp`, `pluginmanager.h`; possibly `manager.cpp` (`LoadResource` only if needed) |
+| **Objective** | Maintainer build collects **smallest complete** headers + **`metadata/`** into **`templates/wizard/plugins/sdk/`**; install via existing wizard **`Makefile.am`** mechanisms **§3.10**. **No wizard UX.** |
+| **Files** | `src/include/Makefile.am` **(S)**; `resources/plugins/Makefile.am` **(S)**; build hook **(TBD)**; wx from actual IDE build **(INS)** |
+| **Dependencies** | M0 **accepted** |
+| **Acceptance** | **(1)** **`sdk/`** tree in prefix and **staging** app wizard resources **(R)**. **(2)** Off-tree plugin compiles from copied **`sdk/`**, links staging **`Frameworks`** only **(R)**. **(3)** Supported templates compile **(R)**. **(4)** **E1** **`otool -l`** **(R)**. **(5)** Wx fidelity **(R)**. |
+| **Exclusions** | `wizard.script`; Run |
+
+### M2 — Manual runtime proof **(feasibility gate)**
+
+| Field | Content |
+|-------|---------|
+| **Objective** | Plugin built with **M1** **`sdk/`** copy → **E2:** sign → user-local install **§3.7** → restart **staging** app → visible tool action |
 | **Dependencies** | M1 |
-| **Acceptance** | Manual API or debug menu: load tool plugin from `~/…/bin/Release/…dylib` + execute **(R)** |
-| **Risks** | dyld re-load; manifest path |
+| **Acceptance** | **E2 PASS**; **staging app not modified** on install **(R)** — same policy as production **§3.7** |
+| **Stop rule** | **E2 FAIL** → fix signing, ABI, SDK, dyld; **do not start M3** |
 | **Exclusions** | Wizard |
 
-### M3 — `PluginDevRunner` (Run / Build+Run) **(R)**
+### M3 — Wizard project generation
 
 | Field | Content |
 |-------|---------|
-| **Objective** | In-process reload via `cbRunner` (`compilergcc.cpp` L2400+) |
-| **Files** | `src/plugins/compilergcc/` new `plugindevrunner.{h,cpp}`; register like `avrfirmwarerunner.cpp` |
-| **Dependencies** | M2 |
-| **Acceptance** | **Run** loads from project output; does **not** spawn second IDE **(R)** |
-| **Exclusions** | Wizard UI |
+| **Objective** | **`CopyFiles`** wizard **`sdk/`** into project; configure **`.cbp`**; dylib + manifest + **`.cbplugin`**; **§3.9** identity checks |
+| **Files** | `plugins/wizard.script`, templates, `wizard.xrc` — **not** `wiz.cpp` for SDK **(P)** |
+| **Dependencies** | M2 **PASS** |
+| **Acceptance** | Fresh wizard project on clean user dir **builds** **(R)**; **`sdk/`** present; **E1**-class Mach-O **(R)**; identity mismatch → **clear build failure** **(R)**; retire macOS `to_codeblocks_*` **(P)** |
+| **Exclusions** | Run integration |
 
-### M4 — Build / unload / sign ordering **(R)**
+### M4 — Run integration
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Unload before link when needed; post-link `codesign -s -`; failed build keeps prior plugin |
-| **Files** | `PluginDevRunner`, `CompilerGCC` build+run hooks |
+| **Objective** | **Build → Run → confirmation → optional user-local install → restart prompt** **(P)** |
 | **Dependencies** | M3 |
-| **Acceptance** | Failed link after successful v1 does not remove v1 **(R)** |
+| **Investigation (required first)** | Filesystem install per **§7** / **§4.4** — **not** live **`InstallPlugin`** |
+| **Acceptance** | Run **No** → install tree **unchanged** **(R)**; Run **Yes** → **transactional** **§8.2** user-local layout **(§3.7)**; dylib **signed before install**, not post-replace **(P)**; **no** live **`LoadAllPlugins`** **(S)** §4.4; **§15.2** install-failure matrix **(R)** |
+| **Conditional** | **`PluginInstallRunner`** in `compilergcc` **only if** filesystem install cannot meet UX in wizard alone **(P)** |
+| **Exclusions** | Global in-app install on default Run; app bundle re-sign; **`InstallPlugin`** while IDE runs |
 
-### M5 — Wizard project generation **(R)**
+### M5 — End-to-end acceptance and regression
 
 | Field | Content |
 |-------|---------|
-| **Objective** | macOS: in-app SDK, `@rpath` link, extension for runner, **empty HostApplication**, post-build sign + `MyPlugin.zip` beside dylib |
-| **Files** | `plugins/wizard.script`, `wizard.xrc`, `tool_template.cpp` (v1/v2 messages) |
+| **Objective** | **§15** macOS workflow; `README.macos.md`; Windows/Linux wizard **regression** (no macOS assumptions in shared paths) |
 | **Dependencies** | M4 |
-| **Acceptance** | Fresh wizard project **builds** on student machine **(R)** |
-| **Exclusions** | `to_codeblocks_*` on macOS student targets **(P)** |
-
-### M6 — End-to-end hot reload acceptance **(R)**
-
-| Field | Content |
-|-------|---------|
-| **Objective** | §15 full sequence on **distributed** `CodeBlocks.app` |
-| **Dependencies** | M5 |
-| **Acceptance** | **All** §15 steps **PASS** or documented **hard blocker** |
-| **Risks** | If FAIL → stop ship; do not claim partial success |
-
-### M7 — Windows / Linux assessment **(R)**
-
-| Field | Content |
-|-------|---------|
-| **Objective** | Wizard regression; Windows runner feasibility notes |
-| **Dependencies** | M6 (macOS PASS) |
-| **Acceptance** | Linux unchanged; Windows plan or SKIP recorded |
-
-### M8 — Optional `.cbplugin` install target **(R)** — **not** dev loop
-
-| Field | Content |
-|-------|---------|
-| **Objective** | Separate target builds `.cbplugin` for `InstallPlugin` — **optional** after M6 |
-| **Dependencies** | M6 |
-| **Exclusions** | Required for M6 acceptance |
+| **Acceptance** | **§15.1** complete **(R)** |
 
 ---
 
 ## 14. Documentation **(R)**
 
-`README.macos.md`: student dev loop, signing, safe-mode, optional separate install for sharing.
+`README.macos.md`: wizard **`sdk/`** resource + **`CopyFiles`**; link host **`Frameworks`**; build; user-local Run; **restart**; ad-hoc plugin sign; safe-mode; global install advanced only; **§3.8** dyld **(M5)**.
 
 ---
 
 ## 15. Acceptance tests **(R)**
 
-**Host:** distributed **`CodeBlocks.app`** (signed ad-hoc today). **Plugin path:** project `bin/<Target>/` — **not** user `plugins/`. **Process:** same PID throughout §15.1 steps 4–7.
+**Host:** distributed **`CodeBlocks.app`** (unchanged by default workflow). **Install tree:** **user-local** **(§3.7)**.
 
-### 15.1 Primary — hot reload tool plugin
+### 15.1 Primary — macOS workflow
 
 | Step | Action | Pass criterion |
 |------|--------|----------------|
-| 1 | Wizard → project in writable dir | Extension marks dev plugin |
-| 2 | Build v1 (`Hello … version 1`) | Dylib + zip in output dir |
-| 3 | **Run** | Log shows **absolute project dylib path** |
-| 4 | Execute tool | Version **1** message |
-| 5 | Edit → v2 message | — |
-| 6 | **Build and Run** | **No** IDE restart |
-| 7 | Execute tool | Version **2**; v1 text **gone** |
-| 8 | Repeat 5–7 ×3 | No duplicate menus **(I)** |
-| 9 | `otool -L` on dylib | `@rpath`; no Homebrew/`_cb_install` |
-| 10 | Inspect `CodeBlocks.app` + user `plugins/` | Unchanged by dev loop |
+| 1 | Wizard → new plugin project | **`sdk/`** via **`CopyFiles`**; builds without external SDK paths **(R)** |
+| 2 | **Build** | `.dylib` + zip + `.cbplugin` in output; **`otool -l`**: complete `LC_LOAD_DYLIB` / `LC_RPATH`; **no** forbidden absolutes **(R)** |
+| 3 | **Run → No** | User **`share/codeblocks/plugins/`** and zip **unchanged** |
+| 4 | **Run → Yes** | Dylib under user **`plugins/`**; zip under user **`share/codeblocks/`**; dylib ad-hoc signed; **`CodeBlocks.app` unchanged** **(R)** |
+| 5 | **Restart** Code::Blocks | Plugin loads; no safe-mode failure **(R)** |
+| 6 | Execute tool | Demo visible |
+| 7 | Edit; Build; Run → Yes; restart | Updated behaviour; **no** duplicate menus from live load **(R)** |
+| 8 | Install failure matrix | **§15.2.1** **(R)** |
 
-### 15.2 Failure cases **(R)** (subset)
+### 15.2 Failure cases **(R)**
 
 | Case | Expected |
 |------|----------|
-| Syntax error build | v1 still runs |
-| Bad SDK in manifest | Load error; IDE stable |
-| `--safe-mode` | No dev attach |
+| Build fails | User install tree unchanged |
+| Run → No | User install tree unchanged |
+| Bad `SdkVersion` in manifest | Failure on next start; `try_to_activate` **(S)** |
+| **SDK distribution identity mismatch** at build | **Build stopped**; diagnostic; no install **(P)** §3.9 |
 
-### 15.3 Smallest experiments (post-M0, pre-M6)
+### 15.2.1 Transactional install failures **(R)** — **M4** / update over existing plugin
 
-| ID | Proves |
-|----|--------|
-| **E1** | M2 manual load from project path |
-| **E2** | M3 Run without second process |
-| **E3** | M6 full §15.1 |
-| **E4** | dyld reload same path after unload **(macOS)** |
+Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invariant.
 
-**Do not claim hot replacement works until E3 passes.**
+| Failure point | Pass criterion |
+|---------------|----------------|
+| Copy **dylib** fails | Previous **complete** plugin works **(R)**; or **no** plugin files if first install |
+| Copy **resource zip** fails | **Dylib + zip** match **same generation** — no orphan dylib without zip **(R)** |
+| Copy **optional** resources (icons/extras) fails | Core dylib + manifest zip still **consistent**; rollback or full prior version **(R)** |
+| **Interrupted** install (simulated) | Same as above **(R)** |
+| **Update** over existing plugin | After failed Run → Yes, **prior** version fully functional after restart **(R)** |
+| **First** install interrupted | **No** partial `plugins/` + `share/codeblocks/` artifact pair **(R)** |
+
+**Windows:** DLL locking cases — **M5** **(I)**.
+
+### 15.3 Experiment map **(E)**
+
+| ID | Milestone | Purpose |
+|----|-----------|---------|
+| **E1** | M1 | Static Mach-O / link recipe |
+| **E2** | M2 | User-local install + restart load |
+| **E3** | M5 | Full **§15.1** |
 
 ---
 
@@ -770,15 +1015,20 @@ Sequential: **M0 accept → M1 → …** Wizard milestones (**M5+**) blocked unt
 
 | ID | Risk | Mitigation |
 |----|------|------------|
-| R1 | Hot reload **infeasible** on macOS dyld | E4; document blocker |
-| R2 | `PluginManager` scope creep | M2/M3 only; no full rewrite **(P)** |
-| R3 | Menu duplication | `RecreateMenuBar` / explicit dev unload path **(E)** |
-| R4 | Name clash with installed plugin | Wizard unique name guidance **(P)** |
-| R5 | Future HR + library validation | §3 `disable-library-validation` **(I)** |
-| R6 | Windows CRT mismatch | M7; documented compiler lock **(E)** |
-| R7 | Untrusted plugin crashes IDE | Document; optional test profile |
+| R1 | **§3.8** `@executable_path/../Frameworks` on plugin insufficient **(I)** | **M2 E2**; adjust plugin `LC_RPATH` / SDK link script |
+| R2 | Forbidden absolute deps slip into linked dylib | **E1/M1** `otool -l` gate |
+| R3 | `InstallPlugin` live load/unload **(S)** incompatible with Run policy | **M4** filesystem-only path **§4.4**; conditional runner **(P)** |
+| R9 | wx SDK drift vs `Frameworks` dylibs | **M1** resource tree from **same** wx build as IDE **(P)** |
+| R10 | Wizard `sdk/` size / wx LGPL | **M1** **smallest complete** set review; headers in `share/` only **(I)** |
+| R11 | **`CopyFiles` limitation** unforeseen **(I)** | Document in **M1/M3**; reassess then — **no** pre-planned workaround **(P)** |
+| R12 | Inspected app lacks wizard **`sdk/`** until **M1** build | **M2** staging app; document for students **(INS)** |
+| R4 | Name clash with installed plugin | `InstallPlugin` uninstall prompt **(S)** L240–L268 |
+| R5 | Future HR + library validation | §M0.2 **(I)** |
+| R6 | Windows CRT / DLL mismatch | **M5** regression; document supported toolchain |
+| R7 | User expects plugin without restart | UI: **restart required** **(P)** |
+| R8 | Global in-app install breaks signatures/entitlements | **Advanced/manual only**; no blind deep sign **(P)** |
 
-**Gate:** M0 → M1–M4 architecture → M5 wizard → **M6 §15** or stop.
+**Gate:** **M0** (architecture) → **M2** (runtime) → **M3–M5**.
 
 ---
 
@@ -786,7 +1036,8 @@ Sequential: **M0 accept → M1 → …** Wizard milestones (**M5+**) blocked unt
 
 | Topic | Location |
 |-------|----------|
-| Wizard script | `src/plugins/scriptedwizard/resources/plugins/wizard.script` |
+| Wizard script / install | `resources/plugins/wizard.script`; `resources/plugins/Makefile.am` |
+| Wizard copy API | `src/plugins/scriptedwizard/wiz.cpp` `CopyFiles` L823+ |
 | SDK version | `src/include/cbplugin.h` L39–L41 |
 | SDK version check | `src/sdk/pluginmanager.cpp` L728–L745 |
 | Plugin scan mask | `src/sdk/pluginmanager.cpp` L1011–L1013 |
@@ -799,12 +1050,13 @@ Sequential: **M0 accept → M1 → …** Wizard milestones (**M5+**) blocked unt
 | GDB entitlement only | `osx/gdb.entitlements` |
 | Ad-hoc app sign | `make_cb_app_bundle.sh` L461–504 |
 | Safe mode | `src/src/app.cpp` L224, `pluginmanager.cpp` L202 |
-| Run / Runner | `compilergcc.cpp` L2392–L2504; `cbrunner.h` |
-| AVR runner pattern | `avrfirmwarerunner.cpp` |
+| Run / Runner | `compilergcc.cpp` L2392–L2504; `cbrunner.h`; `avrfirmwarerunner.cpp` (reference if **PluginInstallRunner** needed) |
+| Scripting install | `sc_globals.cpp` L236–L255 (`InstallPlugin`) |
+| Install UI | `pluginsconfigurationdlg.cpp` L246–L271 |
 | M0 inspection | `/Applications/CodeBlocks.app` **(INS 2026-12-18)** |
 
 ---
 
 ## Appendix B. Repository instructions
 
-Update `plans/versioning_plan.md` when v4.11 starts / completes. No `AGENTS.md` in tree.
+Update `plans/versioning_plan.md` on milestone progress. **M0 accepted 2026-12-21.** No `AGENTS.md` in tree.
