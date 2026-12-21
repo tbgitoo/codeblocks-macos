@@ -1,6 +1,6 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: M0 ACCEPTED (2026-12-21). Architecture: maintainer build assembles **SDK resource directory** under **plugin wizard resources**; **`Wiz::CopyFiles`** copies into **project `sdk/`**; plugin **links** host **`Frameworks`** only. **M1 authorized — NOT STARTED.** No implementation in v4.11 plan tasks to date.**
+**Status: M1 COMPLETE (2026-12-21). Maintainer build installs **`templates/wizard/plugins/sdk/`** (headers + metadata); **`Wiz::CopyFiles`** integration is **M3**. **M2 NOT STARTED.**
 
 **Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
 
@@ -10,7 +10,7 @@
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0:** **ACCEPTED 2026-12-21** — see **§M0.6** and **M0 acceptance record** below. **M1** may begin when implementation is explicitly requested; remains **NOT STARTED**. **Runtime feasibility** gates at **M2** (§13). Product proof is **§15**.
+**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh`, `osx/m1-plugin-sdk-offtree-verify.sh`. **M2** not started. Runtime gate **§13** / **§15**.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -903,15 +903,15 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | **Status** | **COMPLETE** — acceptance record **§M0.6** |
 | **Exclusions** | Implementation; plugin build/run |
 
-### M1 — SDK resource generation — **NOT STARTED**
+### M1 — SDK resource generation — **COMPLETE 2026-12-21**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | Maintainer build collects **smallest complete** headers + **`metadata/`** into **`templates/wizard/plugins/sdk/`**; install via existing wizard **`Makefile.am`** mechanisms **§3.10**. **No wizard UX.** |
-| **Files** | `src/include/Makefile.am` **(S)**; `resources/plugins/Makefile.am` **(S)**; build hook **(TBD)**; wx from actual IDE build **(INS)** |
+| **Objective** | Maintainer build collects **smallest complete** headers + **`metadata/`** into **`templates/wizard/plugins/sdk/`**; install via existing wizard **`Makefile.am`** **§3.10**. |
+| **Implementation** | `generate-plugin-sdk-tree.sh`; `resources/plugins/Makefile.am` (`all-local` + `install-data-local`); verify `osx/m1-plugin-sdk-offtree-verify.sh` |
 | **Dependencies** | M0 **accepted** |
-| **Acceptance** | **(1)** **`sdk/`** tree in prefix and **staging** app wizard resources **(R)**. **(2)** Off-tree plugin compiles from copied **`sdk/`**, links staging **`Frameworks`** only **(R)**. **(3)** Supported templates compile **(R)**. **(4)** **E1** **`otool -l`** **(R)**. **(5)** Wx fidelity **(R)**. |
-| **Exclusions** | `wizard.script`; Run |
+| **Acceptance** | **(R) PASS** — prefix + bundle `sdk/`; off-tree **`M1ToolTest`** compile/link; **E1** arm64 + `@rpath` deps, no Homebrew/`_cb_install` in `otool -L`; metadata `25.03svn14090@14090`; wx from configured `wx-config` |
+| **Exclusions** | `wizard.script`; Run; plugin load |
 
 ### M2 — Manual runtime proof **(feasibility gate)**
 

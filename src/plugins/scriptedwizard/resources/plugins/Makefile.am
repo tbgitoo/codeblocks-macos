@@ -10,3 +10,36 @@ templatesdir = $(pkgdatadir)/templates
 dist_templates_DATA = $(srcdir)/templates/*.cpp \
 		 $(srcdir)/templates/*.h \
 		 $(srcdir)/templates/*.xml
+
+EXTRA_DIST = generate-plugin-sdk-tree.sh
+
+PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
+PLUGIN_SDK_BUILDDIR = $(abs_builddir)/sdk
+CB_SDK_INCLUDEDIR = $(includedir)/codeblocks
+
+# Built during 'make' / 'make install'; installed to templates/wizard/plugins/sdk/
+plugin_sdk_stamp = $(PLUGIN_SDK_BUILDDIR)/.stamp
+
+$(plugin_sdk_stamp): $(PLUGIN_SDK_GENERATOR) \
+		$(wildcard $(top_srcdir)/src/include/*.h) \
+		$(wildcard $(top_srcdir)/src/include/autorevision.h)
+	@rm -rf "$(PLUGIN_SDK_BUILDDIR)"
+	@$(MKDIR_P) "$(PLUGIN_SDK_BUILDDIR)"
+	$(PLUGIN_SDK_GENERATOR) \
+		--output "$(PLUGIN_SDK_BUILDDIR)" \
+		--cb-include-dir "$(CB_SDK_INCLUDEDIR)" \
+		--wx-config "$(WX_CONFIG_PATH)" \
+		--cb-version "$(VERSION)" \
+		--top-srcdir "$(abs_top_srcdir)"
+	@touch "$(plugin_sdk_stamp)"
+
+all-local: $(plugin_sdk_stamp)
+
+install-data-local: $(plugin_sdk_stamp)
+	$(MKDIR_P) "$(DESTDIR)$(pkgdatadir)/sdk"
+	rsync -a --delete "$(PLUGIN_SDK_BUILDDIR)/" "$(DESTDIR)$(pkgdatadir)/sdk/"
+
+clean-local:
+	-rm -rf "$(PLUGIN_SDK_BUILDDIR)"
+
+CLEANFILES = $(plugin_sdk_stamp)
