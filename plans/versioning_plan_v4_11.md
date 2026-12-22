@@ -1,6 +1,6 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: M4 COMPLETE (2026-12-21); macOS E2E smoke **(U)** **2026-12-22** (wizard → build → Run install → restart → tool). **M5** = README polish + regression. Milestone-only **`osx/m*.sh`** helpers **removed from the tree** (see **§13.1**); shipped **`osx/`** retains **`gdb.entitlements`** only.**
+**Status: M4 COMPLETE (2026-12-21); macOS E2E smoke **(U)** **2026-12-22** (wizard → build → Run install → restart → tool). **M5** — macOS wizard **README** structure **COMPLETE** **2026-12-22** (**§14**); remaining **M5**: formal **§15.1** checklist + Windows/Linux wizard regression **(I)**. Milestone-only **`osx/m*.sh`** helpers **removed from the tree** (see **§13.1**); shipped **`osx/`** retains **`gdb.entitlements`** only.**
 
 **Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
 
@@ -10,7 +10,7 @@
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh` + **`Makefile.am`** install of **`templates/wizard/plugins/sdk/`** (acceptance **(R)** used **`osx/m1-plugin-sdk-offtree-verify.sh`** during milestone; script **removed** **2026-12-22**). **M2:** **COMPLETE 2026-12-21** — manual E2 load proof (acceptance **(R)** used **`osx/m2-plugin-sdk-runtime-verify.sh`** / **`m2-e2-execute.script`**; **removed** **2026-12-22**). **M3:** **COMPLETE 2026-12-21** **(U)** — **`CopyFiles`** + **`SetupProjectMac`**; batch overwrite + **disk-only `sdk/`** (no SDK `<Unit>` flood) in **`wiz.cpp`**; **`macos/verify-plugin-host-sdk.sh`** pre-build. **M4:** **COMPLETE 2026-12-21** — **`PluginMacInstallRunner`** (acceptance **(R)** used **`osx/m4-plugin-run-install-verify.sh`**; **removed** **2026-12-22**; re-verify via **§15.1** in IDE). **M5** authorized. Runtime gate **§13** / **§15**.
+**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh` + **`Makefile.am`** install of **`templates/wizard/plugins/sdk/`** (acceptance **(R)** used **`osx/m1-plugin-sdk-offtree-verify.sh`** during milestone; script **removed** **2026-12-22**). **M2:** **COMPLETE 2026-12-21** — manual E2 load proof (acceptance **(R)** used **`osx/m2-plugin-sdk-runtime-verify.sh`** / **`m2-e2-execute.script`**; **removed** **2026-12-22**). **M3:** **COMPLETE 2026-12-21** **(U)** — **`CopyFiles`** + **`SetupProjectMac`**; batch overwrite + **disk-only `sdk/`** (no SDK `<Unit>` flood) in **`wiz.cpp`**; **`macos/verify-plugin-host-sdk.sh`** pre-build. **M4:** **COMPLETE 2026-12-21** — **`PluginMacInstallRunner`** (acceptance **(R)** used **`osx/m4-plugin-run-install-verify.sh`**; **removed** **2026-12-22**; re-verify via **§15.1** in IDE). **M5** — **§14** wizard docs **COMPLETE** **2026-12-22**; **§15.1** / cross-platform regression open. Runtime gate **§13** / **§15**.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -977,15 +977,42 @@ Ongoing verification: **§15.1** in a built **`CodeBlocks.app`**, or recover del
 
 | Field | Content |
 |-------|---------|
-| **Objective** | **§15** macOS workflow; `README.macos.md`; Windows/Linux wizard **regression** (no macOS assumptions in shared paths) |
+| **Objective** | **§15** macOS workflow; **§14** macOS wizard documentation; Windows/Linux wizard **regression** (no macOS assumptions in shared paths) |
 | **Dependencies** | M4 |
-| **Acceptance** | **§15.1** complete **(R)** |
+| **Documentation (delivered 2026-12-22)** | **§14** — root **Wizards** index + per-template **`README.macos.md`** installed with scripted wizard pkgdata (**(R)** spot-check after `make install`) |
+| **Acceptance (remaining)** | **§15.1** formal checklist **(R)**; Windows/Linux smoke **(I)** |
 
 ---
 
 ## 14. Documentation **(R)**
 
-User-facing macOS wizard docs: root **`README.macos.md`** (**Wizards** link list); plugin detail in **`src/plugins/scriptedwizard/resources/plugins/README.macos.md`** (wizard **`sdk/`**, link host **`Frameworks`**, build, user-local Run, **restart**, ad-hoc sign, safe-mode) **(M5)**.
+macOS wizard documentation is **two-tier**: a single repository index and **one `README.macos.md` per macOS-registered wizard template folder**, shipped beside that wizard’s assets after `make install`.
+
+### 14.1 Index — root `README.macos.md`
+
+Section **## Wizards** in **`README.macos.md`** is the **authoritative link list** for students and maintainers browsing the git tree. It groups wizards the same way the IDE menu does (project, embedded, file, build-target) and links into template directories under:
+
+`src/plugins/scriptedwizard/resources/<folder>/README.macos.md`
+
+Wizards registered only on other platforms (**`config.script`** `PLATFORM` branches — e.g. DirectX, SDL 1, Win32 GUI, MSP430, TriCore, PowerPC) are **omitted** from the macOS index with a short footnote.
+
+### 14.2 Per-wizard `README.macos.md`
+
+| Aspect | Policy **(P)** |
+|--------|----------------|
+| **Filename** | **`README.macos.md`** only (macOS-specific; generic **`README.txt`** / **`info.txt`** in templates unchanged) |
+| **Install location** | `CodeBlocks.app/Contents/Resources/share/codeblocks/templates/wizard/<folder>/README.macos.md` (same relative path as in the repository) |
+| **Packaging** | Each wizard’s **`Makefile.am`** lists **`README.macos.md`** in **`dist_pkgdata_DATA`** (Fortran: one readme at **`fortran/README.macos.md`** covers **`fortran/app`**, **`lib`**, **`dll`**, and **`fortran/file`**) |
+| **Depth** | **Minimal** by default: menu path (**File → New → …**), one-line purpose, default **Build** / **Run** expectation |
+| **Extended** | **Code::Blocks plugin** (`plugins/`) and **AVR** (`avr/`) retain **full** macOS workflow text (SDK copy, host **`Frameworks`**, Run install, toolchain notes) — not duplicated in the root index |
+
+**Registration set (macOS):** derive from **`src/plugins/scriptedwizard/resources/config.script`** `RegisterWizards()` — same folders as the **## Wizards** section in **`README.macos.md`** **(S)**. New wizards added for macOS should get **`README.macos.md`**, **`Makefile.am`** pkgdata entry, and an index link in the same change **(P)**.
+
+### 14.3 Non-wizard macOS docs
+
+Root **`README.macos.md`** still covers install, Console output, maintainer build, and points to **`code_signing.md`** / planning docs for advanced topics. Plugin wizard operational detail lives in **`plugins/README.macos.md`**, not in **`§14`** prose duplication.
+
+**M5 documentation deliverable:** **§14.1–§14.2** **COMPLETE** **2026-12-22**. Content edits to individual wizard readmes are **out of scope** unless a later milestone explicitly requests them.
 
 ---
 
@@ -1078,6 +1105,9 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 | Bundle plugins + rpath | `make_cb_app_bundle.sh` L104–L112, L382–L421 |
 | GDB entitlement only | `osx/gdb.entitlements` (sole retained top-level **`osx/`** artifact; **§13.1**) |
 | Host SDK pre-build check | `resources/plugins/macos/verify-plugin-host-sdk.sh` (wizard template, copied into projects) |
+| Wizard registration (macOS set) | `src/plugins/scriptedwizard/resources/config.script` `RegisterWizards()` |
+| macOS wizard doc index | `README.macos.md` **## Wizards** |
+| Per-wizard macOS readme | `src/plugins/scriptedwizard/resources/<folder>/README.macos.md`; `dist_pkgdata_DATA` in matching `Makefile.am` |
 | Run install | `src/plugins/compilergcc/pluginmacinstallrunner.{h,cpp}` |
 | Ad-hoc app sign | `make_cb_app_bundle.sh` L461–504 |
 | Safe mode | `src/src/app.cpp` L224, `pluginmanager.cpp` L202 |
