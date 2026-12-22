@@ -1,16 +1,16 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: M4 COMPLETE (2026-12-21); macOS E2E smoke **(U)** **2026-12-22** (wizard → build → Run install → restart → tool). **M5** — macOS wizard **README** structure **COMPLETE** **2026-12-22** (**§14**); remaining **M5**: formal **§15.1** checklist + Windows/Linux wizard regression **(I)**. Milestone-only **`osx/m*.sh`** helpers **removed from the tree** (see **§13.1**); shipped **`osx/`** retains **`gdb.entitlements`** only.**
+**Status: v4.11 COMPLETE (Apple Silicon macOS) — 2026-12-22.** **M0–M5** **COMPLETE** for macOS scope. Primary workflow **(U) PASS** **2026-12-22**: wizard → local **`sdk/`** → **Build** → **Run → Yes** (user-local install) → restart → tool; **Run → No** leaves install unchanged. **M5** documentation **(§14)** **COMPLETE**. Optional macOS follow-up checks **§15.1.1 B** (not release gates; not PASS). **Windows** plugin wizard → **v4.11.1**; **Linux** → **v4.11.2** (**§17**). Milestone **`osx/m*.sh`** helpers **removed** (**§13.1**); shipped **`osx/`** retains **`gdb.entitlements`** only.**
 
 **Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
 
 **Authoritative policies:** **three environments** §1.1; **§3.0** inspection; **SDK resource tree + `CopyFiles`** §3.10; **dyld** §3.8; **install** §3.7; **Run** §7; **milestones** §13.
 
-**Platform scope (implementation):** Primary acceptance on **Apple Silicon macOS**. Windows and Linux wizard paths must remain functional; macOS-specific logic must be gated (`PLATFORM_MAC` / `PLATFORM == PLATFORM_MSW` patterns used elsewhere).
+**Platform scope:** **v4.11** delivers **Apple Silicon macOS** only. macOS-specific logic is gated (`PLATFORM_MAC` / existing MSW patterns **(S)**). **Windows** and **Linux** plugin-wizard improvement is **deferred** to **v4.11.1** and **v4.11.2** (**§17**); v4.11 does **not** require Win/Linux regression or runtime acceptance.
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh` + **`Makefile.am`** install of **`templates/wizard/plugins/sdk/`** (acceptance **(R)** used **`osx/m1-plugin-sdk-offtree-verify.sh`** during milestone; script **removed** **2026-12-22**). **M2:** **COMPLETE 2026-12-21** — manual E2 load proof (acceptance **(R)** used **`osx/m2-plugin-sdk-runtime-verify.sh`** / **`m2-e2-execute.script`**; **removed** **2026-12-22**). **M3:** **COMPLETE 2026-12-21** **(U)** — **`CopyFiles`** + **`SetupProjectMac`**; batch overwrite + **disk-only `sdk/`** (no SDK `<Unit>` flood) in **`wiz.cpp`**; **`macos/verify-plugin-host-sdk.sh`** pre-build. **M4:** **COMPLETE 2026-12-21** — **`PluginMacInstallRunner`** (acceptance **(R)** used **`osx/m4-plugin-run-install-verify.sh`**; **removed** **2026-12-22**; re-verify via **§15.1** in IDE). **M5** — **§14** wizard docs **COMPLETE** **2026-12-22**; **§15.1** / cross-platform regression open. Runtime gate **§13** / **§15**.
+**M0:** **ACCEPTED** **2026-12-21**. **M1:** **COMPLETE** **2026-12-21** — SDK resource tree + install (**(R)** PASS; historical **`osx/m1-*`** **removed** **§13.1**). **M2:** **COMPLETE** **2026-12-21** — user-local E2 load (**(R)** PASS; historical **`osx/m2-*`** **removed** **§13.1**). **M3:** **COMPLETE** **2026-12-21** **(U)** — wizard **`CopyFiles`**, disk-only **`sdk/`**, **`verify-plugin-host-sdk.sh`**. **M4:** **COMPLETE** **2026-12-21** — **`PluginMacInstallRunner`** (**(R)** + **(U)** **2026-12-22** **§15.1.1 A** Run install rows). **M5:** **COMPLETE (macOS)** **2026-12-22** — **§14** docs + release-blocking acceptance **§15.1.1 A** **(U)**. **§13** / **§15** remain acceptance references; **§17** tracks deferred platforms.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -53,8 +53,10 @@ v4.11 adds a **build-generated SDK resource directory** (installed with the plug
 ### 1.4 Milestone gate
 
 ```text
-M0 Architecture → M1 SDK resource generation → M2 Manual runtime proof → M3 Wizard + CopyFiles → M4 Run integration → M5 E2E + regression
+M0 Architecture → M1 SDK resource generation → M2 Manual runtime proof → M3 Wizard + CopyFiles → M4 Run integration → M5 macOS E2E + documentation  [COMPLETE 2026-12-22]
 ```
+
+**Follow-on (separate releases):** **v4.11.1** Windows plugin wizard investigation · **v4.11.2** Linux (**§17**).
 
 **M2 is the runtime feasibility gate** — if M2 fails, stop before wizard/Run work and fix signing, ABI, SDK, or dyld.
 
@@ -412,7 +414,7 @@ Compile from **`sdk/`** only (plus system SDK); link host **`Frameworks`** **§3
 | **Staging `CodeBlocks.app`** | Repo-built bundle for **M2+** — includes wizard **`sdk/`** after **M1** |
 | **Release DMG** | **Out of project implementation scope** — not an acceptance prerequisite |
 
-**macOS primary;** Win/Linux keep existing wizard paths unless **M5** extends resource-tree pattern — gate with platform checks **(P)**.
+**macOS (v4.11):** SDK resource tree + **`CopyFiles`** **§3.10**. **Win/Linux:** existing wizard paths unchanged in v4.11; parity with the product acceptance principle **§17** is **v4.11.1** / **v4.11.2** work — gate any future changes with platform checks **(P)**.
 
 ---
 
@@ -533,7 +535,7 @@ A Run install comprises **related artifacts**: native **dylib**; **`PluginName.z
 | T4 | **First-time install failure:** **no** partial plugin tree left behind **(P)** |
 | T5 | **Update failure:** prior **complete** install usable after **restart** **(R)** |
 | T6 | **New version active only after restart** **(P)** |
-| T7 | **Windows DLL locking** — **M5** regression **(I)** |
+| T7 | **Windows DLL locking** — deferred **v4.11.1** **(I)** |
 
 **Acceptance:** **§15.2** (install failure matrix).
 
@@ -560,11 +562,11 @@ A Run install comprises **related artifacts**: native **dylib**; **`PluginName.z
 
 ---
 
-## 9. Windows / Linux notes **(I)**
+## 9. Windows / Linux notes **(I)** — deferred **§17**
 
-Same **build + optional user-local install** model. Windows: copy to user `share\codeblocks\plugins\` **(S)**; no app re-sign. Linux: user-local paths per **§6**. Regression in **M5**.
+v4.11 **does not** ship Win/Linux plugin-wizard acceptance. Existing upstream-style paths (`$(#cb)`, **`pkg-config`**, **`devel*`** links — **§11.4**) remain as **(S)** background for **v4.11.1** / **v4.11.2** investigation.
 
-**SDK resource tree:** macOS **primary**. Win/Linux retain **`pkg-config`** path **(§11.4)** unless **M5** adds parity — platform-gated **(P)**.
+**Product goal (all platforms, future):** a user with a **downloaded distribution** can create, build, and install a plugin using IDE-shipped resources, without a source checkout or separate CB SDK **(P)** — see **§17** and [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) / [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md).
 
 ---
 
@@ -608,7 +610,7 @@ Generated files (`GetGeneratedFile`, L180–L191): `Name.h`, `Name.cpp`, `manife
 
 Virtual target **`All`** rebuilds all six variants — **retire on macOS (P)**.
 
-**Development-tree separation (P):** `_cb_install`, `output_33_64` (Windows), `$(#cb)/devel*`, and **`to_codeblocks_*`** are **maintainer/staging** paths — **not** v4.11 wizard targets. In-tree plugins continue using existing **Makefiles** / `.cbp` **(S)**. **Do not** change Windows/Linux wizard behaviour except **regression guard (M5)** **(P)**.
+**Development-tree separation (P):** `_cb_install`, `output_33_64` (Windows), `$(#cb)/devel*`, and **`to_codeblocks_*`** are **maintainer/staging** paths — **not** end-user wizard targets. In-tree plugins continue using existing **Makefiles** / `.cbp` **(S)**. v4.11 **macOS** changes are **`PLATFORM_MAC`**-gated; Win/Linux behavioural changes belong to **v4.11.1** / **v4.11.2** after distribution investigation **(P)**.
 
 ### 11.4 Compile/link assumptions **(S)**
 
@@ -653,7 +655,7 @@ Wizard assumes global variable **`$(#cb)`** = directory containing `CodeBlocks.c
 | **Install succeeds but no menu/action** | Plugin disabled in config; `OnAttach` not doing visible work; safe mode |
 | Obsolete UX | wx 2.8–3.1 options confuse macOS users |
 
-**No v4.11 runtime capture of a single failing log** — treat as **(I)** until **M2/M5 (R)**.
+**Pre–v4.11 gap (historical):** no single captured failing Windows/Linux wizard log in this plan **(I)**. macOS primary path verified **(U)** **§15.1.1**; Win/Linux investigation **§17**.
 
 ### 11.9 Comparison to working in-tree plugins **(S)**
 
@@ -939,7 +941,7 @@ During **M1–M4**, optional bash helpers lived under **`osx/`** (off-tree compi
 | **`osx/gdb.entitlements`** | Bundled GDB debugger entitlement (**`make_cb_app_bundle.sh`**) |
 | **`src/plugins/scriptedwizard/resources/plugins/macos/verify-plugin-host-sdk.sh`** | Installed with wizard templates; **pre-build** in each generated macOS plugin project (**not** under top-level **`osx/`**) |
 
-Ongoing verification: **§15.1** in a built **`CodeBlocks.app`**, or recover deleted helpers from git history if re-automating CI later.
+Ongoing / follow-up verification: **§15.1.1 B** (optional QA); full **§15.1** catalogue in a built **`CodeBlocks.app`**, or recover deleted helpers from git history if re-automating CI later.
 
 ### M0 — Architecture acceptance — **ACCEPTED 2026-12-21**
 
@@ -994,14 +996,15 @@ Ongoing verification: **§15.1** in a built **`CodeBlocks.app`**, or recover del
 | **Acceptance** | **(R) PASS** (milestone shell mirror, script **removed** **§13.1**); **(U) PASS** **2026-12-22** in IDE — Run **Yes** installs dylib + zip; restart loads plugin; Run **No** leaves user tree unchanged |
 | **Exclusions** | Global in-app install on default Run; app bundle re-sign; live load while IDE runs |
 
-### M5 — End-to-end acceptance and regression
+### M5 — End-to-end acceptance and documentation — **COMPLETE (macOS) 2026-12-22**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | **§15** macOS workflow; **§14** macOS wizard documentation; Windows/Linux wizard **regression** (no macOS assumptions in shared paths) |
+| **Objective** | **§15** macOS workflow evidence; **§14** macOS wizard documentation |
 | **Dependencies** | M4 |
-| **Documentation (delivered 2026-12-22)** | **§14** — root **Wizards** index + per-template **`README.macos.md`** installed with scripted wizard pkgdata (**(R)** spot-check after `make install`) |
-| **Acceptance (remaining)** | **§15.1** formal checklist **(R)**; Windows/Linux smoke **(I)** |
+| **Documentation** | **§14** — root **Wizards** index + per-template **`README.macos.md`** + **`Makefile.am`** pkgdata |
+| **Acceptance** | Release-blocking macOS workflow **(U) PASS** **2026-12-22** (**§15.1.1 A**). Follow-up checks **§15.1.1 B** — not required for v4.11; not claimed PASS |
+| **Out of v4.11 scope** | Windows/Linux wizard runtime regression — **v4.11.1** / **v4.11.2** **§17** |
 
 ---
 
@@ -1041,18 +1044,45 @@ Root **`README.macos.md`** still covers install, Console output, maintainer buil
 
 **Host:** distributed **`CodeBlocks.app`** (unchanged by default workflow). **Install tree:** **user-local** **(§3.7)**.
 
+**v4.11 release scope:** **§15.1.1 A** lists the agreed **release-blocking** checks (all satisfied **2026-12-22**). The full **§15.1** matrix below remains the broader acceptance catalogue; steps **2** (full Mach-O archive), **7**, and **8** / **§15.2.1** are **non-blocking follow-up** — **§15.1.1 B** — not v4.11 gates (not assigned to **v4.11.1** / **v4.11.2**).
+
 ### 15.1 Primary — macOS workflow
 
-| Step | Action | Pass criterion |
-|------|--------|----------------|
-| 1 | Wizard → new plugin project | **`sdk/`** via **`CopyFiles`**; builds without external SDK paths **(R)** |
-| 2 | **Build** | `.dylib` + zip + `.cbplugin` in output; **`otool -l`**: complete `LC_LOAD_DYLIB` / `LC_RPATH`; **no** forbidden absolutes **(R)** |
-| 3 | **Run → No** | User **`share/codeblocks/plugins/`** and zip **unchanged** |
-| 4 | **Run → Yes** | Dylib under user **`plugins/`** ( **`wxCopyFile`** ); zip under user **`share/codeblocks/`**; **installed** dylib ad-hoc signed **after** dylib copy **§8.2.1**; **`CodeBlocks.app` unchanged** **(R)** |
-| 5 | **Restart** Code::Blocks | Plugin loads; no safe-mode failure **(R)** |
-| 6 | Execute tool | Demo visible |
-| 7 | Edit; Build; Run → Yes; restart | Updated behaviour; **no** duplicate menus from live load **(R)** |
-| 8 | Install failure matrix | **§15.2.1** **(R)** |
+| Step | Action | Pass criterion | v4.11 release |
+|------|--------|----------------|---------------|
+| 1 | Wizard → new plugin project | **`sdk/`** via **`CopyFiles`**; builds without external SDK paths **(R)** | **Required** |
+| 2 | **Build** | `.dylib` + zip + `.cbplugin` in output; **`otool -l`**: complete `LC_LOAD_DYLIB` / `LC_RPATH`; **no** forbidden absolutes **(R)** | **Follow-up** (build success covered in **§15.1.1 A**; full **`otool -l`** archive **§15.1.1 B**) |
+| 3 | **Run → No** | User **`share/codeblocks/plugins/`** and zip **unchanged** | **Required** |
+| 4 | **Run → Yes** | Dylib under user **`plugins/`** ( **`wxCopyFile`** ); zip under user **`share/codeblocks/`**; **installed** dylib ad-hoc signed **after** dylib copy **§8.2.1**; **`CodeBlocks.app` unchanged** **(R)** | **Required** |
+| 5 | **Restart** Code::Blocks | Plugin loads; no safe-mode failure **(R)** | **Required** |
+| 6 | Execute tool | Demo visible | **Required** |
+| 7 | Edit; Build; Run → Yes; restart | Updated behaviour; **no** duplicate menus from live load **(R)** | **Follow-up** **§15.1.1 B** |
+| 8 | Install failure matrix | **§15.2.1** **(R)** | **Follow-up** **§15.1.1 B** |
+
+### 15.1.1 Acceptance evidence record (v4.11 closeout)
+
+#### A. v4.11 release-blocking acceptance — **satisfied 2026-12-22**
+
+| Criterion | Status | Evidence |
+|-----------|--------|----------|
+| Wizard generates usable macOS plugin project; project-local **`sdk/`** | **PASS** | **(U)** **2026-12-22**; **(R)** M3; M1/M2 SDK path |
+| **Build** succeeds; plugin artifacts produced | **PASS** | **(U)** **2026-12-22** E2E (maps **§15.1** steps **1** + build portion of **2**) |
+| **Run → No** — user install tree unchanged | **PASS** | **(U)** **2026-12-22**; M4 **(U)** |
+| **Run → Yes** — user-local dylib + zip; copy then sign **§8.2.1** | **PASS** | **(U)** **2026-12-22**; M4 **(R)** historical mirror **§13.1** |
+| **Restart** — plugin loads | **PASS** | **(U)** **2026-12-22** |
+| Plugin tool **executes** | **PASS** | **(U)** **2026-12-22** |
+
+**v4.11 (macOS):** **COMPLETE** on **§15.1.1 A** — no unmet release acceptance items.
+
+#### B. Non-blocking follow-up verification (not performed unless noted)
+
+Broader **§15.1** / **§15.2.1** checks retained for QA or future **(R)** logging. **Not** v4.11 release gates. **Not** assigned to **v4.11.1** / **v4.11.2**.
+
+| Item | §15.1 / §15.2.1 | Status | Evidence |
+|------|-----------------|--------|----------|
+| Full **`otool -l`** on **wizard-generated** dylib (complete load-command review) | Step **2** | **PARTIAL** | **(R)** M1 **E1** on off-tree **`M1ToolTest`** only; **no** archived **`otool -l`** on wizard-output dylib — test **not** performed on wizard artifact |
+| Edit → **Build** → **Run → Yes** → restart → updated behaviour | Step **7** | **OPEN** | **not** reported **(U)** — test **not** performed |
+| Simulated install failures; transactional rollback matrix | Step **8**; **§15.2.1** | **OPEN** | Injected failures **not** run **(R)** — tests **not** performed |
 
 ### 15.2 Failure cases **(R)**
 
@@ -1065,6 +1095,8 @@ Root **`README.macos.md`** still covers install, Console output, maintainer buil
 
 ### 15.2.1 Transactional install failures **(R)** — **M4** / update over existing plugin
 
+Design and rollback policy **§8.2** / **§8.2.1** **(S)+(P)**. **v4.11 release:** matrix below is **follow-up** verification **§15.1.1 B**, not a release gate.
+
 Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invariant.
 
 | Failure point | Pass criterion |
@@ -1076,15 +1108,15 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 | **Update** over existing plugin | After failed Run → Yes, **prior** version fully functional after restart **(R)** |
 | **First** install interrupted | **No** partial `plugins/` + `share/codeblocks/` artifact pair **(R)** |
 
-**Windows:** DLL locking cases — **M5** **(I)**.
+**Windows:** DLL locking cases — **v4.11.1** **(I)** (**§17**).
 
 ### 15.3 Experiment map **(E)**
 
-| ID | Milestone | Purpose |
-|----|-----------|---------|
-| **E1** | M1 | Static Mach-O / link recipe |
-| **E2** | M2 | User-local install + restart load |
-| **E3** | M5 | Full **§15.1** |
+| ID | Milestone | Purpose | Status |
+|----|-----------|---------|--------|
+| **E1** | M1 | Static Mach-O / link recipe | **(R) PASS** (M1) |
+| **E2** | M2 | User-local install + restart load | **(R) PASS** (M2) |
+| **E3** | M5 | Broad **§15.1** catalogue + follow-up **§15.1.1 B** | **Release scope met** **§15.1.1 A** **(U)**; follow-up rows **PARTIAL** / **OPEN** — tests not performed |
 
 ---
 
@@ -1101,11 +1133,33 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 | R12 | Inspected app lacks wizard **`sdk/`** until **M1** build | **M2** staging app; document for students **(INS)** |
 | R4 | Name clash with installed plugin | `InstallPlugin` uninstall prompt **(S)** L240–L268 |
 | R5 | Future HR + library validation | §M0.2 **(I)** |
-| R6 | Windows CRT / DLL mismatch | **M5** regression; document supported toolchain |
+| R6 | Windows CRT / DLL mismatch | **v4.11.1** investigation; document supported toolchain |
 | R7 | User expects plugin without restart | UI: **restart required** **(P)** |
 | R8 | Global in-app install breaks signatures/entitlements | **Advanced/manual only**; no blind deep sign **(P)** |
 
-**Gate:** **M0** (architecture) → **M2** (runtime) → **M3–M5**.
+**Gate (v4.11 macOS):** **M0** → **M2** → **M3–M5** — **satisfied** **2026-12-22**. Win/Linux plugin wizard risks **(R6, T7)** roll to **§17**.
+
+---
+
+## 17. Deferred platform releases **(P)**
+
+| Version | Platform | Scope | Detail plan |
+|---------|----------|-------|-------------|
+| **v4.11** | Apple Silicon **macOS** | Shipped plugin wizard: SDK resource tree, **`CopyFiles`**, host **`Frameworks`**, verify script, Run install **§8.2.1**, docs **§14** | This document — **COMPLETE** |
+| **v4.11.1** | **Windows** | Investigate **downloaded distribution**; implement/improve wizard only as investigation requires; end-to-end create → build → install → activate | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
+| **v4.11.2** | **Linux** | Same product principle on **installed distribution**; independent of copying macOS mechanics | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
+
+**Shared acceptance principle (v4.11.1 / v4.11.2):**
+
+- Installed **distribution**, not maintainer source-tree build.
+- Plugin project from IDE wizard.
+- SDK / headers available without separate Code::Blocks SDK install (mechanism **TBD** per platform).
+- Successful native compile and link.
+- Plugin installation and activation per platform load model.
+- No dependency on maintainer-specific paths.
+- ABI, libraries, and toolchain **investigated on target distribution** before implementation locks.
+
+**Explicit non-goals:** Treating v4.11 Win/Linux paths as already accepted; porting macOS **`PluginMacInstallRunner`** / **§8.2.1** verbatim without platform review.
 
 ---
 
@@ -1141,4 +1195,4 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 
 ## Appendix B. Repository instructions
 
-Update `plans/versioning_plan.md` on milestone progress. **M0 accepted 2026-12-21.** No `AGENTS.md` in tree.
+Update `plans/versioning_plan.md` on milestone progress. **v4.11 macOS COMPLETE 2026-12-22.** Deferred: **v4.11.1**, **v4.11.2** (**§17**). No `AGENTS.md` in tree.
