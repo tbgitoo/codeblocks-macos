@@ -863,6 +863,13 @@ namespace
 
     // wx arrimpl/listimpl/thrimpl live in the include tree for #include only; never compile
     // them into macOS plugin projects (WXUSINGDLL — threading is in the host wx dylibs).
+    // macOS plugin wizard: SDK/wx are on disk for includes only — not ~800 <Unit> entries (slow reload,
+    // "open all project files" opens every header).
+    bool MacPluginSdkCopiedFileSkipProjectUnit(const wxString& destSubdirUnderProject)
+    {
+        return destSubdirUnderProject == wxT("sdk");
+    }
+
     bool MacPluginSdkCopiedFileShouldNotCompile(const wxString& relToProject,
                                                 const wxString& destSubdirUnderProject)
     {
@@ -997,6 +1004,9 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxStrin
             }
         }
         if (do_copy) wxCopyFile(srcfile, dstfile, true);
+
+        if (MacPluginSdkCopiedFileSkipProjectUnit(destSubdirUnderProject))
+            continue;
 
         // and add it to the project
         Manager::Get()->GetProjectManager()->AddFileToProject(relToProject, theproject, targetIndices);
