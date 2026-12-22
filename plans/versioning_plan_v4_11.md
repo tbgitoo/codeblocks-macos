@@ -35,7 +35,7 @@ v4.11 adds a **build-generated SDK resource directory** (installed with the plug
 1. **Build** produces a native plugin module (`.dylib` / `.dll` / `.so`) plus **`PluginName.zip`** (`manifest.xml`) and optionally **`.cbplugin`** under the project output directory.
 2. **Run** prompts whether to **install** the built plugin into the **user-local** Code::Blocks plugin tree (§3.7):
    - **No** — **no** changes to installed plugin files.
-   - **Yes** — install per **`InstallPlugin`** layout **(S)**; **ad-hoc `codesign`** the plugin dylib on macOS only **(P)**; **`CodeBlocks.app` is not modified**; prompt **restart Code::Blocks** to load (startup scan §4).
+   - **Yes** — copy dylib + zip per **`InstallPlugin`** layout **(S)**; on macOS **ad-hoc `codesign`** the dylib in user **`plugins/`** **after** the dylib **`wxCopyFile`** **(P)** §8.2.1; **`CodeBlocks.app` is not modified**; prompt **restart Code::Blocks** to load (startup scan §4).
 
 ### 1.3 Architectural decisions **(P)**
 
@@ -44,7 +44,7 @@ v4.11 adds a **build-generated SDK resource directory** (installed with the plug
 | **SDK delivery** | **Build-generated resource tree** beside plugin wizard files **§3.10**; **`CopyFiles`** to project — **no** archive, download, or separate SDK install **(P)**. |
 | **Compile vs link** | **Headers** from project **`sdk/`**; **libraries** from **installed app** `Frameworks` (macOS) **(P)**. |
 | **Install destination (default)** | **User-local** §3.7 — **not** mutating `CodeBlocks.app` on Run. |
-| **Signing** | Ad-hoc sign **plugin dylib** before install **(P)** §8.2; **no** app re-sign on normal Run. |
+| **Signing** | Ad-hoc sign **installed** plugin dylib **after** **`wxCopyFile`** to user **`plugins/`** **(P)** §8.2.1; post-build sign in project tree optional precursor **(S)** `wizard.script`; **no** app re-sign on normal Run. |
 | **Dyld** | §3.8 — user-local plugins; no in-bundle-only rpath as sole strategy. |
 | **Host compatibility** | Project records **SDK resource identity** (`metadata/`); build checks **host distribution identity** §3.9 / **M3**. |
 | **Run** | **Filesystem-only** §7 — **not** `InstallPlugin` **(S)** §4.4. |
@@ -72,7 +72,7 @@ M0 Architecture → M1 SDK resource generation → M2 Manual runtime proof → M
 | 4 | **Build** | Outputs **`PluginName.dylib`** (platform naming per §10) + **`PluginName.zip`** (`manifest.xml`) under `bin/<Target>/`; post-link **ad-hoc sign** on macOS **(P)** |
 | 5 | **Run** | Ask **update current installation?** |
 | 5a | **No** | Done (or log hint: build artifacts in `bin/`) |
-| 5b | **Yes** | Install to **user-local** **`…/share/codeblocks/plugins/`** + zip in **`…/share/codeblocks/`** §3.7 **(S)**; macOS **`codesign -s -`** on dylib only **(P)**; **`CodeBlocks.app` unchanged**; prompt **restart** |
+| 5b | **Yes** | **`wxCopyFile`** dylib + zip to **user-local** paths §3.7 **(S)**; then **`codesign -s -`** on the **installed** dylib (**§8.2.1**) **(P)**; **`CodeBlocks.app` unchanged**; prompt **restart** |
 | 6 | Restart IDE | Startup scan loads new plugin **(S)** |
 | 7 | Use tool/menu action | Visible demo (e.g. message box) |
 
@@ -481,7 +481,7 @@ On Run → **Yes**, file layout must match **`InstallPlugin`** with **`forAllUse
 | **Windows** | `%APPDATA%\CodeBlocks\share\codeblocks\…` pattern **(S)** L568–L570, L1519–L1529 |
 | **Linux** | XDG user data + `/share/codeblocks` **(S)** L1520–L1527 |
 
-**macOS signing (default workflow):** **`codesign --force --sign -`** on the **plugin dylib** only **(P)** — **not** the app bundle.
+**macOS signing (default workflow):** ad-hoc **`codesign --force --sign -`** on the **plugin dylib** only **(P)** — **not** the app bundle. **Build** may sign the project-tree dylib (**(S)** `plugins/wizard.script` post-build); **Run → Yes** always signs again on the **user `plugins/` copy after `wxCopyFile`** (**§8.2.1**).
 
 ---
 
@@ -499,7 +499,7 @@ On Run → **Yes**, file layout must match **`InstallPlugin`** with **`forAllUse
 | **`.cbplugin` from build output** | Wizard already builds `.cbplugin` **(S)** — unpack to user-local paths on Run → Yes. |
 | **`PluginManager::InstallPlugin` as-is** | **Rejected for Run** while IDE runs — live detach/unload/load **(S)** §4.4. |
 | **Scripting `InstallPlugin`** | Calls full **`InstallPlugin`** **(S)** `sc_globals.cpp` L251–L253 — **same rejection**. |
-| **`cbRunner` / `PluginInstallRunner`** | **Conditional** thin runner: dialog; **`codesign` build-output dylib before any install copy** **(P)**; transactional filesystem install **§8.2**; log restart — **only if** wizard cannot meet UX **(P)**. |
+| **`cbRunner` / `PluginMacInstallRunner`** **(M4 shipped)** | Confirmation dialog; transactional **`wxCopyFile`** install **§8.2**; **`codesign` on installed dylib after dylib copy** **§8.2.1**; restart prompt — **(S)** `pluginmacinstallrunner.cpp` |
 
 **Compiler hook point if needed:** `CompilerGCC::RunActiveProjectAfterPrepare` (`compilergcc.cpp` L2392–L2504) **(S)** — same family as `AvrFirmwareRunner`.
 
@@ -528,14 +528,35 @@ A Run install comprises **related artifacts**: native **dylib**; **`PluginName.z
 | # | Requirement |
 |---|-------------|
 | T1 | **No** live unload/reload/attach/detach on Run **(P)** §4.4 |
-| T2 | **Transactional** update: staging, backup, rollback, or equivalent **(P)** — mechanism **not** prescribed until **M4** inspects **`ExtractFile`** / overwrite **(S)** |
-| T3 | **macOS:** **`codesign -s -` on build-output dylib before installation begins** **(P)** — **do not** sign only the installed copy after replacement |
+| T2 | **Transactional** update: backup **`.cbrollback`**, direct **`wxCopyFile`** to final paths, rollback on failure **(S)** **`PluginMacInstallRunner`** — no **`.cbstaging`** + **`wxRename`** finalize step (**§8.2.1**) |
+| T3 | **macOS Run install:** **`wxCopyFile`** build-output dylib → user **`plugins/`**, then **`codesign -s -`** on that **installed path**, then copy manifest **`.zip`** **(P)+(S)** — see **§8.2.1** (supersedes early M4 sketch: sign-then-**`.cbstaging`**-rename) |
 | T4 | **First-time install failure:** **no** partial plugin tree left behind **(P)** |
 | T5 | **Update failure:** prior **complete** install usable after **restart** **(R)** |
 | T6 | **New version active only after restart** **(P)** |
 | T7 | **Windows DLL locking** — **M5** regression **(I)** |
 
 **Acceptance:** **§15.2** (install failure matrix).
+
+### 8.2.1 Run install: copy dylib, then `codesign` (wxWidgets) **(S)+(U)**
+
+**Shipped order** in **`PluginMacInstallRunner::InstallUserLocalPlugin`** (`pluginmacinstallrunner.cpp`):
+
+1. Copy build-output **`.dylib`** with **`wxCopyFile`** into **`ConfigManager::GetFolder(sdPluginsUser)`** (existing file moved aside via **`wxRename`** or **`wxCopyFile`** + remove).
+2. **`AdHocSignDylib(dstDylib)`** — **`/usr/bin/codesign --force --sign -`** on the **installed** path (not the project build folder).
+3. On sign failure: remove the new dylib and roll back the prior install if any.
+4. Copy **`PluginName.zip`** to **`sdDataUser`**; on zip failure, remove the new dylib and roll back.
+
+**Why sign after copy (not only on the build tree):**
+
+| Topic | Fact **(S)/(U)** |
+|-------|------------------|
+| **Loader path** | At next startup dyld maps the dylib under the user **`plugins/`** tree **(§3.7)**. Run install therefore ad-hoc-signs **that destination file** after the copy succeeds. |
+| **Early M4 prototype** | First **`PluginMacInstallRunner`** signed **`srcDylib`**, staged copies as **`*.cbstaging`**, then **`wxRename(staging → final)`** (git **`6d054c2969`** / **`a3be8f1e1c`**). |
+| **IDE failures** | In practice **(U)**: **`wxRename`** from **`.cbstaging`** to the final name failed (**“Could not install plugin dylib”**, **`wxSysErrorMsg()`** on rename) while copying to the destination path worked; install could leave a dylib without a matching zip or never complete the rename. |
+| **Current install I/O** | Dropped **`.cbstaging`** finalize; **`InstallFileCopy`** writes the **final** path with **`wxCopyFile`**; rollback uses **`wxRename`** with **`wxCopyFile`** fallback (**`4b36ed65be`**, **2026-12-22**). |
+| **`codesign` from wx** | Shell-string **`wxExecute("codesign …")`** could return **-1** (“tool could not be started”). Shipped code uses **`wxExecute(argv, wxEXEC_SYNC \| wxEXEC_NODISABLE, wxProcess)`** with **`argv[0] = /usr/bin/codesign`** (same **`RunArgvSync`** pattern as **`/usr/bin/zip`** for manifest archives). |
+
+**Build vs Run signing:** Generated projects still run post-build **`codesign`** on the **project-tree** dylib **`(S)`** `wizard.script`. That does **not** replace **T3**: Run install re-signs the **profile copy** so the signature is applied to the bytes dyld will load from **`sdPluginsUser`** after the wx file copy.
 
 ---
 
@@ -862,7 +883,7 @@ Generated projects must:
 - Emit **`LC_LOAD_DYLIB`** install names `@rpath/libcodeblocks.0.dylib` (and required wx **`@rpath/…`**); plugin `LC_ID_DYLIB` `@loader_path/…`; plugin **`LC_RPATH`** per **§3.8** (not in-bundle-only `@loader_path/../../../../Frameworks` for user-local target) **(P)**.
 - **Reject** `-rpath` pointing at `_cb_install`, `/opt/homebrew`, or user home build trees.
 
-**Post-link:** `codesign --force --sign -` on the **build-output** dylib (before `.cbplugin` / before Run install) **(§M0.3, §8.2 T3)**.
+**Post-link:** `codesign --force --sign -` on the **build-output** dylib in the project tree (wizard post-build) **(§M0.3)**. **Run install** signs again on the **user `plugins/` copy after `wxCopyFile`** **(§8.2.1 T3)**.
 
 #### 12.10.4 Preserve other platforms **(P)**
 
@@ -968,7 +989,7 @@ Ongoing verification: **§15.1** in a built **`CodeBlocks.app`**, or recover del
 | Field | Content |
 |-------|---------|
 | **Objective** | **Build → Run → confirmation → optional user-local install → restart prompt** **(P)** |
-| **Implementation** | **`PluginMacInstallRunner`** in `compilergcc` — **`InstallUserLocalPlugin`** (backup + direct **`wxCopyFile`** to user **`plugins/`** + **`share/codeblocks/*.zip`**); **`/usr/bin/codesign`** via argv **`wxExecute`** on installed dylib; confirm + error dialogs; no **`PluginManager::InstallPlugin`** |
+| **Implementation** | **`PluginMacInstallRunner`** in `compilergcc` — **`InstallUserLocalPlugin`**: **`wxCopyFile`** dylib → **`sdPluginsUser`**, then **`/usr/bin/codesign`** (argv **`wxExecute`**) on **`dstDylib`**, then zip → **`sdDataUser`**; backup **`.cbrollback`** + rollback **(§8.2.1)**; confirm + error dialogs; no **`PluginManager::InstallPlugin`** |
 | **Dependencies** | M3 |
 | **Acceptance** | **(R) PASS** (milestone shell mirror, script **removed** **§13.1**); **(U) PASS** **2026-12-22** in IDE — Run **Yes** installs dylib + zip; restart loads plugin; Run **No** leaves user tree unchanged |
 | **Exclusions** | Global in-app install on default Run; app bundle re-sign; live load while IDE runs |
@@ -1027,7 +1048,7 @@ Root **`README.macos.md`** still covers install, Console output, maintainer buil
 | 1 | Wizard → new plugin project | **`sdk/`** via **`CopyFiles`**; builds without external SDK paths **(R)** |
 | 2 | **Build** | `.dylib` + zip + `.cbplugin` in output; **`otool -l`**: complete `LC_LOAD_DYLIB` / `LC_RPATH`; **no** forbidden absolutes **(R)** |
 | 3 | **Run → No** | User **`share/codeblocks/plugins/`** and zip **unchanged** |
-| 4 | **Run → Yes** | Dylib under user **`plugins/`**; zip under user **`share/codeblocks/`**; dylib ad-hoc signed; **`CodeBlocks.app` unchanged** **(R)** |
+| 4 | **Run → Yes** | Dylib under user **`plugins/`** ( **`wxCopyFile`** ); zip under user **`share/codeblocks/`**; **installed** dylib ad-hoc signed **after** dylib copy **§8.2.1**; **`CodeBlocks.app` unchanged** **(R)** |
 | 5 | **Restart** Code::Blocks | Plugin loads; no safe-mode failure **(R)** |
 | 6 | Execute tool | Demo visible |
 | 7 | Edit; Build; Run → Yes; restart | Updated behaviour; **no** duplicate menus from live load **(R)** |
@@ -1108,7 +1129,7 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 | Wizard registration (macOS set) | `src/plugins/scriptedwizard/resources/config.script` `RegisterWizards()` |
 | macOS wizard doc index | `README.macos.md` **## Wizards** |
 | Per-wizard macOS readme | `src/plugins/scriptedwizard/resources/<folder>/README.macos.md`; `dist_pkgdata_DATA` in matching `Makefile.am` |
-| Run install | `src/plugins/compilergcc/pluginmacinstallrunner.{h,cpp}` |
+| Run install (copy → sign) | `src/plugins/compilergcc/pluginmacinstallrunner.{h,cpp}`; policy **§8.2.1** |
 | Ad-hoc app sign | `make_cb_app_bundle.sh` L461–504 |
 | Safe mode | `src/src/app.cpp` L224, `pluginmanager.cpp` L202 |
 | Run / Runner | `compilergcc.cpp` L2392–L2504; `cbrunner.h`; `avrfirmwarerunner.cpp` (reference if **PluginInstallRunner** needed) |
