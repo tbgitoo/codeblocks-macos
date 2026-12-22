@@ -1,6 +1,6 @@
 # Code::Blocks v4.11.1 — Plugin project wizard (Windows)
 
-**Status: W0 ACCEPTED — 2026-12-22.** **W1–W5 not started.** Depends on **v4.11** macOS delivery (**COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md)). Investigation findings below are **read-only** on the maintainer’s Windows machine unless tagged **(R)** or **(P)** architecture decision. **W0 acceptance does not mean the Windows plugin wizard works on an installed distribution today.**
+**Status: W0 ACCEPTED — 2026-12-22; W1 COMPLETE — 2026-12-22** (including metadata hash-order correction **§3.6.1**). **W2–W5 not started.** Depends on **v4.11** macOS delivery (**COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md)). Investigation findings below are **read-only** on the maintainer’s Windows machine unless tagged **(R)** or **(P)** architecture decision. **W0 acceptance does not mean the Windows plugin wizard works on an installed distribution today.**
 
 **Guiding question:** what is the smallest reliable change so a user with an **installed Windows Code::Blocks** (no source checkout, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project that **builds** a `.dll` linking the **same distribution’s** `codeblocks.dll` / wx **3.3** monolithic DLL, packages **`.cbplugin`**, optionally **user-local install**, and **activates** the plugin per Windows load rules?
 
@@ -53,7 +53,7 @@ Same as [versioning_plan_v4_11.md §1.2](versioning_plan_v4_11.md) with platform
 | **Platform gating** | `PLATFORM_MAC` paths in `wizard.script` | **(P)** Future work **`PLATFORM_MSW`**-gated **(S)** pattern; do not alter macOS paths **(P)**. |
 | **W2 runtime proof** | Shipped demo plugin **(S)** | **(P)** Must demonstrate a **genuinely compiled** Windows wizard-plugin **loads, attaches, and executes** on installed distribution; **autosave.dll surrogate does not satisfy W2** **(G)**. Custom **DLLLockProbe** compile-without-load **(§3.5)** → **W2** **(OQ)**. |
 
-### 1.4 Milestone gate (**W0 complete; W1–W5 not started**)
+### 1.4 Milestone gate (**W0–W1 complete; W2–W5 not started**)
 
 ```text
 W0 Architecture + inventory (this doc) → W1 SDK resource / link layout → W2 Manual runtime proof
@@ -277,6 +277,171 @@ Operations that **succeeded while loaded** (**C2**, **C4**) were not re-run afte
 6. **Supports transactional Run installer with `.cbrollback`?** **Feasible (I)** for **user plugin dir** when student **restarts CB**: rename loaded target → copy replacement → restart → delete rollback after success. Requires **restart** and installer-side validation; not proven for **ZIP** swap as one generation **(OQ)**.
 7. **Unproven:** different DLL/ZIP generations; ZIP update alongside DLL; safe-mode / `try_to_activate` paths **(S)** `LoadAllPlugins`; concurrent **second CB instance**; non–Program Files host; automated recovery without manual steps; behavior if **`.dll` missing** at next scan before restore.
 
+### 3.6 — W1 **(R):** Windows plugin SDK resource tree + off-tree compile/link
+
+**Date:** 2026-12-22. **Scope:** SDK generation, staging, metadata, compile/link proof only — **no** `wizard.script`, Run, or runtime load (**W2**).
+
+**Resource layout** (`share\CodeBlocks\templates\wizard\plugins\sdk\`):
+
+| Subtree | Contents |
+|---------|----------|
+| **`codeblocks/`** | Public headers from `src\include\*.h`, **`tinyxml/`**, **`scripting/`**, minimal **`wxscintilla/include/wx/wxscintilla.h`** **(S)** |
+| **`wx/include/`** | wxWidgets **3.3.4** public includes (from **`%WXWIDGETS%\include`**) |
+| **`wx/lib/gcc_dll/mswu/`** | Configured build flavour incl. **`wx/setup.h`** |
+| **`lib/`** | **`libcodeblocks.a`** (from `devel33_64`), **`libwxmsw33u.a`** (from wx `gcc_dll`) |
+| **`metadata/`** | **`sdk-metadata.json`** (platform **`windows`**, SDK **2.26.0**, identity **25.03@14090**, compiler **gcc 14.2.0** / **x86_64-w64-mingw32**, artifact SHA-256/size, relative include dirs, **`linker.windows`**) |
+
+**Generation (maintainer):** **`src/update.bat`** calls **`generate-plugin-sdk-tree.bat`** after wizard template copy (headers + **`sdk/lib`**), then **`generate-plugin-sdk-metadata.bat`** once after output DLL transfer and **`strip`** (**§3.6.1**). Metadata uses CMD only (**`certutil -hashfile`**, **`gcc`**, **`findstr`**). Requires **`WXWIDGETS`**, **`CB_DEVEL_DIR`**, **`CB_OUTPUT_DIR`**, **`TOP_SRCDIR`** — **no Python, no PowerShell** in this chain. macOS **`generate-plugin-sdk-tree.sh`** **unchanged**.
+
+**W1 correction (2026-12-22):** Initial W1 used **`generate-plugin-sdk-metadata.py`**; removed in favour of batch to match authoritative maintainer workflow (**`update.bat 33_64`** only). **`sdk-metadata.json`** schema and field names preserved. **`compiler.mingw_exception_model`** may be **`"seh"`** or **`"dwarf"`** when detectable from **`gcc -v`** (prior Python generator often emitted **`null`**). Optional **`w1-plugin-sdk-offtree-verify.bat`** still uses PowerShell internally for template token substitution — **not** part of **`update.bat`**.
+
+**Staging:** SDK written to **`devel%TARGET%\share\CodeBlocks\templates\wizard\plugins\sdk\`**, mirrored to **`output%TARGET%\…`** by `update.bat` **(S)**.
+
+**Off-tree verification (R):** `win/w1-plugin-sdk-offtree-verify.bat` — temp project under **`%TEMP%`**, includes/link only from staged **`sdk/`** + host **`output33_64`** for link; **no** `src\include`, `devel33_64` headers, `$(#cb)`, or `$(#wx*)`.
+
+| Check | Result **(R) 2026-12-22** |
+|-------|---------------------------|
+| **Compile + link** | **PASS** — `W1ToolTest.dll` from `tool_template` |
+| **PE architecture** | **pei-x86-64** (`objdump`) |
+| **Runtime DLL deps** | **`codeblocks.dll`**, **`wxmsw334u_gcc_custom.dll`** + MinGW/CRT |
+| **Maintainer path leakage** | **None** in compile command |
+| **Runtime load / Execute** | **Not tested (W2)** |
+
+**Sample metadata artifacts (INS):** `codeblocks.dll` SHA-256 `4EB7B2BC…B6F1`; `libcodeblocks.a` `EC509149…ADAA2`; `libwxmsw33u.a` `7639071E…65609` (full values in staged `sdk-metadata.json`).
+
+**Verification commands (maintainer):**
+
+```bat
+set WXWIDGETS=<wxWidgets-3.3.4 root>
+cd /d %REPO%\src
+update.bat 33_64
+plugins\scriptedwizard\resources\plugins\win\w1-plugin-sdk-offtree-verify.bat output33_64
+```
+
+**Metadata validation (R, 2026-12-22):** After **§3.6.1** correction — **`JSON.parse`** OK; **`certutil -hashfile`** matches **`artifacts_sha256`** and **`artifacts_size_bytes`** for **`codeblocks.dll`**, **`libcodeblocks.a`**, and **`libwxmsw33u.a`** on final **`output33_64`** tree.
+
+**W1 acceptance:** reproducible **CMD/batch** generation integrated in **`update.bat`**; staged tree complete; artifact identity **PASS** **(R)**; off-tree link **PASS** **(R)**. **Does not** prove plugin activation or wizard UX. **W2 not authorized** without explicit direction.
+
+### 3.6.1 — W1 follow-up **(P):** `sdk-metadata.json` hashing order
+
+**Date:** 2026-12-22. **Corrected and verified 2026-12-22.** **Do not change the metadata schema.**
+
+#### Observed defect **(R) 2026-12-22**
+
+After one successful **`update.bat 33_64`** (exit code **0**):
+
+| Field | Metadata `artifacts_sha256.codeblocks_dll` | `certutil -hashfile` on final `output33_64\codeblocks.dll` |
+|-------|---------------------------------------------|------------------------------------------------------------|
+| SHA-256 | `993BDB27…8748` (example from verification run) | **`CF15C21D…D41C`** (same run, post-complete) |
+
+**Import libraries:** `libcodeblocks_a` and `libwx_import_a` hashes and all three **`artifacts_size_bytes`** entries **matched** final staged files. **Only the host `codeblocks.dll` digest was stale.**
+
+The authoritative W1 identity for the host runtime is **`output%TARGET%\codeblocks.dll`** after **`update.bat`** finishes (stripped distribution tree), **not** the intermediate **`devel%TARGET%\codeblocks.dll`** (unstripped) and **not** a separately installed Program Files tree.
+
+#### Confirmed `update.bat` ordering **(S)** `src/update.bat`
+
+Relevant sequence today:
+
+```text
+1. Zip/pack UI resources → devel share tree
+2. Copy lexers, images, compilers, wizard scriptedwizard resources → devel
+3. generate-plugin-sdk-tree.bat → devel\…\templates\wizard\plugins\sdk\
+      (writes tree + sdk-metadata.json; hashes %CB_OUTPUT_DIR%\codeblocks.dll AS IT EXISTS NOW)
+4. Copy templates/scripts → devel; mirror many share paths devel → output
+5. xcopy /e devel\…\plugins\sdk → output\…\plugins\sdk   ← metadata copied while DLL hash still “old”
+6. … contrib images, tips, cb_console_runner …
+7. xcopy devel\*.exe, *.dll, *.a → output root
+8. strip output\*.exe and output\*.dll (and plugin DLLs)
+9. Copy crash-handler DLLs/YES into devel and output (does not replace codeblocks.dll)
+```
+
+**Root cause:** Step **3** records **`artifacts_sha256.codeblocks_dll`** from **`output33_64\codeblocks.dll` before step 7–8** refresh and strip that file in the **same** invocation. Step **5** propagates that stale metadata into **`output33_64\…\sdk\`**.
+
+#### Artifacts covered by metadata **(S)** `generate-plugin-sdk-metadata.bat`
+
+| JSON key | Source file at generation time (today) | Modified later in same `update.bat`? |
+|----------|----------------------------------------|--------------------------------------|
+| **`codeblocks_dll`** | `%CB_OUTPUT_DIR%\codeblocks.dll` | **Yes** — overwritten from devel, then **stripped** (steps 7–8) |
+| **`libcodeblocks_a`** | `%CB_DEVEL_DIR%\libcodeblocks.a` copied into **`sdk/lib/`** at tree gen | **No** further writes to **`sdk/lib/`**; devel `*.a` xcopy to **output root** does not update SDK subtree |
+| **`libwx_import_a`** | `%WXWIDGETS%\lib\gcc_dll\libwxmsw33u.a` copied into **`sdk/lib/`** | **No** — wx import lib not touched by strip/transfer |
+
+**Not hashed today:** `wxmsw334u_gcc_custom.dll` (named only under **`linker.windows.runtime_dlls_relative_to_host`**). Headers and **`wx/setup.h`** have no SHA fields.
+
+**Stale-risk conclusion:** **`codeblocks_dll`** is the **only** digest known to go stale per run. Re-hash import libs at the deferred step anyway so **`update.bat`** exposes **one** metadata generation call (single authoritative point).
+
+#### devel vs output SDK mirrors **(P)**
+
+Both trees must carry **identical** **`metadata/sdk-metadata.json`** after **`update.bat`**. The **distribution** students/installer consume is **`output%TARGET%`**. **devel** is the maintainer run tree; SDK metadata must describe **final output** host DLL bytes while **`sdk/lib/*.a`** bytes are whatever was staged into **both** trees after the (unchanged) tree-generation step.
+
+| Hash field | Identifies (after correction) |
+|------------|-------------------------------|
+| **`codeblocks_dll`** | Final **`output%TARGET%\codeblocks.dll`** (post-copy, post-strip) |
+| **`libcodeblocks_a`** | **`sdk/lib/libcodeblocks.a`** in staged SDK (same file in devel and output after sync) |
+| **`libwx_import_a`** | **`sdk/lib/libwxmsw33u.a`** in staged SDK |
+
+#### Correction options compared **(P)**
+
+| | **A. Move entire SDK generation after strip** | **B. Tree early; metadata once after strip** |
+|---|--------------------------------------------------|-----------------------------------------------|
+| **Idea** | Relocate **`generate-plugin-sdk-tree.bat`** to run after step 8 | Keep step 3 tree build; **remove** metadata from tree bat; **`generate-plugin-sdk-metadata.bat`** only from **`update.bat`** after step 8 |
+| **`WXWIDGETS` / headers** | Unchanged timing sensitivity | Unchanged — headers still produced early |
+| **First sdk mirror (step 5)** | Must move after late SDK gen or drop | Early mirror can stay for partial tree; **must re-sync** sdk (at least metadata) after late metadata |
+| **Single metadata point** | Yes | Yes — **only** post-strip invocation |
+| **Touch surface** | Large reorder in **`update.bat`**; risk to unrelated copy order | Small **`update.bat`** append + split tree/metadata in **`.bat`** |
+| **macOS** | N/A (Windows-only) | **No** change to **`generate-plugin-sdk-tree.sh`** |
+
+#### Selected approach **(P): B — defer metadata; one generation after final host DLL**
+
+**Rationale (smallest reliable):**
+
+1. **Preserves** current tree build next to wizard resource copy (inputs: **`TOP_SRCDIR`**, **`WXWIDGETS`**, **`devel`** import lib) without relocating zip/xcopy blocks.
+2. **One authoritative** metadata write per **`update.bat`**, immediately after **`strip`** on **`%CB_OUTPUT_DIR%\*.dll`**, with **`META_DLL_CB`** pointing at the **final** stripped **`codeblocks.dll`**.
+3. **Re-mirror** **`%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk`** → **`%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk`** after metadata so **devel** and **output** stay byte-identical (reuse existing **`xcopy /e /i`** pattern from lines 203–206).
+4. **CMD/batch-only**; schema unchanged; maintainer still runs only **`update.bat 33_64`**.
+5. Avoids a second full tree generation or ad hoc “patch hash only” logic.
+
+#### Implementation **(S)** — 2026-12-22
+
+**Files changed:** `src/update.bat`, `src/plugins/scriptedwizard/resources/plugins/generate-plugin-sdk-tree.bat`, `README.windows.md`, this plan.
+
+1. **`generate-plugin-sdk-tree.bat`** — tree + **`sdk/lib`** only; no metadata call.
+2. **`update.bat`** — after output **`strip`**, **`generate-plugin-sdk-metadata.bat`** once with **`META_DLL_CB=%CB_OUTPUT_DIR%\codeblocks.dll`** and import libs under **`%CB_DEVEL_RESDIR%\…\sdk\lib\`**; fail-fast on error; second **`xcopy /e /i`** sdk devel → output.
+3. **`generate-plugin-sdk-metadata.bat`** — unchanged schema.
+4. **macOS** — unchanged.
+
+**Final ordering after correction:**
+
+```text
+… generate-plugin-sdk-tree.bat → devel sdk (no json yet)
+… early sdk xcopy devel → output (may lack sdk-metadata.json)
+… transfer devel *.exe/*.dll/*.a → output; strip output *.dll
+… Writing plugin wizard SDK metadata → devel sdk/metadata/sdk-metadata.json
+… Synchronizing plugin wizard SDK → output (second xcopy /e /i)
+… help files, crash handlers
+```
+
+#### Verification **(R)** — 2026-12-22
+
+Maintainer env per **`build_local.txt`** / README; single **`update.bat 33_64`** from **`src`** (exit **0**); log lines **`Writing plugin wizard SDK metadata`** and **`Synchronizing plugin wizard SDK to output tree`**.
+
+| Check | Result |
+|-------|--------|
+| **`update.bat` exit** | **0** |
+| SDK headers/libs in devel + output | **Present** (`cbplugin.h`, `wx/setup.h`, import libs) |
+| **`sdk-metadata.json` JSON** | **Valid** (**Node.js** `JSON.parse` on maintainer PATH; not used by **`update.bat`**) |
+| **`codeblocks_dll` SHA-256** | **`42CB708550E9F54FC4A2C2D2862E36C3740F7D73A5BDFC2C6FECB63FBE77D14A`** — matches **`certutil`** on final **`output33_64\codeblocks.dll`** |
+| **`libcodeblocks_a` / `libwx_import_a`** | **`EC509149…ADAA2`**, **`7639071E…65609`** — match staged **`sdk/lib`** + sizes **2883080** / **19675806** / DLL **6835726** |
+| devel vs output **`sdk-metadata.json`** | **Byte-identical** (1984 bytes) |
+| **`w1-plugin-sdk-offtree-verify.bat`** | **PASS** — **pei-x86-64**; imports **`codeblocks.dll`**, **`wxmsw334u_gcc_custom.dll`** |
+| Mandatory chain Python/PowerShell | **None** **(S)** `update.bat` + SDK **`.bat`** files |
+
+#### Remaining limitations **(OQ)**
+
+- **Double sdk `xcopy`** per run — redundant but harmless **(I)**.
+- **`wxmsw334u_gcc_custom.dll`** not hashed in metadata (unchanged schema).
+- **Wizard host identity enforcement** (**OQ7**) — not part of W1.
+- **Optional** `w1-plugin-sdk-offtree-verify.bat` still uses PowerShell — not in **`update.bat`** chain.
+
 ---
 
 ## 4. Plugin lifecycle **(S)** — Windows-relevant subset
@@ -457,14 +622,14 @@ Same as macOS **§10**: **`cbToolPlugin`**, `Execute()` shows message — visibi
 
 ---
 
-## 12. Implementation milestones **(W0–W5)** — **W0 ACCEPTED**; **W1–W5 not started**
+## 12. Implementation milestones **(W0–W5)** — **W0–W1 COMPLETE**; **W2–W5 not started**
 
 Sequential: **W0 → W1 → W2 → W3 → W4 → W5**. **Stop after W2** if runtime proof fails.
 
 | Milestone | Objective | Implementation | Verification | Status |
 |-----------|-----------|----------------|--------------|--------|
 | **W0** | Architecture + **INS** inventory **§3**; DLL replace **(E)** **§3.5–3.5.1**; sign off **§3.4** | **This document** | **Accepted 2026-12-22** — see **§3** sign-off table | **ACCEPTED (doc)** |
-| **W1** | Ship **`sdk/`** (or chosen alternative) with Windows install/`update.bat` | **(OQ)** | Prefix/output tree contains `templates\wizard\plugins\sdk\metadata\`; off-tree compile **(R)** | **Not started** |
+| **W1** | Ship **`sdk/`** with Windows **`update.bat`** **§3.6** | `generate-plugin-sdk-tree.bat`; `generate-plugin-sdk-metadata.bat`; `update.bat`; `w1-plugin-sdk-offtree-verify.bat` | **§3.6.1** post-strip metadata; full artifact match + off-tree link **PASS** **(R)** **2026-12-22** | **COMPLETE** |
 | **W2** | **Runtime feasibility gate:** demonstrate a **wizard-built / genuinely compiled** plugin DLL (not **autosave** surrogate) **loads, attaches, and executes** (e.g. demo `Execute`) in **installed** `codeblocks.exe` after user-local install + restart | Manual / generated project **(OQ)** | Module path + attach evidence + **`Execute`** **(R)**; explain **DLLLockProbe** compile-without-load if still failing **(OQ)** | **Not started** |
 | **W3** | Wizard: **`CopyFiles`**, disk-only `sdk\`, host link to **install dir**, trim legacy targets | `wizard.script` MSW branch | Generated tree contract **(R)** | **Not started** |
 | **W4** | **Design and implement** filesystem-only **Run** install: transactional **rename-and-copy**, matching **ZIP**, artifact validation, **retained rollback until activation confirmed**, recovery on failure/interrupt, restart prompt, multi-instance policy **(P)** **§8.2 T7*** | **(OQ)** runner | User-local files only; no premature `.cbrollback` deletion **(R)** | **Not started** |
@@ -515,7 +680,7 @@ Update [README.windows.md](../README.windows.md) with a **Wizards → Code::Bloc
 
 | ID | Topic | Notes |
 |----|-------|--------|
-| **OQ1** | **`sdk/` delivery mechanism** | Autotools-only generator today **(S)**; Windows release uses **`update.bat`**, not `make install` **(S)** |
+| **OQ1** | **`sdk/` delivery mechanism** | **Windows (W1):** generated during **`update.bat`** **§3.6** **(R)**. **(OQ)** installer/`stage.bat` parity; Linux **v4.11.2** |
 | **OQ2** | **Import library placement** | Ship `libcodeblocks.a` next to `codeblocks.dll` in installer? **(INS-A:** missing) |
 | **OQ3** | **wx headers source** | Bundle in `sdk/wx` vs. reference `MinGW` / wx source from installer **(INS-A `MinGW\`)** |
 | **OQ4** | **Toolchain contract** | Must plugin use bundled MinGW only? **(README** implies separate wx build for **host** compile **(S)**) |
@@ -542,7 +707,7 @@ Update [README.windows.md](../README.windows.md) with a **Wizards → Code::Bloc
 | Version | Platform | Status |
 |---------|----------|--------|
 | **v4.11** | macOS Apple Silicon | **COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
-| **v4.11.1** | **Windows** | **W0 ACCEPTED 2026-12-22** — **W1–W5 not started** (this document) |
+| **v4.11.1** | **Windows** | **W0 ACCEPTED; W1 COMPLETE 2026-12-22** — **W2–W5 not started** (this document) |
 | **v4.11.2** | Linux | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
 
 ---

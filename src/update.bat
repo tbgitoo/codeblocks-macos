@@ -3,7 +3,7 @@
 REM SETLOCAL assures environment variables created in a batch file are not exported to its calling environment
 setlocal
 
-SETLOCAL ENABLEEXTENSIONS
+SETLOCAL ENABLEEXTENSIONS ENABLEDELAYEDEXPANSION
 
 if "%1" == "" (
     echo Missing target, use p.e. 33 for wxWidgets 3.3 in 32 bits mode, 33_64 for wxWidgets 3.3 in 64 bits mode or 33_arm for wxWidgets 3.3 in ARM, 64 bits mode
@@ -181,6 +181,14 @@ xcopy /D /y src\resources\images\*.png                    "%CB_DEVEL_RESDIR%\ima
 xcopy /D /y src\resources\images\settings\*.png           "%CB_DEVEL_RESDIR%\images\settings" > nul
 xcopy /D /y plugins\compilergcc\resources\compilers\*.xml "%CB_DEVEL_RESDIR%\compilers" > nul
 xcopy /D /y /s plugins\scriptedwizard\resources\*         "%CB_DEVEL_RESDIR%\templates\wizard" /EXCLUDE:excludes%TARGET%.txt > nul
+
+echo Generating plugin wizard SDK resource tree
+set TOP_SRCDIR=%~dp0..
+call plugins\scriptedwizard\resources\plugins\generate-plugin-sdk-tree.bat "%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk"
+if errorlevel 1 (
+    echo ERROR: plugin wizard SDK generation failed
+    exit /b 1
+)
 xcopy /D /y templates\common\*                            "%CB_DEVEL_RESDIR%\templates"        /EXCLUDE:excludes%TARGET%.txt > nul
 xcopy /D /y templates\win32\*                             "%CB_DEVEL_RESDIR%\templates"        /EXCLUDE:excludes%TARGET%.txt > nul
 xcopy /D /y scripts\*                                     "%CB_DEVEL_RESDIR%\scripts"          /EXCLUDE:excludes%TARGET%.txt > nul
@@ -192,6 +200,10 @@ xcopy /D /y src\resources\images\*.png                    "%CB_OUTPUT_RESDIR%\im
 xcopy /D /y src\resources\images\settings\*.png           "%CB_OUTPUT_RESDIR%\images\settings" > nul
 xcopy /D /y plugins\compilergcc\resources\compilers\*.xml "%CB_OUTPUT_RESDIR%\compilers" > nul
 xcopy /D /y /s plugins\scriptedwizard\resources\*         "%CB_OUTPUT_RESDIR%\templates\wizard" /EXCLUDE:excludes%TARGET%.txt > nul
+if exist "%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk" (
+    call:mkdirSilent "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk"
+    xcopy /D /y /e /i "%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk" "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk\" > nul
+)
 xcopy /D /y templates\common\*                            "%CB_OUTPUT_RESDIR%\templates"        /EXCLUDE:excludes%TARGET%.txt > nul
 xcopy /D /y templates\win32\*                             "%CB_OUTPUT_RESDIR%\templates"        /EXCLUDE:excludes%TARGET%.txt > nul
 xcopy /D /y scripts\*                                     "%CB_OUTPUT_RESDIR%\scripts"          /EXCLUDE:excludes%TARGET%.txt > nul
@@ -260,6 +272,35 @@ rem strip "%CB_OUTPUT_RESDIR%\plugins\*.dll"
 for %%F in ("%CB_OUTPUT_DIR%\*.exe")            do (strip "%%F")
 for %%F in ("%CB_OUTPUT_DIR%\*.dll")            do (strip "%%F")
 for %%F in ("%CB_OUTPUT_RESDIR%\plugins\*.dll") do (strip "%%F")
+
+echo Writing plugin wizard SDK metadata
+set "SDK_DEVEL=%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk"
+if not exist "%SDK_DEVEL%\lib\libcodeblocks.a" (
+    echo ERROR: plugin SDK tree missing; cannot write metadata
+    exit /b 1
+)
+if not exist "%CB_OUTPUT_DIR%\codeblocks.dll" (
+    echo ERROR: output codeblocks.dll missing after transfer and strip
+    exit /b 1
+)
+set "META_DLL_CB=%CB_OUTPUT_DIR%\codeblocks.dll"
+set "META_LIB_CB=%SDK_DEVEL%\lib\libcodeblocks.a"
+set "META_LIB_WX=%SDK_DEVEL%\lib\libwxmsw33u.a"
+set "WX_WIDGETS_VERSION=3.3.4"
+set "TARGET_ARCH=x86_64"
+if not defined CODEBLOCKS_VERSION set "CODEBLOCKS_VERSION=25.03"
+set "SVN_REV=0"
+for /f "usebackq tokens=2 delims==" %%r in (`findstr /C:"svn_revision" "%TOP_SRCDIR%\src\include\autorevision.h"`) do set "SVN_REV=%%r"
+set "SVN_REV=!SVN_REV:;=!"
+set "SVN_REV=!SVN_REV: =!"
+call plugins\scriptedwizard\resources\plugins\generate-plugin-sdk-metadata.bat "%SDK_DEVEL%"
+if errorlevel 1 (
+    echo ERROR: plugin wizard SDK metadata generation failed
+    exit /b 1
+)
+echo Synchronizing plugin wizard SDK to output tree
+call:mkdirSilent "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk"
+xcopy /D /y /e /i "%SDK_DEVEL%" "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk\" > nul
 
 echo Copying help files
 if not exist "%CB_OUTPUT_RESDIR%\docs" md "%CB_OUTPUT_RESDIR%\docs" > nul

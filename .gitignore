@@ -126,3 +126,4 @@ src/last_sdk_build.log
 plans/qt6_m1_probe
 src/plugins/scriptedwizard/resources/plugins/sdk/
 .github/
+src/_w1_verify_update_log.txt

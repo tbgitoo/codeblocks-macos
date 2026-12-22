@@ -16,7 +16,10 @@ macosdir = $(pkgdatadir)/macos
 
 dist_macos_DATA = macos/verify-plugin-host-sdk.sh
 
-EXTRA_DIST = generate-plugin-sdk-tree.sh
+EXTRA_DIST = generate-plugin-sdk-tree.sh \
+		generate-plugin-sdk-tree.bat \
+		generate-plugin-sdk-metadata.bat \
+		win/w1-plugin-sdk-offtree-verify.bat
 
 PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
 PLUGIN_SDK_BUILDDIR = $(abs_builddir)/sdk

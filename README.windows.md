@@ -173,6 +173,8 @@ update.bat 33_64
 
 `update.bat` fills in resources under `%REPO%\src\devel33_64` and writes a stripped copy to `%REPO%\src\output33_64`. `strip` and `zip` must be on `PATH`, which the opening block arranges.
 
+`WXWIDGETS` must be set (same as the wxWidgets build step) so `update.bat` can generate the **plugin wizard SDK** tree at `share\CodeBlocks\templates\wizard\plugins\sdk\` (headers, import libraries, and `metadata\sdk-metadata.json`). The SDK tree is built early in `update.bat`; `sdk-metadata.json` is written after the final stripped `output33_64\codeblocks.dll` is in place so artifact hashes match the distribution tree. All of this runs automatically inside `update.bat` using CMD batch only (no Python or PowerShell). Optional maintainer check: `plugins\scriptedwizard\resources\plugins\win\w1-plugin-sdk-offtree-verify.bat` on `output33_64`.
+
 Run:
 
 ```bat
