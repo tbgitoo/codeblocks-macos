@@ -406,6 +406,13 @@ function SetupProjectBuildOptions(project)
         project.AddIncludeDir(_T("$(#cb)\\include\\tinyxml"));
 
     }
+    else if (PLATFORM == PLATFORM_MAC)
+    {
+        project.AddCompilerOption(_T("-std=c++11"));
+        project.AddCompilerOption(_T("-fPIC"));
+        // GNU ld's --no-undefined is invalid for Apple ld (clang++ on macOS).
+        project.AddLinkerOption(_T("-Wl,-undefined,error"));
+    }
     else
     {
         project.AddCompilerOption(_T("-std=c++11"));
@@ -816,10 +823,12 @@ function SetupProjectMac(project)
     target.AddCommandsBeforeBuild(_T("bash \"") +
                                   UnixFilename(project.GetBasePath() + _T("/macos/verify-plugin-host-sdk.sh"), wxPATH_UNIX) +
                                   _T("\" \"$(cb_host_app)\""));
+    // extension_auto appends .dylib at link time; TARGET_OUTPUT_FILE macro does not.
+    local builtDylib = _T("$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME)") + DOT_EXT_DYNAMICLIB;
     target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".zip manifest") + DOT_EXT_XML);
-    target.AddCommandsAfterBuild(_T("codesign --force --sign - \"$(TARGET_OUTPUT_FILE)\""));
+    target.AddCommandsAfterBuild(_T("codesign --force --sign - \"") + builtDylib + _T("\""));
     target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".cbplugin ") +
-                                 _T("$(TARGET_OUTPUT_FILE) ") + PluginSettings.Name + _T(".zip"));
+                                 builtDylib + _T(" ") + PluginSettings.Name + _T(".zip"));
     target.SetAlwaysRunPostBuildSteps(true);
 
     DebugSymbolsOn(target, Wizard.GetCompilerID());

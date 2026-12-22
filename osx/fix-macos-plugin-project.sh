@@ -55,6 +55,22 @@ if include_opt not in text and "-include" not in text:
         1,
     )
 
+text = text.replace(
+    '<Add option="-Wl,--no-undefined" />',
+    '<Add option="-Wl,-undefined,error" />',
+)
+
+# Post-build: TARGET_OUTPUT_FILE omits extension_auto .dylib
+text = text.replace(
+    'codesign --force --sign - &quot;$(TARGET_OUTPUT_FILE)&quot;',
+    'codesign --force --sign - &quot;$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME).dylib&quot;',
+)
+text = re.sub(
+    r'zip -j9 ([^&]+)\.cbplugin \$\(TARGET_OUTPUT_FILE\) ',
+    r'zip -j9 \1.cbplugin $(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME).dylib ',
+    text,
+)
+
 open(cbp_path, "w", encoding="utf-8").write(text)
 print(f"Updated {cbp_path}")
 PY
