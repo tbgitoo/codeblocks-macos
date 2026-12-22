@@ -1,0 +1,47 @@
+# Code::Blocks plugin wizard (macOS)
+
+From **v4.11**, **File → New → Project → Code::Blocks plugin** creates a native **`.dylib`** that loads into Code::Blocks. You do not install a separate SDK or Homebrew wxWidgets: the wizard copies headers into your project **`sdk/`** tree and links against libraries inside the selected **`CodeBlocks.app/Contents/Frameworks`**.
+
+## New project
+
+The wizard copies **`sdk/`** (compile-time headers and metadata) and **`macos/`** (helper scripts) into the project folder. The **`.cbp`** lists your sources and helpers only — not every SDK header.
+
+Target environment variables normally point at the host application, for example **`cb_host_app`** = `/Applications/CodeBlocks.app`.
+
+## Build
+
+- **Build** compiles your sources and links **`codeblocks.0`** and wx from the host **Frameworks**.
+- Pre-build runs **`macos/verify-plugin-host-sdk.sh`**, comparing project **`sdk/metadata`** with the wizard SDK bundled inside **`$(cb_host_app)`**. After upgrading CodeBlocks, recreate the project or overwrite **`sdk/`** via the wizard if identities no longer match.
+- Post-build: **`manifest.xml`** → **`<name>.zip`**, ad-hoc **`codesign`** on the **`.dylib`**, and **`<name>.cbplugin`** for optional distribution.
+
+Outputs in the project directory: **`<name>.dylib`**, **`<name>.zip`**, **`<name>.cbplugin`**.
+
+## Run (user-local install)
+
+**Run** does not execute the plugin like a console program. On macOS wizard projects it means:
+
+1. Confirm the install dialog.
+2. Copy **`<name>.dylib`** and **`<name>.zip`** into your user Code::Blocks data (the application bundle is **not** modified).
+3. **Quit and restart Code::Blocks** — plugins are not loaded or replaced while the IDE is running.
+
+Install layout (both are required):
+
+```text
+~/Library/Application Support/codeblocks/share/codeblocks/plugins/<name>.dylib
+~/Library/Application Support/codeblocks/share/codeblocks/<name>.zip
+```
+
+After restart, tool plugins appear under **Plugins** (and **Help → Plugins** for metadata).
+
+Typical loop: **Build** → **Run** → **Yes** → restart → use the menu entry → edit → **Build** → **Run** → **Yes** → restart again.
+
+## Troubleshooting
+
+- **verify-plugin-host-sdk failed** — Host app and project **`sdk/`** came from different builds; use a matching **`CodeBlocks.app`** or refresh **`sdk/`**.
+- **Plugin missing after Run** — Confirm both **`.dylib`** and **`.zip`** exist in the paths above, then restart fully.
+- **Run → No** — Leaves the user profile unchanged.
+- **`.cbplugin` install** via **Settings → Plugins** is optional distribution; it is not what **Run** does by default.
+
+## Maintainers (this repository)
+
+Wizard templates and the generated **`sdk/`** resource ship with **`make install`** and **`make_cb_app_bundle.sh`**. Rebuild the app after changing **`wizard.script`**, **`wiz.cpp`**, or **`generate-plugin-sdk-tree.sh`**. See the root **[README.macos.md](../../../../../README.macos.md)** build section.

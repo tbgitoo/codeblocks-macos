@@ -2,7 +2,8 @@ pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/qt6
 
 dist_pkgdata_DATA = logo.png \
 		wizard.png \
-		wizard.script
+		wizard.script \
+		README.macos.md
 
 files_standarddir = $(pkgdatadir)/files_standard
 

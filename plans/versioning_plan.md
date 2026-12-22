@@ -94,7 +94,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 | **v4.10** | **COMPLETE (macOS)** — **M1–M8 ACCEPTED** **(U)** **2026-12-18** — AVR wizard (toolchain, build, no ELF Run, Mega upload, Serial **9600**); regression spot-check (second AVR, MCS51 **s51**); Windows AVR smoke **SKIP**. Publication tag pending. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
-| **v4.11** | **M4 COMPLETE (2026-12-21)** — `PluginMacInstallRunner` user-local install on Run; M3 wizard path user-verified. **M5** next. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
+| **v4.11** | **M4 COMPLETE (2026-12-21)**; IDE E2E smoke **(U)** **2026-12-22**. Milestone **`osx/m*.sh`** QA scripts removed (**§13.1** detail plan); **`osx/gdb.entitlements`** only. **M5** = docs + regression. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 
 
 ### One-line outcomes
@@ -136,7 +136,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | Latest public Apple Silicon DMG (**tag `v4.9`**): QT4/QT5 removed; Qt6 wizard (Homebrew `qtbase`); Standard and MOC project kinds; MOC output under `obj/<target>/` (v4.9.1 behavior, no separate release). |
 | **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
 | **v4.10** | File → New → Project → AVR Project on Apple Silicon detects or installs the tap toolchain and SRecord, configures **GNU GCC Compiler for AVR**, builds default firmware artifacts, never Runs an AVR ELF on macOS, and can upload a built HEX to a Mega-class board via reused Arduino upload plumbing plus the standalone Serial Monitor. |
-| **v4.11** | Plugin wizard: maintainer build installs **`templates/wizard/plugins/sdk/`** (headers + `sdk-metadata.json`); M1 verified off-tree tool plugin compile/link + Mach-O E1; M3 `CopyFiles` pending. |
+| **v4.11** | macOS plugin wizard: generated **`sdk/`** on disk (not bloated **`.cbp`**); link host **`Frameworks`**; **Run** → user-local dylib + manifest zip → restart → load. Milestone **`osx/m*.sh`** QA removed; **`osx/gdb.entitlements`** only (**detail plan §13.1**). |
 
 
 ---

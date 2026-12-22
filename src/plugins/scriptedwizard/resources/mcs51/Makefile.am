@@ -3,7 +3,8 @@ pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/mcs51
 dist_pkgdata_DATA = logo.png \
 		wizard.png \
 		wizard.script \
-		wizard.xrc
+		wizard.xrc \
+		README.macos.md
 
 filesdir	= $(pkgdatadir)/files
 

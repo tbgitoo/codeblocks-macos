@@ -2,7 +2,8 @@ pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/raylib
 
 dist_pkgdata_DATA = logo.png \
 		wizard.png \
-		wizard.script
+		wizard.script \
+		README.macos.md
 
 raylibfilesdir		= $(pkgdatadir)/files
 

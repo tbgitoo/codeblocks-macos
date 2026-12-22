@@ -58,13 +58,10 @@ Settings > Debugger
 
 The companion Apple Silicon GDB source is maintained in the [binutils-gdb repository](https://github.com/tbgitoo/binutils-gdb).
 
-### Code::Blocks v1.0 and v1.1
-
-These releases do not include GDB. Install the companion Apple Silicon GDB or another compatible GDB build, then configure its executable under **Settings → Debugger**.
 
 ## Working with a single source file
 
-From v2.1, a saved C or C++ source file can be run or debugged without creating a project. With no project open:
+A saved C or C++ source file can be run or debugged without creating a project. With no project open:
 
 1. Open a saved `.c`, `.cpp`, or similar source file.
 2. Set breakpoints if needed.
@@ -84,13 +81,7 @@ Create a project when you need more control. The standalone workflow intentional
 - the source directory as the working directory;
 - console programs only.
 
-Debug always rebuilds first. A failed compilation never starts GDB or falls back to an older executable. New or unsaved buffers must be saved before debugging.
 
-### Watches and `std::string`
-
-With the default Apple libc++ toolchain, the Watches pane shows a readable value for recognised `std::string` objects. Expand the row to inspect the underlying GDB representation. Unrecognised layouts retain the raw display.
-
-`std::vector` values show a short summary in the value column when possible, for example `locations [391582 elements of type location]` (from `whatis` plus `size()` for custom element types, or native layout for primitives). Expand the row for `__begin_` / `__end_` internals.
 
 ## Console output
 
@@ -117,21 +108,6 @@ Show program output immediately while debugging (macOS)
 ```
 
 It makes unflushed output appear while stepping when the companion GDB supports this capability. It affects **Debug** only; **Run** keeps normal buffering. Disable it if the program must retain line-buffered output.
-
-### AVR projects (Apple Silicon)
-
-From **v4.10**, **File → New → Project → AVR Project** can detect or install an external AVR toolchain through Homebrew:
-
-1. Install [Homebrew](https://brew.sh) yourself; the IDE does not install Homebrew.
-2. On the wizard toolchain page, allow the **osx-cross/avr** tap when asked. Homebrew may require you to **trust** third-party formulae (`avr-gcc`, `avr-binutils`) before installation succeeds.
-3. With default processor options (**Ext** / fuse files enabled), the build also needs **`srec_cat`** from the Homebrew **`srecord`** formula.
-
-The wizard configures **GNU GCC Compiler for AVR** (`avr-gcc`). A successful build produces the usual firmware files (including **`.hex`**).
-
-- **Run** does **not** execute an AVR **`.elf`** as a native macOS program. Use **Run** to upload when upload metadata is present, or upload the **`.hex`** with your usual tools.
-- For the sample targeting **ATmega2560** on an **Arduino Mega**–class board, **Run** can upload via **arduino-cli**; then open **View → Arduino Serial Monitor** at **9600** baud to match the demo firmware.
-
-Repeat wizard runs reuse the installed toolchain; they do not reinstall or re-trust without your consent.
 
 ## Build the application yourself
 
@@ -226,6 +202,53 @@ Warnings about obsolete Autoconf macros are usually non-fatal. A missing `wxwin.
 Explicit user settings override the compiled defaults. An older configuration may therefore continue using a custom debugger executable or Terminal command.
 
 To test the bundled defaults, clear the corresponding setting manually or start with a clean Code::Blocks configuration.
+
+## Wizards
+
+Scripted wizards add projects, targets, or files you can **build** and **run** like any other Code::Blocks target unless a wizard’s own README says otherwise (embedded targets, plugins, uploads, etc.). On macOS, a short **`README.macos.md`** ships beside each registered template under **`CodeBlocks.app/Contents/Resources/share/codeblocks/templates/wizard/`** (paths below are the same files in this repository).
+
+### Project wizards
+
+- [Empty project](src/plugins/scriptedwizard/resources/empty/README.macos.md)
+- [Console application](src/plugins/scriptedwizard/resources/console/README.macos.md)
+- [Static library](src/plugins/scriptedwizard/resources/staticlib/README.macos.md)
+- [Shared library](src/plugins/scriptedwizard/resources/sharedlib/README.macos.md)
+- [D application](src/plugins/scriptedwizard/resources/d/README.macos.md)
+- [wxWidgets project](src/plugins/scriptedwizard/resources/wxwidgets/README.macos.md)
+- [FLTK project](src/plugins/scriptedwizard/resources/fltk/README.macos.md)
+- [GTK+ project](src/plugins/scriptedwizard/resources/gtk/README.macos.md)
+- [Qt6 project](src/plugins/scriptedwizard/resources/qt6/README.macos.md)
+- [OpenCV project](src/plugins/scriptedwizard/resources/opencv/README.macos.md)
+- [Ogre project](src/plugins/scriptedwizard/resources/ogre/README.macos.md) (includes **OGRE SDK setup** custom wizard)
+- [OGRE-Next project](src/plugins/scriptedwizard/resources/ogre-next/README.macos.md)
+- [GLFW project](src/plugins/scriptedwizard/resources/glfw/README.macos.md)
+- [GLUT project](src/plugins/scriptedwizard/resources/glut/README.macos.md)
+- [raylib project](src/plugins/scriptedwizard/resources/raylib/README.macos.md)
+- [SDL3 project](src/plugins/scriptedwizard/resources/sdl3/README.macos.md)
+- [SFML project](src/plugins/scriptedwizard/resources/sfml/README.macos.md)
+- [Code::Blocks plugin](src/plugins/scriptedwizard/resources/plugins/README.macos.md)
+- [Fortran wizards](src/plugins/scriptedwizard/resources/fortran/README.macos.md) (application, library, DLL)
+
+### Embedded project wizards
+
+- [AVR Project](src/plugins/scriptedwizard/resources/avr/README.macos.md)
+- [Arduino project](src/plugins/scriptedwizard/resources/arduino/README.macos.md)
+- [MCS51 Project](src/plugins/scriptedwizard/resources/mcs51/README.macos.md)
+
+### File wizards
+
+- [Empty file](src/plugins/scriptedwizard/resources/empty_file/README.macos.md)
+- [C/C++ source](src/plugins/scriptedwizard/resources/c_file/README.macos.md)
+- [C/C++ header](src/plugins/scriptedwizard/resources/h_file/README.macos.md)
+- [D source](src/plugins/scriptedwizard/resources/d_source/README.macos.md)
+- [Fortran source](src/plugins/scriptedwizard/resources/fortran/README.macos.md) (`fortran/file`)
+
+### Build target wizards
+
+For an existing project: **File → New → Target** — [Console](src/plugins/scriptedwizard/resources/console/README.macos.md), [Static library](src/plugins/scriptedwizard/resources/staticlib/README.macos.md), [wxWidgets](src/plugins/scriptedwizard/resources/wxwidgets/README.macos.md).
+
+Some wizards (DirectX, SDL 1, Win32 GUI, MSVC-only targets, and several embedded boards) are registered only on other platforms; they are omitted here.
+
 
 ## Advanced technical notes
 

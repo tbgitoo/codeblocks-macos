@@ -3,7 +3,8 @@ pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/wxwidgets
 dist_pkgdata_DATA = logo.png \
 					wizard.png \
 					wizard.script \
-					wizard.xrc
+					wizard.xrc \
+		README.macos.md
 
 
 commonfilesdir		= $(pkgdatadir)/common

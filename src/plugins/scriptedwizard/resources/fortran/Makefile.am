@@ -1,3 +1,5 @@
+dist_pkgdata_DATA = README.macos.md
+
 pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/fortran
 
 # for app sub-dir

@@ -1,6 +1,6 @@
 # Code::Blocks v4.11 — Plugin project wizard (Apple Silicon)
 
-**Status: M4 COMPLETE (2026-12-21). **Run** on macOS plugin wizard projects installs to the user profile via **`PluginMacInstallRunner`** (no live **`InstallPlugin`**). **M5** E2E next.**
+**Status: M4 COMPLETE (2026-12-21); macOS E2E smoke **(U)** **2026-12-22** (wizard → build → Run install → restart → tool). **M5** = README polish + regression. Milestone-only **`osx/m*.sh`** helpers **removed from the tree** (see **§13.1**); shipped **`osx/`** retains **`gdb.entitlements`** only.**
 
 **Guiding question:** what is the smallest reliable change so a student with an **installed Code::Blocks** (no source checkout, no Homebrew, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project whose **`sdk/`** came from the **wizard SDK resource tree** via **`CopyFiles`**, **build** a native module linking the **running app’s bundled libraries**, and on **Run** optionally **user-local install** → **restart** → load?
 
@@ -10,7 +10,7 @@
 
 **Evidence tags:** **(S)** repository source; **(I)** technical inference; **(INS)** inspection of installed artifact (read-only `codesign`/`otool`, 2026-12-18); **(R)** requires runtime milestone verification; **(E)** smallest experiment before locking; **(U)** user-reported.
 
-**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh`, `osx/m1-plugin-sdk-offtree-verify.sh`. **M2:** **COMPLETE 2026-12-21** — `osx/m2-plugin-sdk-runtime-verify.sh`, `osx/m2-e2-execute.script`. **M3:** **COMPLETE 2026-12-21** (user-verified) — wizard **`CopyFiles`** + **`SetupProjectMac`**; batch overwrite in **`wiz.cpp`**. **M4:** **COMPLETE 2026-12-21** — **`PluginMacInstallRunner`**, `osx/m4-plugin-run-install-verify.sh`. **M5** authorized. Runtime gate **§13** / **§15**.
+**M0:** **ACCEPTED 2026-12-21**. **M1:** **COMPLETE 2026-12-21** — `generate-plugin-sdk-tree.sh` + **`Makefile.am`** install of **`templates/wizard/plugins/sdk/`** (acceptance **(R)** used **`osx/m1-plugin-sdk-offtree-verify.sh`** during milestone; script **removed** **2026-12-22**). **M2:** **COMPLETE 2026-12-21** — manual E2 load proof (acceptance **(R)** used **`osx/m2-plugin-sdk-runtime-verify.sh`** / **`m2-e2-execute.script`**; **removed** **2026-12-22**). **M3:** **COMPLETE 2026-12-21** **(U)** — **`CopyFiles`** + **`SetupProjectMac`**; batch overwrite + **disk-only `sdk/`** (no SDK `<Unit>` flood) in **`wiz.cpp`**; **`macos/verify-plugin-host-sdk.sh`** pre-build. **M4:** **COMPLETE 2026-12-21** — **`PluginMacInstallRunner`** (acceptance **(R)** used **`osx/m4-plugin-run-install-verify.sh`**; **removed** **2026-12-22**; re-verify via **§15.1** in IDE). **M5** authorized. Runtime gate **§13** / **§15**.
 
 **No implementation in this document.** No changes to the installed `CodeBlocks.app`, no experimental plugin execution as part of authoring this plan.
 
@@ -895,6 +895,31 @@ User can invoke **Tools → Plugins → [Title]** (exact menu path **R** at impl
 
 Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runtime proof fails.
 
+### §13.1 Repository `osx/` scope **(2026-12-22 cleanup)**
+
+During **M1–M4**, optional bash helpers lived under **`osx/`** (off-tree compile check, runtime E2 harness, wizard contract grep, Run-install layout mirror, one-off **`.cbp`** repair). They were **never** wired into **`make install`**, the app bundle, or the wizard — maintainer/QA convenience only.
+
+**Removed from the repository** (acceptance records above still cite them historically):
+
+| Former path | Role |
+|-------------|------|
+| `osx/m1-plugin-sdk-offtree-verify.sh` | M1 off-tree tool-plugin compile/link + Mach-O **E1** |
+| `osx/m2-plugin-sdk-runtime-verify.sh` + `osx/m2-e2-execute.script` | M2 isolated user-data E2 load |
+| `osx/m3-plugin-wizard-verify.sh` | M3 generated tree / metadata contract |
+| `osx/m4-plugin-run-install-verify.sh` | M4 user-local dylib + zip layout |
+| `osx/fix-macos-plugin-project.sh` | Repair legacy bloated **`.cbp`** files (pre disk-only **`sdk/`**) |
+| `osx/install-plugin-wizard-into-app.sh` | Partial template rsync without full **`make install`** |
+| `osx/check-user-plugin-install.sh` | Terminal dylib + zip check after Run |
+
+**Retained (product / bundle):**
+
+| Path | Role |
+|------|------|
+| **`osx/gdb.entitlements`** | Bundled GDB debugger entitlement (**`make_cb_app_bundle.sh`**) |
+| **`src/plugins/scriptedwizard/resources/plugins/macos/verify-plugin-host-sdk.sh`** | Installed with wizard templates; **pre-build** in each generated macOS plugin project (**not** under top-level **`osx/`**) |
+
+Ongoing verification: **§15.1** in a built **`CodeBlocks.app`**, or recover deleted helpers from git history if re-automating CI later.
+
 ### M0 — Architecture acceptance — **ACCEPTED 2026-12-21**
 
 | Field | Content |
@@ -908,7 +933,8 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | Field | Content |
 |-------|---------|
 | **Objective** | Maintainer build collects **smallest complete** headers + **`metadata/`** into **`templates/wizard/plugins/sdk/`**; install via existing wizard **`Makefile.am`** **§3.10**. |
-| **Implementation** | `generate-plugin-sdk-tree.sh`; `resources/plugins/Makefile.am` (`all-local` + `install-data-local`); verify `osx/m1-plugin-sdk-offtree-verify.sh` |
+| **Implementation** | `generate-plugin-sdk-tree.sh`; `resources/plugins/Makefile.am` (`all-local` + `install-data-local`) |
+| **Verification (historical)** | **`osx/m1-plugin-sdk-offtree-verify.sh`** **(R) PASS** during milestone — **removed** **§13.1** |
 | **Dependencies** | M0 **accepted** |
 | **Acceptance** | **(R) PASS** — prefix + bundle `sdk/`; off-tree **`M1ToolTest`** compile/link; **E1** arm64 + `@rpath` deps, no Homebrew/`_cb_install` in `otool -L`; metadata `25.03svn14090@14090`; wx from configured `wx-config` |
 | **Exclusions** | `wizard.script`; Run; plugin load |
@@ -918,7 +944,8 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | Field | Content |
 |-------|---------|
 | **Objective** | Plugin built with **M1** **`sdk/`** copy → **E2:** sign → user-local install **§3.7** → restart **staging** app → visible tool action |
-| **Implementation** | `osx/m2-plugin-sdk-runtime-verify.sh`; `osx/m2-e2-execute.script` (`$USER_DATA/share/codeblocks/scripts/startup.script`) |
+| **Implementation** | Isolated **`--user-data-dir`** staging; ad-hoc sign; user-local dylib + zip; restart load |
+| **Verification (historical)** | **`osx/m2-plugin-sdk-runtime-verify.sh`** + **`m2-e2-execute.script`** **(R) PASS** — **removed** **§13.1** |
 | **Dependencies** | M1 |
 | **Acceptance** | **(R) PASS** — **`M2ToolTest`** from SDK copy; ad-hoc sign; dylib + zip under isolated **`--user-data-dir`**; host app fingerprint unchanged; log: load + **`M2_E2_PLUGIN_ATTACHED`** + **`ExecuteToolPlugin`** → **`M2_E2_EXECUTE_OK`** / **`M2_E2_EXECUTE_RC=0`** |
 | **Notes** | Launch without **`--script`** (batch mode skips user plugins). Squirrel binding is **`ExecuteToolPlugin`**, not **`ExecutePlugin`**. |
@@ -930,8 +957,8 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | Field | Content |
 |-------|---------|
 | **Objective** | **`CopyFiles`** wizard **`sdk/`** into project; configure **`.cbp`**; dylib + manifest + **`.cbplugin`**; **§3.9** identity checks |
-| **Implementation** | `plugins/wizard.script` — macOS: **`GetFilesDir@sdk`**, **`SetupProjectMac`**, extension **`cb_plugin_wizard/macos`**; **`wiz.cpp`** batch overwrite via **`GetCopyFilesOverwriteBatch`** |
-| **Files** | `wizard.script`, `plugins/macos/verify-plugin-host-sdk.sh`, `wiz.cpp` (overwrite UX) |
+| **Implementation** | `plugins/wizard.script` — macOS: **`GetFilesDir@sdk`**, **`SetupProjectMac`**, extension **`cb_plugin_wizard/macos`**; **`wiz.cpp`** batch overwrite via **`GetCopyFilesOverwriteBatch`**; **`CopyFiles`** copies **`sdk/`** on disk only (no SDK `<Unit>` entries in **`.cbp`**) |
+| **Files** | `wizard.script`; `resources/plugins/macos/verify-plugin-host-sdk.sh`; `wiz.cpp` |
 | **Dependencies** | M2 **PASS** |
 | **Acceptance** | **(R) PASS** + user wizard smoke **(U)** |
 | **Exclusions** | Run integration |
@@ -941,9 +968,9 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 | Field | Content |
 |-------|---------|
 | **Objective** | **Build → Run → confirmation → optional user-local install → restart prompt** **(P)** |
-| **Implementation** | **`PluginMacInstallRunner`** in `compilergcc` — **`InstallUserLocalPlugin`** (staging + rollback); **`codesign`** on build output before copy; confirm dialog; no **`PluginManager::InstallPlugin`** |
+| **Implementation** | **`PluginMacInstallRunner`** in `compilergcc` — **`InstallUserLocalPlugin`** (backup + direct **`wxCopyFile`** to user **`plugins/`** + **`share/codeblocks/*.zip`**); **`/usr/bin/codesign`** via argv **`wxExecute`** on installed dylib; confirm + error dialogs; no **`PluginManager::InstallPlugin`** |
 | **Dependencies** | M3 |
-| **Acceptance** | **(R) PASS** — `osx/m4-plugin-run-install-verify.sh`; Run **No** leaves user tree unchanged (runner Prepare) |
+| **Acceptance** | **(R) PASS** (milestone shell mirror, script **removed** **§13.1**); **(U) PASS** **2026-12-22** in IDE — Run **Yes** installs dylib + zip; restart loads plugin; Run **No** leaves user tree unchanged |
 | **Exclusions** | Global in-app install on default Run; app bundle re-sign; live load while IDE runs |
 
 ### M5 — End-to-end acceptance and regression
@@ -958,7 +985,7 @@ Sequential: **M0 → M1 → M2 → M3 → M4 → M5**. **Stop after M2** if runt
 
 ## 14. Documentation **(R)**
 
-`README.macos.md`: wizard **`sdk/`** resource + **`CopyFiles`**; link host **`Frameworks`**; build; user-local Run; **restart**; ad-hoc plugin sign; safe-mode; global install advanced only; **§3.8** dyld **(M5)**.
+User-facing macOS wizard docs: root **`README.macos.md`** (**Wizards** link list); plugin detail in **`src/plugins/scriptedwizard/resources/plugins/README.macos.md`** (wizard **`sdk/`**, link host **`Frameworks`**, build, user-local Run, **restart**, ad-hoc sign, safe-mode) **(M5)**.
 
 ---
 
@@ -1049,7 +1076,9 @@ Simulate or inject failure at each step; **restart** IDE; verify **§8.2** invar
 | macOS dylib prefix | `src/sdk/compiletargetbase.cpp` L261–L269 |
 | `codeblocks.pc` | `codeblocks.pc.in` |
 | Bundle plugins + rpath | `make_cb_app_bundle.sh` L104–L112, L382–L421 |
-| GDB entitlement only | `osx/gdb.entitlements` |
+| GDB entitlement only | `osx/gdb.entitlements` (sole retained top-level **`osx/`** artifact; **§13.1**) |
+| Host SDK pre-build check | `resources/plugins/macos/verify-plugin-host-sdk.sh` (wizard template, copied into projects) |
+| Run install | `src/plugins/compilergcc/pluginmacinstallrunner.{h,cpp}` |
 | Ad-hoc app sign | `make_cb_app_bundle.sh` L461–504 |
 | Safe mode | `src/src/app.cpp` L224, `pluginmanager.cpp` L202 |
 | Run / Runner | `compilergcc.cpp` L2392–L2504; `cbrunner.h`; `avrfirmwarerunner.cpp` (reference if **PluginInstallRunner** needed) |
