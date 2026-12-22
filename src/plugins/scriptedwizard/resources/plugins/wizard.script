@@ -825,7 +825,8 @@ function SetupProjectMac(project)
                                   _T("\" \"$(cb_host_app)\""));
     // extension_auto appends .dylib at link time; TARGET_OUTPUT_FILE macro does not.
     local builtDylib = _T("$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME)") + DOT_EXT_DYNAMICLIB;
-    target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".zip manifest") + DOT_EXT_XML);
+    target.AddCommandsAfterBuild(_T("zip -j9 \"$(PROJECT_DIR)/") + PluginSettings.Name +
+                                 _T(".zip\" \"$(PROJECT_DIR)/manifest") + DOT_EXT_XML + _T("\""));
     target.AddCommandsAfterBuild(_T("codesign --force --sign - \"") + builtDylib + _T("\""));
     target.AddCommandsAfterBuild(_T("zip -j9 ") + PluginSettings.Name + _T(".cbplugin ") +
                                  builtDylib + _T(" ") + PluginSettings.Name + _T(".zip"));

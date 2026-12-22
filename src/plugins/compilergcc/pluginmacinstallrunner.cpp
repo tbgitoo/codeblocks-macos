@@ -54,24 +54,75 @@ bool ExtensionNodeTrue(const cbProject* project,
     return wxString(value) == expectedValue;
 }
 
+wxString ReadAllFromStream(wxInputStream* stream)
+{
+    if (!stream || !stream->CanRead())
+        return wxEmptyString;
+
+    wxString out;
+    while (stream->CanRead())
+    {
+        char buffer[4096];
+        const size_t n = stream->Read(buffer, sizeof(buffer) - 1).LastRead();
+        if (n == 0)
+            break;
+        buffer[n] = '\0';
+        out << wxString::FromUTF8(buffer);
+    }
+    return out;
+}
+
+bool RunArgvSync(wxChar* const* argv, wxString* errorMessage, const wxString& failedWhat)
+{
+    wxProcess process(wxPROCESS_REDIRECT);
+    // wxWidgets 3.x: argv strings are not modified.
+    const long rc = wxExecute(const_cast<wxChar**>(argv), wxEXEC_SYNC | wxEXEC_NODISABLE, &process);
+    if (rc == 0)
+        return true;
+
+    if (errorMessage)
+    {
+        *errorMessage = failedWhat + wxString::Format(wxT(" (exit code %ld)."), rc);
+        const wxString stderrOut = ReadAllFromStream(process.GetErrorStream());
+        const wxString stdoutOut = ReadAllFromStream(process.GetInputStream());
+        if (!stderrOut.empty())
+            *errorMessage << _("\n") << stderrOut;
+        if (!stdoutOut.empty())
+            *errorMessage << _("\n") << stdoutOut;
+        if (rc == -1)
+            *errorMessage << _("\n") << _("The tool could not be started (wxExecute returned -1).");
+    }
+    return false;
+}
+
 bool AdHocSignDylib(const wxString& dylibPath, wxString* errorMessage)
 {
-    wxArrayString output;
-    wxArrayString errors;
-    const wxString cmd = wxString::Format(wxT("codesign --force --sign - \"%s\""), dylibPath);
-    const long rc = wxExecute(cmd, output, errors, wxEXEC_SYNC);
-    if (rc != 0)
-    {
-        if (errorMessage)
-        {
-            *errorMessage = _("codesign failed for the plugin dylib (exit code ")
-                            + wxString::Format(wxT("%ld"), rc) + _(").");
-            if (!errors.empty())
-                *errorMessage << _("\n") << errors[0];
-        }
+    wxChar* argv[6];
+    argv[0] = const_cast<wxChar*>(wxT("/usr/bin/codesign"));
+    argv[1] = const_cast<wxChar*>(wxT("--force"));
+    argv[2] = const_cast<wxChar*>(wxT("--sign"));
+    argv[3] = const_cast<wxChar*>(wxT("-"));
+    argv[4] = const_cast<wxChar*>(dylibPath.wx_str());
+    argv[5] = nullptr;
+    return RunArgvSync(argv, errorMessage, _("codesign failed for the plugin dylib"));
+}
+
+bool EnsureDirectory(const wxString& dirPath, wxString* errorMessage, const wxString& what)
+{
+    if (dirPath.empty())
         return false;
+
+    if (wxDirExists(dirPath) || CreateDirRecursively(dirPath))
+        return true;
+
+    if (errorMessage)
+    {
+        errorMessage->Printf(_("%s\nCould not create directory:\n  %s\n(%s)"),
+                             what,
+                             dirPath,
+                             wxSysErrorMsg());
     }
-    return true;
+    return false;
 }
 
 bool RollbackPair(const wxString& finalPath, const wxString& backupPath, bool hadBackup)
@@ -79,18 +130,123 @@ bool RollbackPair(const wxString& finalPath, const wxString& backupPath, bool ha
     if (wxFileExists(finalPath))
         wxRemoveFile(finalPath);
     if (hadBackup && wxFileExists(backupPath))
-        return wxRename(backupPath, finalPath);
+    {
+        if (wxRename(backupPath, finalPath))
+            return true;
+        if (wxCopyFile(backupPath, finalPath, true))
+        {
+            wxRemoveFile(backupPath);
+            return true;
+        }
+        return false;
+    }
     return !hadBackup;
 }
 
-wxString ResolveTargetOutputAbsolute(cbProject* project, ProjectBuildTarget* target)
+bool MoveAsideExistingFile(const wxString& finalPath,
+                           const wxString& backupPath,
+                           wxString* errorMessage,
+                           const wxString& what)
 {
-    wxString out = UnixFilename(target->GetOutputFilename(), wxPATH_UNIX);
+    wxRemoveFile(backupPath);
+    if (!wxFileExists(finalPath))
+        return true;
+
+    if (wxRename(finalPath, backupPath))
+        return true;
+
+    if (wxCopyFile(finalPath, backupPath, true) && wxRemoveFile(finalPath))
+        return true;
+
+    if (errorMessage)
+    {
+        errorMessage->Printf(_("%s\nCould not move aside:\n  %s\n(%s)"),
+                             what,
+                             finalPath,
+                             wxSysErrorMsg());
+    }
+    return false;
+}
+
+bool InstallFileCopy(const wxString& srcPath,
+                     const wxString& finalPath,
+                     bool* hadPrevious,
+                     const wxString& backupPath,
+                     wxString* errorMessage,
+                     const wxString& what)
+{
+    if (!wxFileExists(srcPath))
+    {
+        if (errorMessage)
+            errorMessage->Printf(_("%s\nSource file is missing:\n  %s"), what, srcPath);
+        return false;
+    }
+
+    *hadPrevious = wxFileExists(finalPath);
+    if (*hadPrevious && !MoveAsideExistingFile(finalPath, backupPath, errorMessage, what))
+        return false;
+
+    if (!wxCopyFile(srcPath, finalPath, true))
+    {
+        if (*hadPrevious)
+            RollbackPair(finalPath, backupPath, true);
+        if (errorMessage)
+        {
+            errorMessage->Printf(_("%s\nFrom:\n  %s\nTo:\n  %s\n(%s)"),
+                                 what,
+                                 srcPath,
+                                 finalPath,
+                                 wxSysErrorMsg());
+        }
+        return false;
+    }
+
+    return true;
+}
+
+wxString ResolveBuiltDylibAbsolute(cbProject* project, ProjectBuildTarget* target)
+{
+    wxString out;
+    if (target->GetTargetType() == ttDynamicLib)
+        out = UnixFilename(target->GetDynamicLibFilename(), wxPATH_UNIX);
+    else
+        out = UnixFilename(target->GetOutputFilename(), wxPATH_UNIX);
+
     Manager::Get()->GetMacrosManager()->ReplaceEnvVars(out);
+
     wxFileName fn(out);
     if (fn.IsRelative())
         fn.MakeAbsolute(project->GetBasePath());
-    return fn.GetFullPath();
+
+    wxString path = fn.GetFullPath();
+    if (!wxFileExists(path) && fn.GetExt().empty())
+    {
+        fn.SetFullName(fn.GetName() + FileFilters::DYNAMICLIB_DOT_EXT);
+        path = fn.GetFullPath();
+    }
+    return path;
+}
+
+bool EnsureManifestZip(const wxString& projectBase, const wxString& zipPath)
+{
+    if (wxFileExists(zipPath))
+        return true;
+
+    const wxString manifestPath = UnixFilename(projectBase + wxFILE_SEP_PATH + wxT("manifest.xml"),
+                                               wxPATH_UNIX);
+    if (!wxFileExists(manifestPath))
+        return false;
+
+    wxString zipError;
+    wxChar* argv[5];
+    argv[0] = const_cast<wxChar*>(wxT("/usr/bin/zip"));
+    argv[1] = const_cast<wxChar*>(wxT("-j9"));
+    argv[2] = const_cast<wxChar*>(zipPath.wx_str());
+    argv[3] = const_cast<wxChar*>(manifestPath.wx_str());
+    argv[4] = nullptr;
+    if (!RunArgvSync(argv, &zipError, _("zip failed while creating the plugin manifest archive")))
+        return false;
+    return wxFileExists(zipPath);
 }
 
 } // namespace
@@ -125,94 +281,79 @@ bool PluginMacInstallRunner::InstallUserLocalPlugin(const wxString& srcDylib,
         return false;
     }
 
-    if (!AdHocSignDylib(srcDylib, errorMessage))
-        return false;
-
     const wxString pluginDir = ConfigManager::GetFolder(sdPluginsUser);
     const wxString dataDir = ConfigManager::GetFolder(sdDataUser);
+    if (pluginDir.empty() || dataDir.empty())
+    {
+        if (errorMessage)
+            *errorMessage = _("Could not resolve the user Code::Blocks data folders.");
+        return false;
+    }
+
+    if (!EnsureDirectory(pluginDir, errorMessage, _("Plugin directory unavailable."))
+        || !EnsureDirectory(dataDir, errorMessage, _("Plugin data directory unavailable.")))
+    {
+        return false;
+    }
+
     const wxString dstDylib = UnixFilename(pluginDir + wxFILE_SEP_PATH + basename
                                            + FileFilters::DYNAMICLIB_DOT_EXT);
     const wxString dstZip = UnixFilename(dataDir + wxFILE_SEP_PATH + basename + wxT(".zip"));
-
-    const wxString stagDylib = dstDylib + wxT(".cbstaging");
-    const wxString stagZip = dstZip + wxT(".cbstaging");
     const wxString bakDylib = dstDylib + wxT(".cbrollback");
     const wxString bakZip = dstZip + wxT(".cbrollback");
 
-    wxRemoveFile(stagDylib);
-    wxRemoveFile(stagZip);
+    wxRemoveFile(bakDylib);
+    wxRemoveFile(bakZip);
 
-    if (!wxCopyFile(srcDylib, stagDylib, true))
+    bool hadDylib = false;
+    bool hadZip = false;
+    if (!InstallFileCopy(srcDylib,
+                         dstDylib,
+                         &hadDylib,
+                         bakDylib,
+                         errorMessage,
+                         _("Could not install plugin dylib.")))
     {
-        if (errorMessage)
-            *errorMessage = _("Could not stage plugin dylib for install.");
-        return false;
-    }
-    if (!wxCopyFile(srcZip, stagZip, true))
-    {
-        wxRemoveFile(stagDylib);
-        if (errorMessage)
-            *errorMessage = _("Could not stage plugin manifest zip for install.");
-        return false;
-    }
-
-    const bool hadDylib = wxFileExists(dstDylib);
-    const bool hadZip = wxFileExists(dstZip);
-
-    if (hadDylib)
-    {
-        wxRemoveFile(bakDylib);
-        if (!wxRename(dstDylib, bakDylib))
-        {
-            wxRemoveFile(stagDylib);
-            wxRemoveFile(stagZip);
-            if (errorMessage)
-                *errorMessage = _("Could not back up the existing installed plugin dylib.");
-            return false;
-        }
-    }
-    if (hadZip)
-    {
-        wxRemoveFile(bakZip);
-        if (!wxRename(dstZip, bakZip))
-        {
-            if (hadDylib)
-                RollbackPair(dstDylib, bakDylib, true);
-            wxRemoveFile(stagDylib);
-            wxRemoveFile(stagZip);
-            if (errorMessage)
-                *errorMessage = _("Could not back up the existing plugin manifest zip.");
-            return false;
-        }
-    }
-
-    if (!wxRename(stagDylib, dstDylib))
-    {
-        if (hadZip)
-            RollbackPair(dstZip, bakZip, true);
-        if (hadDylib)
-            RollbackPair(dstDylib, bakDylib, true);
-        wxRemoveFile(stagZip);
-        if (errorMessage)
-            *errorMessage = _("Could not install plugin dylib.");
         return false;
     }
 
-    if (!wxRename(stagZip, dstZip))
+    if (!AdHocSignDylib(dstDylib, errorMessage))
     {
         wxRemoveFile(dstDylib);
-        if (hadDylib)
-            RollbackPair(dstDylib, bakDylib, true);
-        if (hadZip)
-            RollbackPair(dstZip, bakZip, true);
-        wxRemoveFile(stagZip);
-        if (errorMessage)
-            *errorMessage = _("Could not install plugin manifest zip.");
+        RollbackPair(dstDylib, bakDylib, hadDylib);
+        return false;
+    }
+
+    if (!InstallFileCopy(srcZip,
+                         dstZip,
+                         &hadZip,
+                         bakZip,
+                         errorMessage,
+                         _("Could not install plugin manifest zip.")))
+    {
+        wxRemoveFile(dstDylib);
+        RollbackPair(dstDylib, bakDylib, hadDylib);
         return false;
     }
 
     wxRemoveFile(bakDylib);
     wxRemoveFile(bakZip);
+
+    if (!wxFileExists(dstDylib) || !wxFileExists(dstZip))
+    {
+        if (errorMessage)
+        {
+            errorMessage->Printf(
+                _("Plugin install incomplete.\n"
+                  "Expected:\n"
+                  "  %s\n"
+                  "  %s"),
+                dstDylib,
+                dstZip);
+        }
+        return false;
+    }
+
     return true;
 }
 
@@ -254,28 +395,38 @@ cbRunnerRunResult PluginMacInstallRunner::Prepare(cbProject* project,
     if (log)
         log->Log(_("Runner: ") + GetName());
 
-    const wxString dylibPath = ResolveTargetOutputAbsolute(project, target);
+    const wxString dylibPath = ResolveBuiltDylibAbsolute(project, target);
     if (!wxFileExists(dylibPath))
     {
         if (log)
-            log->Log(_("Plugin dylib not found. Build the project first, then use Run again."));
+        {
+            log->Log(_("Plugin dylib not found. Build the project first (post-build must create "
+                       "the .zip), then use Run again."));
+            log->Log(_("Expected dylib near the project, e.g. ") + dylibPath);
+        }
         return cbRunnerRunResult::Unavailable;
     }
 
     const wxString basename = wxFileName(dylibPath).GetName();
-    wxFileName zipFn(basename + wxT(".zip"));
-    zipFn.MakeAbsolute(project->GetBasePath());
-    const wxString zipPath = zipFn.GetFullPath();
+    const wxString projectBase = UnixFilename(project->GetBasePath(), wxPATH_UNIX);
+    const wxString zipPath = UnixFilename(projectBase + wxFILE_SEP_PATH + basename + wxT(".zip"),
+                                          wxPATH_UNIX);
 
-    if (!wxFileExists(zipPath))
+    const bool hadZip = wxFileExists(zipPath);
+    if (!EnsureManifestZip(projectBase, zipPath))
     {
         if (log)
         {
-            log->Log(_("Plugin manifest zip not found next to the project."));
+            log->Log(_("Plugin manifest zip is missing in the project folder."));
             log->Log(_("Expected: ") + zipPath);
+            log->Log(_("Build the project (zip is created in post-build from manifest.xml), "
+                     "or create the zip manually before Run."));
         }
         return cbRunnerRunResult::Unavailable;
     }
+
+    if (log && !hadZip)
+        log->Log(_("Created manifest zip before install: ") + zipPath);
 
     const int answer = cbMessageBox(
         wxString::Format(
@@ -314,17 +465,31 @@ cbRunnerRunResult PluginMacInstallRunner::Run()
     if (!InstallUserLocalPlugin(m_srcDylib, m_srcZip, m_basename, &error))
     {
         Manager::Get()->GetLogManager()->Log(error, cltError);
+        cbMessageBox(error, _("Plugin install failed"), wxOK | wxICON_ERROR);
         return cbRunnerRunResult::Failed;
     }
+
+    const wxString dstDylib = UnixFilename(
+        ConfigManager::GetFolder(sdPluginsUser) + wxFILE_SEP_PATH + m_basename
+        + FileFilters::DYNAMICLIB_DOT_EXT);
+    const wxString dstZip = UnixFilename(
+        ConfigManager::GetFolder(sdDataUser) + wxFILE_SEP_PATH + m_basename + wxT(".zip"));
 
     Manager::Get()->GetLogManager()->Log(
         _("Plugin installed to your user profile. Restart Code::Blocks to load it."),
         cltNormal);
+    Manager::Get()->GetLogManager()->Log(dstDylib, cltNormal);
+    Manager::Get()->GetLogManager()->Log(dstZip, cltNormal);
 
     cbMessageBox(
-        _("The plugin was installed under your user Code::Blocks data folder.\n\n"
-          "Please quit and restart Code::Blocks to load it.\n"
-          "(Plugins are not loaded or replaced while the IDE is running.)"),
+        wxString::Format(
+            _("The plugin was installed under your user Code::Blocks data folder:\n\n"
+              "%s\n"
+              "%s\n\n"
+              "Please quit and restart Code::Blocks to load it.\n"
+              "(Plugins are not loaded or replaced while the IDE is running.)"),
+            dstDylib,
+            dstZip),
         _("Install complete"),
         wxOK | wxICON_INFORMATION);
 
