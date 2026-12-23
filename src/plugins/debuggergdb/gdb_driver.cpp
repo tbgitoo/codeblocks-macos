@@ -124,6 +124,7 @@ GDB_driver::GDB_driver(DebuggerGDB* plugin) :
     m_BreakOnEntry(false),
     m_ManualBreakOnEntry(false),
     m_IsStarted(false),
+    m_inferiorAlive(false),
     m_GDBVersionMajor(0),
     m_GDBVersionMinor(0),
     m_attachedToProcess(false),
@@ -392,6 +393,7 @@ void GDB_driver::Start(bool breakOnEntry)
                 WithLinuxConsoleRedirects(m_isRemoteDebugging ? "continue" : "run")));
         }
         m_IsStarted = true;
+        m_inferiorAlive = true;
     }
 } // Start
 
@@ -429,6 +431,7 @@ void GDB_driver::Continue()
                 WithLinuxConsoleRedirects(m_ManualBreakOnEntry ? "start" : "run")));
         m_ManualBreakOnEntry = false;
         m_IsStarted = true;
+        m_inferiorAlive = true;
         m_attachedToProcess = false;
     }
 }
@@ -751,6 +754,7 @@ void GDB_driver::UpdateWatchLocalsArgs(cb::shared_ptr<GDBWatch> const &watch, bo
 void GDB_driver::Attach(int pid)
 {
     m_IsStarted = true;
+    m_inferiorAlive = true;
     m_attachedToProcess = true;
     SetChildPID(pid);
     QueueCommand(new GdbCmd_AttachToProcess(this, pid));
@@ -817,6 +821,27 @@ void GDB_driver::Detach()
 
 void GDB_driver::ParseOutput(const wxString& output)
 {
+    if (m_parseOutputDepth > 0)
+    {
+        m_deferredGdbOutput << output;
+        return;
+    }
+    struct ParseOutputScope
+    {
+        GDB_driver* self;
+        explicit ParseOutputScope(GDB_driver* d) : self(d) { ++self->m_parseOutputDepth; }
+        ~ParseOutputScope()
+        {
+            --self->m_parseOutputDepth;
+            if (self->m_parseOutputDepth == 0 && !self->m_deferredGdbOutput.empty())
+            {
+                const wxString deferred = self->m_deferredGdbOutput;
+                self->m_deferredGdbOutput.clear();
+                self->ParseOutput(deferred);
+            }
+        }
+    } scope(this);
+
     m_Cursor.changed = false;
 
     if (platform::windows && m_ChildPID == 0)
@@ -871,8 +896,8 @@ void GDB_driver::ParseOutput(const wxString& output)
         return;
     }
 
-    static wxString buffer;
-    buffer << output << _T('\n');
+    m_gdbOutputBuffer << output << _T('\n');
+    wxString& buffer = m_gdbOutputBuffer;
 
     m_pDBG->DebugLog(output);
 
@@ -1001,8 +1026,13 @@ void GDB_driver::ParseOutput(const wxString& output)
             // Soft-finish: Program Console banner (if known) + EndDebugSession;
             // Terminal holder SIGUSR1. Later KillConsole will not SIGTERM the helper.
             m_pDBG->NotifyDebugConsoleFinished(announceExit, exitCode);
-            QueueCommand(new DebuggerCmd(this, "quit"));
+            m_pendingGdbQuit = true;
             m_IsStarted = false;
+            m_inferiorAlive = false;
+            m_Cursor.changed = false;
+            m_Cursor.line = -1;
+            m_Cursor.file.clear();
+            m_pDBG->ClearActiveMarkFromAllEditors();
         }
 
         // no debug symbols?
@@ -1155,6 +1185,7 @@ void GDB_driver::ParseOutput(const wxString& output)
 
         else if (reThreadHitBreakpointAt.Matches(lines[i]))
         {
+            m_inferiorAlive = true;
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
 #if defined(__WXMSW__)
@@ -1408,6 +1439,12 @@ void GDB_driver::ParseOutput(const wxString& output)
         QueueCommand(new GdbCmd_Continue(this));
     }
 #endif
+
+    if (m_pendingGdbQuit)
+    {
+        m_pendingGdbQuit = false;
+        QueueCommand(new DebuggerCmd(this, "quit"));
+    }
 
     if (m_ProgramIsStopped || chainStepOverStl)
         RunQueue();

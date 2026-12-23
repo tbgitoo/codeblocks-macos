@@ -75,6 +75,10 @@ class GDB_driver : public DebuggerDriver
         void UpdateWatchLocalsArgs(cb::shared_ptr<GDBWatch> const &watch, bool locals) override;
         void ParseOutput(const wxString& output) override;
         bool IsDebuggingStarted() const override { return m_IsStarted; }
+        /** False after the debuggee process exits until the next run/start. */
+        bool IsInferiorAlive() const { return m_inferiorAlive; }
+        /** Inferior has exited; GDB quit is pending or in flight. */
+        bool IsSessionEnding() const { return m_pendingGdbQuit; }
 
         void DetermineLanguage() override;
 #ifdef __WXMSW__
@@ -112,6 +116,8 @@ class GDB_driver : public DebuggerDriver
         // Program is "running": after a "run" or a "start", and before "kill" or a "quit"
         bool m_IsStarted;
 
+        bool m_inferiorAlive;
+
         // cursor update flags
         bool m_needsUpdate;
         bool m_forceUpdate;
@@ -142,6 +148,11 @@ class GDB_driver : public DebuggerDriver
         // Tail of GDB output so a "[New Thread pid.tid]" split across reads
         // still yields the debuggee pid.
         wxString m_ChildPidTail;
+
+        wxString m_gdbOutputBuffer;
+        wxString m_deferredGdbOutput;
+        int m_parseOutputDepth = 0;
+        bool m_pendingGdbQuit = false;
 
 }; // GDB_driver
 

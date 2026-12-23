@@ -135,13 +135,15 @@ int main(int argc, char **argv)
     while (!g_finish && !g_force)
         pause();
 
-    stop_tty_sleeper();
-
     if (g_force)
+    {
+        stop_tty_sleeper();
         return 0;
+    }
 
     printf("\nPress any key to close...\n");
     fflush(stdout);
     wait_any_key_or_force();
+    stop_tty_sleeper();
     return 0;
 }

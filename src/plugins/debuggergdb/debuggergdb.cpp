@@ -827,12 +827,28 @@ int DebuggerGDB::LaunchProcess(const wxString& cmd, const wxString& cwd)
 
 bool DebuggerGDB::IsStopped() const
 {
-    return !m_State.HasDriver() || m_State.GetDriver()->IsProgramStopped();
+    if (!m_State.HasDriver())
+        return true;
+    const DebuggerDriver* driver = m_State.GetDriver();
+    if (const GDB_driver* gdb = dynamic_cast<const GDB_driver*>(driver))
+    {
+        if (!gdb->IsInferiorAlive() || gdb->IsSessionEnding())
+            return false;
+    }
+    return driver->IsProgramStopped();
 }
 
 bool DebuggerGDB::IsBusy() const
 {
-    return m_State.HasDriver() && m_State.GetDriver()->IsQueueBusy();
+    if (!m_State.HasDriver())
+        return false;
+    const DebuggerDriver* driver = m_State.GetDriver();
+    if (const GDB_driver* gdb = dynamic_cast<const GDB_driver*>(driver))
+    {
+        if (gdb->IsSessionEnding())
+            return true;
+    }
+    return driver->IsQueueBusy();
 }
 
 
@@ -843,6 +859,7 @@ bool DebuggerGDB::Debug(bool breakOnEntry)
         return false;
 
     m_announcedDebugStop = false;
+    m_ignoreGdbOutput = false;
 
     m_pProject = nullptr;
     m_NoDebugInfo = false;
@@ -1640,6 +1657,17 @@ void DebuggerGDB::RequestUpdate(DebugWindows window)
     }
 }
 
+namespace
+{
+bool InferiorIsAlive(const DebuggerState& state)
+{
+    if (!state.HasDriver())
+        return false;
+    const GDB_driver* gdb = dynamic_cast<const GDB_driver*>(state.GetDriver());
+    return gdb && gdb->IsInferiorAlive() && !gdb->IsSessionEnding();
+}
+} // namespace
+
 void DebuggerGDB::RunCommand(int cmd)
 {
     // just check for the process
@@ -1652,6 +1680,8 @@ void DebuggerGDB::RunCommand(int cmd)
     {
         case CMD_CONTINUE:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1665,6 +1695,8 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1677,6 +1709,8 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP_INSTR:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (!Manager::Get()->GetDebuggerManager()->UpdateDisassembly())
             {
@@ -1695,6 +1729,8 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP_INTO_INSTR:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (!Manager::Get()->GetDebuggerManager()->UpdateDisassembly())
             {
@@ -1713,6 +1749,8 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEPIN:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1725,6 +1763,8 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEPOUT:
         {
+            if (!InferiorIsAlive(m_State))
+                return;
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -2320,10 +2360,9 @@ void DebuggerGDB::OnMacStopWatchdog(wxTimerEvent& event)
 
 void DebuggerGDB::ParseOutput(const wxString& output)
 {
-    if (!output.IsEmpty() && m_State.HasDriver())
-    {
-        m_State.GetDriver()->ParseOutput(output);
-    }
+    if (m_ignoreGdbOutput || output.IsEmpty() || !m_State.HasDriver())
+        return;
+    m_State.GetDriver()->ParseOutput(output);
 }
 
 void DebuggerGDB::ResetMacGdbSigningDiagnosis()
@@ -2791,25 +2830,27 @@ void DebuggerGDB::OnGDBError(wxCommandEvent& event)
 
 void DebuggerGDB::OnGDBTerminated(wxCommandEvent& event)
 {
+    m_ignoreGdbOutput = true;
     m_PidToAttach = 0;
-
     m_TimerPollDebugger.Stop();
     m_MacStopWatchdog.Stop();
-    m_LastExitCode = event.GetInt();
-    //the process deletes itself
-//    m_pProcess = nullptr;
+    m_pProcess = nullptr;
+    const int exitCode = event.GetInt();
+  // Defer teardown: PipedProcess::OnTerminate may still drain/post stdout first.
+    CallAfter([this, exitCode]() { FinishGdbSessionAfterTerminate(exitCode); });
+}
+
+void DebuggerGDB::FinishGdbSessionAfterTerminate(int exitCode)
+{
+    m_LastExitCode = exitCode;
 
     ClearActiveMarkFromAllEditors();
-    m_State.StopDriver(); // drops temporary BPs from the list
-    // Reload syncs the breakpoints dialog and editor gutter markers (see
-    // BreakpointsDlg::Reload) so Step Into / GDB `start` temps leave no orphan
-    // red markers after the session ends.
+    m_State.StopDriver();
     Manager::Get()->GetDebuggerManager()->GetBreakpointDialog()->Reload();
     if (!Manager::IsAppShuttingDown())
     {
         Log(wxString::Format(_("Debugger finished with status %d"), m_LastExitCode));
 
-        // v2.3 M2: diagnose bundled gdb signing when the session looked unhealthy.
         if (m_macGdbSessionEvidence.bareNoStack
             || m_macGdbSessionEvidence.taskPortOrTaskgated
             || m_macGdbSessionEvidence.launchFailed
@@ -2838,23 +2879,18 @@ void DebuggerGDB::OnGDBTerminated(wxCommandEvent& event)
         }
     }
 
-    // Notify debugger plugins for end of debug session
     PluginManager *plm = Manager::Get()->GetPluginManager();
     CodeBlocksEvent evt(cbEVT_DEBUGGER_FINISHED);
     plm->NotifyPlugins(evt);
 
-    // switch to the user-defined layout when finished debugging
     if (!Manager::IsAppShuttingDown())
         SwitchToPreviousLayout();
     KillConsole();
     MarkAsStopped();
 
-    // Allow a clean Debug/Step Into restart of the same standalone file.
     m_UseStandaloneDebuggee = false;
     m_StandaloneDebuggee = DebuggeeDescription();
     m_DebuggeeFileName.clear();
-
-    ///killerbot : run there the post shell commands ?
 }
 
 void DebuggerGDB::KillConsole()
@@ -2905,21 +2941,28 @@ void DebuggerGDB::NotifyDebugConsoleFinished(bool announceExitCode, int exitCode
 #ifndef __WXMSW__
     wxUnusedVar(announceExitCode);
     wxUnusedVar(exitCode);
-    // Soft finish: SIGUSR1 → holder may show "Press any key to close...".
-    // Clear PID first so OnGDBTerminated / KillConsole will not SIGTERM a
-    // helper that is legitimately waiting for keyboard input.
-    // (wxSignal has no USR1; use POSIX kill.)
     if (m_bIsConsole && m_nConsolePid > 0)
     {
-        const int pid = m_nConsolePid;
-        m_nConsolePid = 0;
-        m_bIsConsole = false;
-        m_stopDebuggerConsoleClosed = false;
-        if (kill(pid, SIGUSR1) != 0 && errno != ESRCH)
+        if (platform::Linux)
         {
-            DebugLog(wxString::Format(
-                _("Failed to signal debug console holder %d: %s"),
-                pid, wxSysErrorMsg()));
+            /* Leave the xterm open; do not SIGUSR1 from inside GDB output
+               parsing (race with wx teardown). User closes the window. */
+            m_bIsConsole = false;
+            m_stopDebuggerConsoleClosed = true;
+        }
+        else
+        {
+            // Soft finish: SIGUSR1 → holder may show "Press any key to close...".
+            const int pid = m_nConsolePid;
+            m_nConsolePid = 0;
+            m_bIsConsole = false;
+            m_stopDebuggerConsoleClosed = false;
+            if (kill(pid, SIGUSR1) != 0 && errno != ESRCH)
+            {
+                DebugLog(wxString::Format(
+                    _("Failed to signal debug console holder %d: %s"),
+                    pid, wxSysErrorMsg()));
+            }
         }
     }
 #else
