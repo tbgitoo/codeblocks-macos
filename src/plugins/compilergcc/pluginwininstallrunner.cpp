@@ -657,8 +657,8 @@ cbRunnerRunResult PluginWinInstallRunner::Prepare(cbProject* project,
     const int answer = cbMessageBox(
         wxString::Format(
             _("Install plugin \"%s\" into your user Code::Blocks profile?\n\n")
-            + _("• %s\n")
-            + _("• %s\n\n")
+            + _("- %s\n")
+            + _("- %s\n\n")
             + _("The installation directory is not modified. Restart Code::Blocks after install ")
             + _("to load the new plugin.\n\n")
             + _("A backup of any previous version is kept as .cbrollback until the new plugin "

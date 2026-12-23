@@ -431,8 +431,8 @@ cbRunnerRunResult PluginMacInstallRunner::Prepare(cbProject* project,
     const int answer = cbMessageBox(
         wxString::Format(
             _("Install plugin \"%s\" into your user Code::Blocks profile?\n\n")
-            + _("• %s\n")
-            + _("• %s\n\n")
+            + _("- %s\n")
+            + _("- %s\n\n")
             + _("The application bundle is not modified. Restart Code::Blocks after install ")
             + _("to load the new plugin."),
             basename,

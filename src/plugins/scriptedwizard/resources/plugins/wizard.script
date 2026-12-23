@@ -685,11 +685,13 @@ function SetupProjectWin(project)
     target.SetHostApplication(_T("$(cb_host_dir)/codeblocks") + DOT_EXT_EXECUTABLE);
     target.SetExecutionParameters(executionParameters);
 
-    target.AddCommandsBeforeBuild(_T("cmd /c \"call \\\"$(PROJECT_DIR)/win/verify-plugin-host-sdk.bat\\\" \\\"$(cb_host_dir)\\\"\""));
+    target.AddCommandsBeforeBuild(_T("cmd /c call \"$(PROJECT_DIR)/win/verify-plugin-host-sdk.bat\" \"$(cb_host_dir)\""));
+    // extension_auto appends .dll at link time; TARGET_OUTPUT_FILE macro does not.
+    local builtDll = _T("$(TARGET_OUTPUT_DIR)$(TARGET_OUTPUT_BASENAME)") + DOT_EXT_DYNAMICLIB;
     target.AddCommandsAfterBuild(_T("zip -j9 \"$(PROJECT_DIR)/") + PluginSettings.Name +
                                  _T(".zip\" \"$(PROJECT_DIR)/manifest") + DOT_EXT_XML + _T("\""));
     target.AddCommandsAfterBuild(_T("zip -j9 \"$(PROJECT_DIR)/") + PluginSettings.Name +
-                                 _T(".cbplugin\" \"$(TARGET_OUTPUT_FILE)\" \"$(PROJECT_DIR)/") +
+                                 _T(".cbplugin\" \"") + builtDll + _T("\" \"$(PROJECT_DIR)/") +
                                  PluginSettings.Name + _T(".zip\""));
     target.SetAlwaysRunPostBuildSteps(true);
 
