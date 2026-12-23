@@ -1,5 +1,6 @@
 usr/bin/codeblocks
 usr/bin/cb_console_runner
+usr/bin/cb_debug_console_hold
 usr/bin/cb_share_config
 
 usr/lib/codeblocks/plugins/libabbreviations.so

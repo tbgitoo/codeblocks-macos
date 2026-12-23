@@ -83,9 +83,18 @@ class GDB_driver : public DebuggerDriver
         virtual wxString GetDisassemblyFlavour(void);
 
         wxString AsmFlavour() {return flavour;}
+
+#ifndef __WXMSW__
+        /** Linux xterm console: run/start with shell redirects instead of GDB tty. */
+        void SetLinuxExternalConsoleTty(const wxString& ttyPath);
+#endif
     protected:
     private:
         void HandleMainBreakPoint(const wxRegEx& reBreak, wxString line);
+#ifndef __WXMSW__
+        wxString WithLinuxConsoleRedirects(const wxString& gdbRunCmd) const;
+        wxString m_linuxExternalConsoleTty;
+#endif
         // True when a D program has returned from user code into the runtime
         // epilogue. That frame has no source GDB can step.
         bool LeavingDUserCode(const wxString& function, const wxString& file) const;

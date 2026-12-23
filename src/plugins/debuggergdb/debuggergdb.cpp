@@ -1382,6 +1382,23 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
                                                          wantMacOSUnbufferStdio));
                     deferStartForMacOSTty = true;
                 }
+                else if (platform::Linux)
+                {
+                    /* Stock Linux GDB has no inferior-tty-claim; tty + TIOCSCTTY
+                       fails on xterm pts with EPERM and prints the long warning
+                       without useful inferior I/O.  Redirect run/start instead. */
+                    if (GDB_driver* gdb = dynamic_cast<GDB_driver*>(m_State.GetDriver()))
+                    {
+                        gdb->SetLinuxExternalConsoleTty(consoleTty);
+                        m_State.GetDriver()->QueueCommand(
+                            new DebuggerCmd(m_State.GetDriver(),
+                                            "set exec-wrapper stdbuf -o0 -e0",
+                                            true));
+                        Log(wxString::Format(
+                            _("Linux console debug: inferior I/O on %s (redirect, not GDB tty)"),
+                            consoleTty.wx_str()));
+                    }
+                }
                 else
                 {
                     wxString gdbTtyCmd;

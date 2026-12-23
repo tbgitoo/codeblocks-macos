@@ -105,8 +105,37 @@ int main(int argc, char **argv)
 
     install_handlers();
 
+#if !defined(__APPLE__)
+    /* Linux/BSD: GDB must set a controlling terminal on the inferior tty
+     * (TIOCSCTTY).  If this process is the xterm -e foreground task, that
+     * fails with "Failed to set controlling terminal: Operation not permitted"
+     * and program output goes nowhere useful.  Fork: parent sleeps in the
+     * foreground to keep the window open; child is the holder Code::Blocks
+     * discovers via ps and signals. */
+    const pid_t holder_pid = fork();
+    if (holder_pid < 0)
+        return 1;
+    if (holder_pid > 0)
+    {
+        execl("/bin/sleep", "sleep", "2147483647", static_cast<char *>(nullptr));
+        _exit(1);
+    }
+    const pid_t tty_sleeper_pid = getppid();
+#else
+    const pid_t tty_sleeper_pid = 0;
+#endif
+
+    auto stop_tty_sleeper = [&]() {
+#if !defined(__APPLE__)
+        if (tty_sleeper_pid > 1)
+            kill(tty_sleeper_pid, SIGTERM);
+#endif
+    };
+
     while (!g_finish && !g_force)
         pause();
+
+    stop_tty_sleeper();
 
     if (g_force)
         return 0;

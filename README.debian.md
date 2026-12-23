@@ -144,8 +144,26 @@ In the GUI: **File → New → Project → Console application → C++**, then *
 On Linux the output executable has **no extension** (for `test.cpp` the binary is `test` in the output folder). If a non-executable text file already has that name, **Run** fails with exit code **126** until **Build** replaces it with the linked program. Install a toolchain if the build log shows `g++` missing:
 
 ```bash
-sudo apt install build-essential g++
+sudo apt install build-essential g++ gdb
 ```
+
+**Debug → Step into** on a console program opens an xterm that runs `cb_debug_console_hold` (next to `codeblocks` in `/usr/bin`) so GDB has a TTY. If xterm reports `Can't execvp …/cb_debug_console_hold`, the helper was missing from the package — rebuild/reinstall after packaging includes `usr/bin/cb_debug_console_hold` in `debian/codeblocks.install`. Until you rebuild the `.deb`, build the helper locally and install it:
+
+```bash
+g++ -o /tmp/cb_debug_console_hold src/tools/DebugConsoleHold/main.cpp
+sudo cp /tmp/cb_debug_console_hold /usr/bin/
+```
+
+If the console only shows `warning: GDB: Failed to set controlling terminal: Operation not permitted` and not your program output, install a current build of this fork: **`libdebugger.so`** must use the Linux console path (run/start shell redirects instead of GDB `tty`—stock Ubuntu GDB has no `inferior-tty-claim`), and **`cb_debug_console_hold`** should be current as above:
+
+```bash
+make -C src/sdk
+make -C src/plugins/debuggergdb
+sudo cp src/sdk/.libs/libcodeblocks.so.0.0.1 /lib/libcodeblocks.so.0.0.1
+sudo cp src/plugins/debuggergdb/.libs/libdebugger.so /usr/lib/codeblocks/plugins/
+```
+
+Close any old Program Console xterms before debugging again (each session uses a fresh holder token).
 
 After a successful test, upload the same `$ARCHIVE` file as the Linux release asset on GitHub.
 

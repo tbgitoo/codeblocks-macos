@@ -824,9 +824,37 @@ namespace
 {
 // Unique token so `ps` can find the holder among other processes. Formerly a
 // huge `sleep N` delay; now the argument to bundled cb_debug_console_hold.
-unsigned long MakeConsoleHoldToken()
+// Must be unique per launched console, not only per IDE process — stale holders
+// from an earlier debug otherwise share the same token and steal the TTY lookup.
+unsigned long g_activeConsoleHoldToken = 0;
+
+unsigned long AllocConsoleHoldToken()
 {
-    return 80000000ul + static_cast<unsigned long>(::wxGetProcessId());
+    static unsigned long s_consoleHoldSerial = 0;
+    g_activeConsoleHoldToken = 80000000ul
+                             + static_cast<unsigned long>(::wxGetProcessId())
+                             + (++s_consoleHoldSerial);
+    return g_activeConsoleHoldToken;
+}
+
+wxString ResolveHolderTty(int holderPid, const wxString& psTtyField)
+{
+    if (psTtyField != wxT("?"))
+    {
+        const wxString path = wxT("/dev/") + psTtyField;
+        if (wxFileName(path).Exists())
+            return path;
+    }
+    wxArrayString linkOut;
+    wxArrayString linkErr;
+    const wxString cmd = wxString::Format(wxT("readlink -fn /proc/%d/fd/0"), holderPid);
+    if (wxExecute(cmd, linkOut, linkErr, wxEXEC_SYNC) != -1 && linkOut.GetCount() > 0)
+    {
+        const wxString& path = linkOut[0].Trim();
+        if (path.StartsWith(wxT("/dev/pts/")) || path.StartsWith(wxT("/dev/tty")))
+            return path;
+    }
+    return wxEmptyString;
 }
 
 wxString MakeDebugConsoleHoldCommand()
@@ -834,7 +862,7 @@ wxString MakeDebugConsoleHoldCommand()
     wxString hold = ConfigManager::GetExecutableFolder() + wxFILE_SEP_PATH
                     + "cb_debug_console_hold";
     QuoteStringIfNeeded(hold);
-    return wxString::Format("%s %lu", hold, MakeConsoleHoldToken());
+    return wxString::Format("%s %lu", hold, AllocConsoleHoldToken());
 }
 
 struct ConsoleInfo
@@ -857,8 +885,10 @@ ConsoleInfo GetConsoleTty(int consolePID)
     if (result != 0)
         return ConsoleInfo();
 
-    // Match the unique hold token (also present in the Terminal -e / $SCRIPT line).
-    const wxString uniqueHoldToken = wxString::Format("%lu", MakeConsoleHoldToken());
+    // Match the token for the console we just launched (do not allocate a new one).
+    if (g_activeConsoleHoldToken == 0)
+        return ConsoleInfo();
+    const wxString uniqueHoldToken = wxString::Format("%lu", g_activeConsoleHoldToken);
     const wxString holdNeedle = "cb_debug_console_hold " + uniqueHoldToken;
 
     // search the output of "ps pid" command
@@ -885,7 +915,12 @@ ConsoleInfo GetConsoleTty(int consolePID)
                 // Skip the terminal launcher line when it also mentions the holder;
                 // keep the actual holder process.
                 if (pidForLine != consolePID)
-                    return ConsoleInfo("/dev/" + psCmd.BeforeFirst(' '), pidForLine);
+                {
+                    const wxString ttyPath = ResolveHolderTty(pidForLine,
+                                                             psCmd.BeforeFirst(' ').Trim());
+                    if (!ttyPath.empty())
+                        return ConsoleInfo(ttyPath, pidForLine);
+                }
             }
         }
     }

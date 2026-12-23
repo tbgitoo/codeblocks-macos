@@ -92,8 +92,10 @@ static wxRegEx rePendingFound1("^Breakpoint[[:blank:]]+([0-9]+),.*");
 static wxRegEx reTempBreakFound("^[Tt]emporary[[:blank:]]breakpoint[[:blank:]]([0-9]+),.*");
 // GDB attach + break main: "Thread 1 hit Breakpoint 1, main () at path:line"
 // or "Breakpoint 1, main () at path:line"
+// POSIX extended regex (Linux wxGTK) does not support (?:…) groups; use
+// optional capturing groups instead (matches are taken from groups 3 and 4).
 static wxRegEx reThreadHitBreakpointAt(
-    "(?:[Tt]hread[[:blank:]]+[0-9]+[[:blank:]]+hit[[:blank:]]+)?(?:[Tt]emporary[[:blank:]]+)?"
+    "([Tt]hread[[:blank:]]+[0-9]+[[:blank:]]+hit[[:blank:]]+)?([Tt]emporary[[:blank:]]+)?"
     "[Bb]reakpoint[[:blank:]]+[0-9]+,.*[[:blank:]]at[[:blank:]](.+):([0-9]+)");
 
 
@@ -128,6 +130,9 @@ GDB_driver::GDB_driver(DebuggerGDB* plugin) :
     m_stepOverSuppressStl(false),
     m_stepOverChainDepth(0),
     m_catchThrowIndex(-1)
+#ifndef __WXMSW__
+    , m_linuxExternalConsoleTty()
+#endif
 {
     //ctor
     m_needsUpdate = false;
@@ -183,9 +188,29 @@ void GDB_driver::SetTarget(ProjectBuildTarget* target)
     m_pTarget = target;
 }
 
+#ifndef __WXMSW__
+void GDB_driver::SetLinuxExternalConsoleTty(const wxString& ttyPath)
+{
+    m_linuxExternalConsoleTty = ttyPath;
+}
+
+wxString GDB_driver::WithLinuxConsoleRedirects(const wxString& gdbRunCmd) const
+{
+    if (m_linuxExternalConsoleTty.empty())
+        return gdbRunCmd;
+    return gdbRunCmd + wxString::Format(" <%s >%s 2>&1",
+                                        m_linuxExternalConsoleTty,
+                                        m_linuxExternalConsoleTty);
+}
+#endif // !__WXMSW__
+
 void GDB_driver::Prepare(bool isConsole, int printElements, const RemoteDebugging &remoteDebugging)
 {
     // default initialization
+#ifndef __WXMSW__
+    if (!isConsole)
+        m_linuxExternalConsoleTty.clear();
+#endif
 
     // make sure we 're using the prompt that we know and trust ;)
     QueueCommand(new DebuggerCmd(this, wxString("set prompt ") + FULL_GDB_PROMPT));
@@ -353,16 +378,18 @@ void GDB_driver::Start(bool breakOnEntry)
             if (!m_isRemoteDebugging && dMain)
             {
                 QueueCommand(new DebuggerCmd(this, "tbreak D main"));
-                QueueCommand(new GdbCmd_Start(this, "run"));
+                QueueCommand(new GdbCmd_Start(this, WithLinuxConsoleRedirects("run")));
             }
             else
-                QueueCommand(new GdbCmd_Start(this, m_isRemoteDebugging ? "continue" : "start"));
+                QueueCommand(new GdbCmd_Start(this,
+                    WithLinuxConsoleRedirects(m_isRemoteDebugging ? "continue" : "start")));
         }
         else
         {
             // if breakOnEntry is not set, we need to use 'run' to make gdb stop at a breakpoint at first instruction
             m_ManualBreakOnEntry=false;  // must be reset or gdb does not stop at first breakpoint
-            QueueCommand(new GdbCmd_Start(this, m_isRemoteDebugging ? "continue" : "run"));
+            QueueCommand(new GdbCmd_Start(this,
+                WithLinuxConsoleRedirects(m_isRemoteDebugging ? "continue" : "run")));
         }
         m_IsStarted = true;
     }
@@ -398,7 +425,8 @@ void GDB_driver::Continue()
         if (m_isRemoteDebugging)
             QueueCommand(new GdbCmd_Continue(this));
         else
-            QueueCommand(new GdbCmd_Start(this, m_ManualBreakOnEntry ? "start" : "run"));
+            QueueCommand(new GdbCmd_Start(this,
+                WithLinuxConsoleRedirects(m_ManualBreakOnEntry ? "start" : "run")));
         m_ManualBreakOnEntry = false;
         m_IsStarted = true;
         m_attachedToProcess = false;
@@ -1138,8 +1166,8 @@ void GDB_driver::ParseOutput(const wxString& output)
 #endif
             m_ManualBreakOnEntry = false;
 
-            wxString file = reThreadHitBreakpointAt.GetMatch(lines[i], 1);
-            wxString lineStr = reThreadHitBreakpointAt.GetMatch(lines[i], 2);
+            wxString file = reThreadHitBreakpointAt.GetMatch(lines[i], 3);
+            wxString lineStr = reThreadHitBreakpointAt.GetMatch(lines[i], 4);
             if (platform::windows && m_CygwinPresent)
                 cbGetWindowsPathFromCygwinPath(file);
             else
