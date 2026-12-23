@@ -329,6 +329,7 @@ static std::uint64_t g_winCurrentGeneration = 0;
 static bool g_winActive = false;
 static bool g_winIsDebug = false;
 static bool g_winDebugInferiorRunning = false;
+static wxLongLong g_winRunStartMs = 0;
 
 class WinRunProcessTracker final : public PipedProcess
 {
@@ -382,6 +383,9 @@ private:
         {
             m_completed = true;
             m_timer.Stop();
+
+            if (!g_winIsDebug)
+                ProgramConsole::AnnounceRunFinished(static_cast<int>(exitCode));
 
             // Reuse existing PipedProcess completion semantics:
             // - posts cbEVT_PIPEDPROCESS_TERMINATED
@@ -603,6 +607,8 @@ void ActivateRunSession()
     if (g_clearScrollback)
         g_clearScrollback();
     g_winActive = true;
+    if (!g_winIsDebug)
+        g_winRunStartMs = wxGetLocalTimeMillis();
     const wxString policy = g_winIsDebug ? GetFocusPolicyDebug() : GetFocusPolicyRun();
     if (policy == cfgFocusOnLaunch && g_focusNow)
         g_focusNow();
@@ -703,6 +709,23 @@ void AnnounceRunFinished(int exitCode)
         "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
         exitCode, exitCode, elapsed);
     g_appendOutput(g_coord.currentGeneration, line);
+#elif defined(__WXMSW__)
+    g_winActive = false;
+    if (!g_appendOutput || g_winCurrentGeneration == 0)
+        return;
+    double elapsed = 0.0;
+    if (g_winRunStartMs > 0)
+    {
+        const wxLongLong now = wxGetLocalTimeMillis();
+        elapsed = (now - g_winRunStartMs).ToDouble() / 1000.0;
+        if (elapsed < 0.0)
+            elapsed = 0.0;
+    }
+    const wxString line = wxString::Format(
+        "\nProcess returned %d (0x%X)   execution time : %0.3f s\n",
+        exitCode, exitCode, elapsed);
+    g_appendOutput(g_winCurrentGeneration, line);
+    g_winRunStartMs = 0;
 #else
     wxUnusedVar(exitCode);
 #endif
