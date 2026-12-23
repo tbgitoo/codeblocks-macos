@@ -1410,6 +1410,7 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
                                                          wantMacOSUnbufferStdio));
                     deferStartForMacOSTty = true;
                 }
+#if defined(__linux__)
                 else if (platform::Linux)
                 {
                     /* Stock Linux GDB has no inferior-tty-claim; tty + TIOCSCTTY
@@ -1427,7 +1428,8 @@ int DebuggerGDB::DoDebug(bool breakOnEntry)
                             consoleTty.wx_str()));
                     }
                 }
-                else
+#endif
+                else if (!platform::macosx)
                 {
                     wxString gdbTtyCmd;
                     gdbTtyCmd << "tty " << consoleTty;

@@ -92,11 +92,16 @@ static wxRegEx rePendingFound1("^Breakpoint[[:blank:]]+([0-9]+),.*");
 static wxRegEx reTempBreakFound("^[Tt]emporary[[:blank:]]breakpoint[[:blank:]]([0-9]+),.*");
 // GDB attach + break main: "Thread 1 hit Breakpoint 1, main () at path:line"
 // or "Breakpoint 1, main () at path:line"
-// POSIX extended regex (Linux wxGTK) does not support (?:…) groups; use
-// optional capturing groups instead (matches are taken from groups 3 and 4).
+#if defined(__linux__)
+// Linux wxGTK POSIX extended regex does not support (?:…) groups; file/line are groups 3–4.
 static wxRegEx reThreadHitBreakpointAt(
     "([Tt]hread[[:blank:]]+[0-9]+[[:blank:]]+hit[[:blank:]]+)?([Tt]emporary[[:blank:]]+)?"
     "[Bb]reakpoint[[:blank:]]+[0-9]+,.*[[:blank:]]at[[:blank:]](.+):([0-9]+)");
+#else
+static wxRegEx reThreadHitBreakpointAt(
+    "(?:[Tt]hread[[:blank:]]+[0-9]+[[:blank:]]+hit[[:blank:]]+)?(?:[Tt]emporary[[:blank:]]+)?"
+    "[Bb]reakpoint[[:blank:]]+[0-9]+,.*[[:blank:]]at[[:blank:]](.+):([0-9]+)");
+#endif
 
 
 // [Switching to Thread -1234655568 (LWP 18590)]
@@ -1014,6 +1019,16 @@ void GDB_driver::ParseOutput(const wxString& output)
                  || reInferiorExited.Matches(lines[i])
                  || reInferiorExitedWithCode.Matches(lines[i]) )
         {
+            // GDB may say this before the first "run"/"start"; do not tear down the session.
+            if (!m_IsStarted
+                && (lines[i].Contains("program is not being run")
+                    || lines[i].Contains("No process is being debugged")))
+            {
+                m_pDBG->Log(lines[i]);
+                m_QueueBusy = false;
+                continue;
+            }
+
             m_pDBG->Log(lines[i]);
             m_ProgramIsStopped = true;
             /* Parse a clean exit code for Program Console banner (no timing). */
@@ -1227,8 +1242,13 @@ void GDB_driver::ParseOutput(const wxString& output)
 #endif
             m_ManualBreakOnEntry = false;
 
+#if defined(__linux__)
             wxString file = reThreadHitBreakpointAt.GetMatch(lines[i], 3);
             wxString lineStr = reThreadHitBreakpointAt.GetMatch(lines[i], 4);
+#else
+            wxString file = reThreadHitBreakpointAt.GetMatch(lines[i], 1);
+            wxString lineStr = reThreadHitBreakpointAt.GetMatch(lines[i], 2);
+#endif
             if (platform::windows && m_CygwinPresent)
                 cbGetWindowsPathFromCygwinPath(file);
             else
