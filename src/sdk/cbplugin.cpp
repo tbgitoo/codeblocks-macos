@@ -822,10 +822,9 @@ void cbDebuggerPlugin::OnCompilerFinished(cb_unused CodeBlocksEvent& event)
 #ifndef __WXMSW__
 namespace
 {
-// Unique token so `ps` can find the holder among other processes. Formerly a
-// huge `sleep N` delay; now the argument to bundled cb_debug_console_hold.
-// Must be unique per launched console, not only per IDE process — stale holders
-// from an earlier debug otherwise share the same token and steal the TTY lookup.
+// Unique token so `ps` can find the holder among other processes.
+#if defined(__linux__)
+// Linux (Ubuntu console debug): unique per launch — stale holders must not steal TTY lookup.
 unsigned long g_activeConsoleHoldToken = 0;
 
 unsigned long AllocConsoleHoldToken()
@@ -856,13 +855,23 @@ wxString ResolveHolderTty(int holderPid, const wxString& psTtyField)
     }
     return wxEmptyString;
 }
+#else
+unsigned long MakeConsoleHoldToken()
+{
+    return 80000000ul + static_cast<unsigned long>(::wxGetProcessId());
+}
+#endif
 
 wxString MakeDebugConsoleHoldCommand()
 {
     wxString hold = ConfigManager::GetExecutableFolder() + wxFILE_SEP_PATH
                     + "cb_debug_console_hold";
     QuoteStringIfNeeded(hold);
+#if defined(__linux__)
     return wxString::Format("%s %lu", hold, AllocConsoleHoldToken());
+#else
+    return wxString::Format("%s %lu", hold, MakeConsoleHoldToken());
+#endif
 }
 
 struct ConsoleInfo
@@ -885,10 +894,16 @@ ConsoleInfo GetConsoleTty(int consolePID)
     if (result != 0)
         return ConsoleInfo();
 
-    // Match the token for the console we just launched (do not allocate a new one).
-    if (g_activeConsoleHoldToken == 0)
+    const wxString uniqueHoldToken =
+#if defined(__linux__)
+        g_activeConsoleHoldToken == 0
+            ? wxEmptyString
+            : wxString::Format("%lu", g_activeConsoleHoldToken);
+#else
+        wxString::Format("%lu", MakeConsoleHoldToken());
+#endif
+    if (uniqueHoldToken.empty())
         return ConsoleInfo();
-    const wxString uniqueHoldToken = wxString::Format("%lu", g_activeConsoleHoldToken);
     const wxString holdNeedle = "cb_debug_console_hold " + uniqueHoldToken;
 
     // search the output of "ps pid" command
@@ -916,10 +931,14 @@ ConsoleInfo GetConsoleTty(int consolePID)
                 // keep the actual holder process.
                 if (pidForLine != consolePID)
                 {
+#if defined(__linux__)
                     const wxString ttyPath = ResolveHolderTty(pidForLine,
                                                              psCmd.BeforeFirst(' ').Trim());
                     if (!ttyPath.empty())
                         return ConsoleInfo(ttyPath, pidForLine);
+#else
+                    return ConsoleInfo("/dev/" + psCmd.BeforeFirst(' '), pidForLine);
+#endif
                 }
             }
         }

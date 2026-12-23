@@ -75,10 +75,12 @@ class GDB_driver : public DebuggerDriver
         void UpdateWatchLocalsArgs(cb::shared_ptr<GDBWatch> const &watch, bool locals) override;
         void ParseOutput(const wxString& output) override;
         bool IsDebuggingStarted() const override { return m_IsStarted; }
+#if defined(__linux__)
         /** False after the debuggee process exits until the next run/start. */
         bool IsInferiorAlive() const { return m_inferiorAlive; }
         /** Inferior has exited; GDB quit is pending or in flight. */
         bool IsSessionEnding() const { return m_pendingGdbQuit; }
+#endif
 
         void DetermineLanguage() override;
 #ifdef __WXMSW__
@@ -88,14 +90,15 @@ class GDB_driver : public DebuggerDriver
 
         wxString AsmFlavour() {return flavour;}
 
-#ifndef __WXMSW__
+#if defined(__linux__)
         /** Linux xterm console: run/start with shell redirects instead of GDB tty. */
         void SetLinuxExternalConsoleTty(const wxString& ttyPath);
 #endif
     protected:
     private:
         void HandleMainBreakPoint(const wxRegEx& reBreak, wxString line);
-#ifndef __WXMSW__
+        wxString InferiorRunCommand(const wxString& gdbRunCmd) const;
+#if defined(__linux__)
         wxString WithLinuxConsoleRedirects(const wxString& gdbRunCmd) const;
         wxString m_linuxExternalConsoleTty;
 #endif
@@ -116,7 +119,9 @@ class GDB_driver : public DebuggerDriver
         // Program is "running": after a "run" or a "start", and before "kill" or a "quit"
         bool m_IsStarted;
 
+#if defined(__linux__)
         bool m_inferiorAlive;
+#endif
 
         // cursor update flags
         bool m_needsUpdate;
@@ -150,9 +155,11 @@ class GDB_driver : public DebuggerDriver
         wxString m_ChildPidTail;
 
         wxString m_gdbOutputBuffer;
+#if defined(__linux__)
         wxString m_deferredGdbOutput;
         int m_parseOutputDepth = 0;
         bool m_pendingGdbQuit = false;
+#endif
 
 }; // GDB_driver
 

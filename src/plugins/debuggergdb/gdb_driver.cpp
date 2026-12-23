@@ -124,14 +124,14 @@ GDB_driver::GDB_driver(DebuggerGDB* plugin) :
     m_BreakOnEntry(false),
     m_ManualBreakOnEntry(false),
     m_IsStarted(false),
-    m_inferiorAlive(false),
     m_GDBVersionMajor(0),
     m_GDBVersionMinor(0),
     m_attachedToProcess(false),
     m_stepOverSuppressStl(false),
     m_stepOverChainDepth(0),
     m_catchThrowIndex(-1)
-#ifndef __WXMSW__
+#if defined(__linux__)
+    , m_inferiorAlive(false)
     , m_linuxExternalConsoleTty()
 #endif
 {
@@ -189,7 +189,16 @@ void GDB_driver::SetTarget(ProjectBuildTarget* target)
     m_pTarget = target;
 }
 
-#ifndef __WXMSW__
+wxString GDB_driver::InferiorRunCommand(const wxString& gdbRunCmd) const
+{
+#if defined(__linux__)
+    return WithLinuxConsoleRedirects(gdbRunCmd);
+#else
+    return gdbRunCmd;
+#endif
+}
+
+#if defined(__linux__)
 void GDB_driver::SetLinuxExternalConsoleTty(const wxString& ttyPath)
 {
     m_linuxExternalConsoleTty = ttyPath;
@@ -203,12 +212,12 @@ wxString GDB_driver::WithLinuxConsoleRedirects(const wxString& gdbRunCmd) const
                                         m_linuxExternalConsoleTty,
                                         m_linuxExternalConsoleTty);
 }
-#endif // !__WXMSW__
+#endif // __linux__
 
 void GDB_driver::Prepare(bool isConsole, int printElements, const RemoteDebugging &remoteDebugging)
 {
     // default initialization
-#ifndef __WXMSW__
+#if defined(__linux__)
     if (!isConsole)
         m_linuxExternalConsoleTty.clear();
 #endif
@@ -379,21 +388,23 @@ void GDB_driver::Start(bool breakOnEntry)
             if (!m_isRemoteDebugging && dMain)
             {
                 QueueCommand(new DebuggerCmd(this, "tbreak D main"));
-                QueueCommand(new GdbCmd_Start(this, WithLinuxConsoleRedirects("run")));
+                QueueCommand(new GdbCmd_Start(this, InferiorRunCommand("run")));
             }
             else
                 QueueCommand(new GdbCmd_Start(this,
-                    WithLinuxConsoleRedirects(m_isRemoteDebugging ? "continue" : "start")));
+                    InferiorRunCommand(m_isRemoteDebugging ? "continue" : "start")));
         }
         else
         {
             // if breakOnEntry is not set, we need to use 'run' to make gdb stop at a breakpoint at first instruction
             m_ManualBreakOnEntry=false;  // must be reset or gdb does not stop at first breakpoint
             QueueCommand(new GdbCmd_Start(this,
-                WithLinuxConsoleRedirects(m_isRemoteDebugging ? "continue" : "run")));
+                InferiorRunCommand(m_isRemoteDebugging ? "continue" : "run")));
         }
         m_IsStarted = true;
+#if defined(__linux__)
         m_inferiorAlive = true;
+#endif
     }
 } // Start
 
@@ -428,10 +439,12 @@ void GDB_driver::Continue()
             QueueCommand(new GdbCmd_Continue(this));
         else
             QueueCommand(new GdbCmd_Start(this,
-                WithLinuxConsoleRedirects(m_ManualBreakOnEntry ? "start" : "run")));
+                InferiorRunCommand(m_ManualBreakOnEntry ? "start" : "run")));
         m_ManualBreakOnEntry = false;
         m_IsStarted = true;
+#if defined(__linux__)
         m_inferiorAlive = true;
+#endif
         m_attachedToProcess = false;
     }
 }
@@ -754,7 +767,9 @@ void GDB_driver::UpdateWatchLocalsArgs(cb::shared_ptr<GDBWatch> const &watch, bo
 void GDB_driver::Attach(int pid)
 {
     m_IsStarted = true;
+#if defined(__linux__)
     m_inferiorAlive = true;
+#endif
     m_attachedToProcess = true;
     SetChildPID(pid);
     QueueCommand(new GdbCmd_AttachToProcess(this, pid));
@@ -784,6 +799,9 @@ void GDB_driver::QueueWindowsProgramConsoleAttachSession(int pid,
     m_ManualBreakOnEntry = false;
     m_windowsPcHoldingAtEntry = false;
     m_IsStarted = true;
+#if defined(__linux__)
+    m_inferiorAlive = true;
+#endif
     m_attachedToProcess = true;
     SetChildPID(pid);
 
@@ -821,6 +839,7 @@ void GDB_driver::Detach()
 
 void GDB_driver::ParseOutput(const wxString& output)
 {
+#if defined(__linux__)
     if (m_parseOutputDepth > 0)
     {
         m_deferredGdbOutput << output;
@@ -841,6 +860,7 @@ void GDB_driver::ParseOutput(const wxString& output)
             }
         }
     } scope(this);
+#endif
 
     m_Cursor.changed = false;
 
@@ -1026,6 +1046,7 @@ void GDB_driver::ParseOutput(const wxString& output)
             // Soft-finish: Program Console banner (if known) + EndDebugSession;
             // Terminal holder SIGUSR1. Later KillConsole will not SIGTERM the helper.
             m_pDBG->NotifyDebugConsoleFinished(announceExit, exitCode);
+#if defined(__linux__)
             m_pendingGdbQuit = true;
             m_IsStarted = false;
             m_inferiorAlive = false;
@@ -1033,6 +1054,10 @@ void GDB_driver::ParseOutput(const wxString& output)
             m_Cursor.line = -1;
             m_Cursor.file.clear();
             m_pDBG->ClearActiveMarkFromAllEditors();
+#else
+            QueueCommand(new DebuggerCmd(this, "quit"));
+            m_IsStarted = false;
+#endif
         }
 
         // no debug symbols?
@@ -1056,6 +1081,9 @@ void GDB_driver::ParseOutput(const wxString& output)
             }
 #endif
 
+#if defined(__linux__)
+            m_inferiorAlive = true;
+#endif
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
 
@@ -1185,7 +1213,9 @@ void GDB_driver::ParseOutput(const wxString& output)
 
         else if (reThreadHitBreakpointAt.Matches(lines[i]))
         {
+#if defined(__linux__)
             m_inferiorAlive = true;
+#endif
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
 #if defined(__WXMSW__)
@@ -1389,6 +1419,9 @@ void GDB_driver::ParseOutput(const wxString& output)
         // the queue. FindCursor is only needed when nothing else is queued.
         if (m_DCmds.empty())
             QueueCommand(new GdbCmd_FindCursor(this));
+#if defined(__linux__)
+        m_inferiorAlive = true;
+#endif
         m_ProgramIsStopped = true;
     }
 
@@ -1405,6 +1438,9 @@ void GDB_driver::ParseOutput(const wxString& output)
         }
         if (m_Cursor.changed)
         {
+#if defined(__linux__)
+            m_inferiorAlive = true;
+#endif
             m_ProgramIsStopped = true;
             m_QueueBusy = false;
         }
@@ -1440,11 +1476,13 @@ void GDB_driver::ParseOutput(const wxString& output)
     }
 #endif
 
+#if defined(__linux__)
     if (m_pendingGdbQuit)
     {
         m_pendingGdbQuit = false;
         QueueCommand(new DebuggerCmd(this, "quit"));
     }
+#endif
 
     if (m_ProgramIsStopped || chainStepOverStl)
         RunQueue();
@@ -1455,6 +1493,9 @@ void GDB_driver::HandleMainBreakPoint(const wxRegEx& reBreak_in, wxString line)
 {
     if ( reBreak_in.Matches(line) )
     {
+#if defined(__linux__)
+        m_inferiorAlive = true;
+#endif
         if (m_ManualBreakOnEntry)
             QueueCommand(new GdbCmd_InfoProgram(this), DebuggerDriver::High);
 

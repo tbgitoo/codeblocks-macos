@@ -827,19 +827,25 @@ int DebuggerGDB::LaunchProcess(const wxString& cmd, const wxString& cwd)
 
 bool DebuggerGDB::IsStopped() const
 {
+#if defined(__linux__)
     if (!m_State.HasDriver())
         return true;
     const DebuggerDriver* driver = m_State.GetDriver();
+    // Linux console teardown: after inferior exit, GDB may still be running briefly.
     if (const GDB_driver* gdb = dynamic_cast<const GDB_driver*>(driver))
     {
         if (!gdb->IsInferiorAlive() || gdb->IsSessionEnding())
             return false;
     }
     return driver->IsProgramStopped();
+#else
+    return !m_State.HasDriver() || m_State.GetDriver()->IsProgramStopped();
+#endif
 }
 
 bool DebuggerGDB::IsBusy() const
 {
+#if defined(__linux__)
     if (!m_State.HasDriver())
         return false;
     const DebuggerDriver* driver = m_State.GetDriver();
@@ -849,6 +855,9 @@ bool DebuggerGDB::IsBusy() const
             return true;
     }
     return driver->IsQueueBusy();
+#else
+    return m_State.HasDriver() && m_State.GetDriver()->IsQueueBusy();
+#endif
 }
 
 
@@ -859,7 +868,9 @@ bool DebuggerGDB::Debug(bool breakOnEntry)
         return false;
 
     m_announcedDebugStop = false;
+#if defined(__linux__)
     m_ignoreGdbOutput = false;
+#endif
 
     m_pProject = nullptr;
     m_NoDebugInfo = false;
@@ -1657,6 +1668,7 @@ void DebuggerGDB::RequestUpdate(DebugWindows window)
     }
 }
 
+#if defined(__linux__)
 namespace
 {
 bool InferiorIsAlive(const DebuggerState& state)
@@ -1667,6 +1679,7 @@ bool InferiorIsAlive(const DebuggerState& state)
     return gdb && gdb->IsInferiorAlive() && !gdb->IsSessionEnding();
 }
 } // namespace
+#endif
 
 void DebuggerGDB::RunCommand(int cmd)
 {
@@ -1680,8 +1693,10 @@ void DebuggerGDB::RunCommand(int cmd)
     {
         case CMD_CONTINUE:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1695,8 +1710,10 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1709,8 +1726,10 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP_INSTR:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (!Manager::Get()->GetDebuggerManager()->UpdateDisassembly())
             {
@@ -1729,8 +1748,10 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEP_INTO_INSTR:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (!Manager::Get()->GetDebuggerManager()->UpdateDisassembly())
             {
@@ -1749,8 +1770,10 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEPIN:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -1763,8 +1786,10 @@ void DebuggerGDB::RunCommand(int cmd)
 
         case CMD_STEPOUT:
         {
+#if defined(__linux__)
             if (!InferiorIsAlive(m_State))
                 return;
+#endif
             ClearActiveMarkFromAllEditors();
             if (m_State.HasDriver())
             {
@@ -2360,8 +2385,13 @@ void DebuggerGDB::OnMacStopWatchdog(wxTimerEvent& event)
 
 void DebuggerGDB::ParseOutput(const wxString& output)
 {
+#if defined(__linux__)
     if (m_ignoreGdbOutput || output.IsEmpty() || !m_State.HasDriver())
         return;
+#else
+    if (output.IsEmpty() || !m_State.HasDriver())
+        return;
+#endif
     m_State.GetDriver()->ParseOutput(output);
 }
 
@@ -2830,14 +2860,18 @@ void DebuggerGDB::OnGDBError(wxCommandEvent& event)
 
 void DebuggerGDB::OnGDBTerminated(wxCommandEvent& event)
 {
-    m_ignoreGdbOutput = true;
+    const int exitCode = event.GetInt();
     m_PidToAttach = 0;
     m_TimerPollDebugger.Stop();
     m_MacStopWatchdog.Stop();
+#if defined(__linux__)
+    m_ignoreGdbOutput = true;
     m_pProcess = nullptr;
-    const int exitCode = event.GetInt();
-  // Defer teardown: PipedProcess::OnTerminate may still drain/post stdout first.
+    // Defer teardown: PipedProcess::OnTerminate may still drain/post stdout first.
     CallAfter([this, exitCode]() { FinishGdbSessionAfterTerminate(exitCode); });
+#else
+    FinishGdbSessionAfterTerminate(exitCode);
+#endif
 }
 
 void DebuggerGDB::FinishGdbSessionAfterTerminate(int exitCode)

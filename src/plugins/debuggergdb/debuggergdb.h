@@ -276,8 +276,10 @@ class DebuggerGDB : public cbDebuggerPlugin
         /** True while an automatic offer is queued, so one failure does not stack dialogs. */
         bool m_macEnableDebuggingOfferScheduled;
 
+#if defined(__linux__)
         /** GDB process is exiting; ignore stray stdout until the next Debug(). */
         bool m_ignoreGdbOutput = false;
+#endif
 
         void FinishGdbSessionAfterTerminate(int exitCode);
 
