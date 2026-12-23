@@ -471,20 +471,27 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
         Clear();
         return nullptr;
     }
+    wxString filesDirSpec;
+    if (srcDir)
+        filesDirSpec = *srcDir;
     caller.Finish(); // required before reusing Caller for GetCopyFilesOverwriteBatch (sc_utils.h SetupFunc)
 
     wxArrayString copyBatchPrefixes;
     const wxString *batchSpec = nullptr;
     if (caller.CallByNameAndReturn0(_SC("GetCopyFilesOverwriteBatch"), batchSpec))
     {
-        if (batchSpec && !batchSpec->empty())
-            copyBatchPrefixes = GetArrayFromString(*batchSpec, ";", true);
+        wxString batchSpecCopy;
+        if (batchSpec)
+            batchSpecCopy = *batchSpec;
+        caller.Finish();
+        if (!batchSpecCopy.empty())
+            copyBatchPrefixes = GetArrayFromString(batchSpecCopy, ";", true);
     }
 
-    if (srcDir && !srcDir->empty())
+    if (!filesDirSpec.empty())
     {
         // now break them up (remember: semicolon-separated list of dirs)
-        wxArrayString tmpsrcdirs = GetArrayFromString(*srcDir, ";", true);
+        wxArrayString tmpsrcdirs = GetArrayFromString(filesDirSpec, ";", true);
         // and copy files from each source dir we got
         for (size_t i = 0; i < tmpsrcdirs.GetCount(); ++i)
         {
@@ -501,6 +508,25 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
                 destSub.Trim(true).Trim(false);
             }
             CopyFiles(theproject, prjdir, srcRel, destSub, copyBatchPrefixes);
+
+            if (destSub == wxT("sdk"))
+            {
+                const wxString sdkMeta = prjdir + wxFILE_SEP_PATH + wxT("sdk/metadata/sdk-metadata.json");
+                if (!wxFileExists(sdkMeta))
+                {
+                    cbMessageBox(
+                        _("The plugin wizard could not copy the SDK into your project.\n\n"
+                          "Expected after copy:\n") + sdkMeta +
+                            _("\n\n"
+                              "Check that this Code::Blocks install includes "
+                              "share/codeblocks/templates/wizard/plugins/sdk/.\n"
+                              "If you have an empty or partial copy under your user data "
+                              "templates folder, remove it so the install tree is used."),
+                        _("Error"), wxICON_ERROR);
+                    Clear();
+                    return nullptr;
+                }
+            }
         }
     }
     caller.Finish();
@@ -923,19 +949,28 @@ void Wiz::CopyFiles(cbProject* theproject, const wxString& prjdir, const wxStrin
 
     // first get the dir with the files
     wxArrayString filesList;
-    wxString enumdirs = ConfigManager::GetFolder(sdDataUser) + "/templates/wizard/" + srcdir;
-    if ( !wxDirExists(enumdirs + "/") )
-        enumdirs = ConfigManager::GetFolder(sdDataGlobal) + "/templates/wizard/" + srcdir;
+    const wxString enumdirsUser =
+        ConfigManager::GetFolder(sdDataUser) + "/templates/wizard/" + srcdir;
+    const wxString enumdirsGlobal =
+        ConfigManager::GetFolder(sdDataGlobal) + "/templates/wizard/" + srcdir;
+    wxString enumdirs = enumdirsUser;
+    if (!wxDirExists(enumdirs + "/"))
+        enumdirs = enumdirsGlobal;
+
+    if (wxDirExists(enumdirs + "/"))
+        wxDir::GetAllFiles(enumdirs, &filesList);
+
+    // An empty user templates tree shadows the install (directory exists, zero files).
+    if (filesList.IsEmpty() && enumdirs == enumdirsUser && wxDirExists(enumdirsGlobal + "/"))
+    {
+        enumdirs = enumdirsGlobal;
+        wxDir::GetAllFiles(enumdirs, &filesList);
+    }
+
     wxString basepath = wxFileName(enumdirs).GetFullPath();
     wxString destRoot = prjdir;
     if (!destSubdirUnderProject.empty())
         destRoot = prjdir + wxFILE_SEP_PATH + destSubdirUnderProject;
-
-    if ( wxDirExists(enumdirs + "/") )
-    {
-        // recursively enumerate all files under srcdir
-        wxDir::GetAllFiles(enumdirs, &filesList);
-    }
 
     // prepare the list of targets to add this file to (i.e. all of them)
     wxArrayInt targetIndices;

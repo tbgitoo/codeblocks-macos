@@ -20,7 +20,7 @@ if not exist "%SDK%\metadata\sdk-metadata.json" (
 
 mkdir "%WORKDIR%" "%WORKDIR%\obj" 2>nul
 
-set "SRC_ROOT=%~dp0..\.."
+set "SRC_ROOT=%~dp0.."
 copy /Y "%SRC_ROOT%\templates\tool_template.cpp" "%WORKDIR%\W1ToolTest.cpp" >nul
 copy /Y "%SRC_ROOT%\templates\tool_template.h" "%WORKDIR%\W1ToolTest.h" >nul
 

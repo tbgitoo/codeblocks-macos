@@ -18,9 +18,9 @@ if not exist "%SDK%\metadata\sdk-metadata.json" (
 
 mkdir "%WORK%\sdk" "%WORK%\win" "%WORK%\obj" 2>nul
 xcopy /E /I /Q /Y "%SDK%" "%WORK%\sdk" >nul
-copy /Y "%~dp0..\verify-plugin-host-sdk.bat" "%WORK%\win\" >nul
+copy /Y "%~dp0..\win\verify-plugin-host-sdk.bat" "%WORK%\win\" >nul
 
-set "SRC_ROOT=%~dp0..\.."
+set "SRC_ROOT=%~dp0.."
 copy /Y "%SRC_ROOT%\templates\tool_template.cpp" "%WORK%\PluginW3Test.cpp" >nul
 copy /Y "%SRC_ROOT%\templates\tool_template.h" "%WORK%\PluginW3Test.h" >nul
 

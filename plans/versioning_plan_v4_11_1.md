@@ -528,8 +528,8 @@ All three carry the same manifest semantics; wx-produced zips are **accepted** e
 |------|-------------------|
 | Wizard | `scriptedwizard/resources/plugins/wizard.script` — `PluginWinHostDir`, `GetFilesDir` / `GetCopyFilesOverwriteBatch`, `SetupProjectWin` |
 | Host verify | `win/verify-plugin-host-sdk.bat` — `distribution_build_identity` vs. host `sdk/metadata/sdk-metadata.json` |
-| Maintainer contract | `win/maintainer/w3-plugin-wizard-contract-verify.bat` — staged tree + off-tree link + verify bat **PASS** **(R)** on **`src\output33_64`** **2026-12-23** |
-| Student `win\` copy | **`win/verify-plugin-host-sdk.bat` only** (maintainer W1–W3 harness under **`win/maintainer/`**, not copied) |
+| Maintainer contract | `maintainer/w3-plugin-wizard-contract-verify.bat` — staged tree + off-tree link + verify bat **PASS** **(R)** on **`src\output33_64`** **2026-12-23** |
+| Student `win\` copy | **`win/verify-plugin-host-sdk.bat` only** — W1–W3 harness under **`plugins/maintainer/`** (sibling of `win/`, not copied); **`update.bat`** deletes stale **`plugins\win`** before refresh |
 
 **Out of scope (W4+):** Run install runner, transactional rollback, **`README.windows.md`** student section.
 

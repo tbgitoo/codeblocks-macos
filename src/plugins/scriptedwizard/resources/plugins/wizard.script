@@ -625,11 +625,12 @@ function SetupProjectWin(project)
     if (hostDir.IsEmpty())
         return false;
 
-    local metaPath = UnixFilename(project.GetBasePath() + _T("/sdk/metadata/sdk-metadata.json"), wxPATH_WIN);
+    local metaPath = project.GetBasePath() + _T("/sdk/metadata/sdk-metadata.json");
     if (!IO.FileExists(metaPath))
     {
         ShowError(_("Project SDK metadata is missing (sdk/metadata/sdk-metadata.json).\n") +
-                  _("The wizard SDK copy step may have failed."));
+                  _("The wizard SDK copy step may have failed — rebuild/update your Code::Blocks "
+                    "install and remove any empty user templates/plugins/sdk folder under user data."));
         return false;
     }
     local metaText = IO.ReadFileContents(metaPath);

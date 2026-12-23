@@ -24,16 +24,16 @@ EXTRA_DIST = generate-plugin-sdk-tree.sh \
 		generate-plugin-sdk-tree.bat \
 		generate-plugin-sdk-metadata.bat \
 		win/verify-plugin-host-sdk.bat \
-		win/maintainer/w1-plugin-sdk-offtree-verify.bat \
-		win/maintainer/w2-plugin-sdk-runtime-verify.bat \
-		win/maintainer/w3-plugin-wizard-contract-verify.bat \
-		win/maintainer/w2/W2ToolTest.cpp \
-		win/maintainer/w2/W2ToolTest.h \
-		win/maintainer/w2/manifest.xml \
-		win/maintainer/w2/W2ToolTest.zip \
-		win/maintainer/w2/w2-e2-startup.script \
-		win/maintainer/w2/build_w2_tooltest_zip.py \
-		win/maintainer/w2/regenerate-w2-tooltest-zip.bat
+		maintainer/w1-plugin-sdk-offtree-verify.bat \
+		maintainer/w2-plugin-sdk-runtime-verify.bat \
+		maintainer/w3-plugin-wizard-contract-verify.bat \
+		maintainer/w2/W2ToolTest.cpp \
+		maintainer/w2/W2ToolTest.h \
+		maintainer/w2/manifest.xml \
+		maintainer/w2/W2ToolTest.zip \
+		maintainer/w2/w2-e2-startup.script \
+		maintainer/w2/build_w2_tooltest_zip.py \
+		maintainer/w2/regenerate-w2-tooltest-zip.bat
 
 PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
 PLUGIN_SDK_BUILDDIR = $(abs_builddir)/sdk

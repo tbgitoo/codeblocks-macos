@@ -180,6 +180,7 @@ xcopy /D /y sdk\resources\lexers\lexer_*                  "%CB_DEVEL_RESDIR%\lex
 xcopy /D /y src\resources\images\*.png                    "%CB_DEVEL_RESDIR%\images" > nul
 xcopy /D /y src\resources\images\settings\*.png           "%CB_DEVEL_RESDIR%\images\settings" > nul
 xcopy /D /y plugins\compilergcc\resources\compilers\*.xml "%CB_DEVEL_RESDIR%\compilers" > nul
+rmdir /s /q "%CB_DEVEL_RESDIR%\templates\wizard\plugins\win" 2>nul
 xcopy /D /y /s plugins\scriptedwizard\resources\*         "%CB_DEVEL_RESDIR%\templates\wizard" /EXCLUDE:excludes%TARGET%.txt > nul
 
 echo Generating plugin wizard SDK resource tree
@@ -199,6 +200,7 @@ xcopy /D /y sdk\resources\lexers\lexer_*                  "%CB_OUTPUT_RESDIR%\le
 xcopy /D /y src\resources\images\*.png                    "%CB_OUTPUT_RESDIR%\images" > nul
 xcopy /D /y src\resources\images\settings\*.png           "%CB_OUTPUT_RESDIR%\images\settings" > nul
 xcopy /D /y plugins\compilergcc\resources\compilers\*.xml "%CB_OUTPUT_RESDIR%\compilers" > nul
+rmdir /s /q "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\win" 2>nul
 xcopy /D /y /s plugins\scriptedwizard\resources\*         "%CB_OUTPUT_RESDIR%\templates\wizard" /EXCLUDE:excludes%TARGET%.txt > nul
 if exist "%CB_DEVEL_RESDIR%\templates\wizard\plugins\sdk" (
     call:mkdirSilent "%CB_OUTPUT_RESDIR%\templates\wizard\plugins\sdk"
