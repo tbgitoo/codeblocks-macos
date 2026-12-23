@@ -67,15 +67,81 @@ The archive contains one directory of the same name. Debug-symbol packages are o
 
 ## 6. Install from the archive
 
-On the machine that should run Code::Blocks, use the archive name printed by `make-linux-release.sh`. This example is the Ubuntu 22.04 file from the previous section.
+`make-linux-release.sh` writes the `.tar.xz` in the **parent** of this source tree (same place as the loose `.deb` files). Run the blocks below from the **repository root** — the directory that contains `debian/changelog` and `README.debian.md`.
+
+Set the archive path (paste this block first whenever you install or test a release):
 
 ```bash
-tar -xf codeblocks_20.03svn12027_amd64_jammy.tar.xz
-cd codeblocks_20.03svn12027_amd64_jammy
+cd /path/to/codeblocks-macos   # omit if you are already in the repository root
+
+. /etc/os-release
+PKG_VERSION="$(sed -n '1s/^codeblocks (\([^)]*\)).*/\1/p' debian/changelog)"
+ARCH="$(dpkg --print-architecture)"
+ARCHIVE="$(CDPATH= cd -- "$(dirname "$PWD")" && pwd)/codeblocks_${PKG_VERSION}_${ARCH}_${VERSION_CODENAME}.tar.xz"
+echo "$ARCHIVE"
+test -f "$ARCHIVE"
+```
+
+Ubuntu’s `/etc/os-release` defines a shell variable `VERSION` for the **distro** release. Use `PKG_VERSION` for the package version from `debian/changelog`, not `VERSION`.
+
+Install from that file:
+
+```bash
+WORKDIR="$(mktemp -d)"
+tar -xf "$ARCHIVE" -C "$WORKDIR"
+cd "$WORKDIR/codeblocks_${PKG_VERSION}_${ARCH}_${VERSION_CODENAME}"
 sudo apt install ./*.deb
 ```
 
-`apt` resolves the dependencies between the packages in that directory.
+`apt` resolves dependencies between the packages in that directory. A temporary unpack directory avoids mixing with an old unpacked folder in `~/Downloads` or `~/git`.
+
+## 7. Test the release build
+
+Test the same way an end user would: install **only** from the `.tar.xz`, not from loose `.deb` files next to the source tree.
+
+Use the same `ARCHIVE` / `PKG_VERSION` / `ARCH` variables as in section 6 (repository root, `debian/changelog`, archive in the parent directory).
+
+### Check the archive before install
+
+```bash
+tar -tJf "$ARCHIVE" | head -20
+```
+
+You should see one top-level directory and fourteen `.deb` files inside it. There must be no `*-dbg_*` or `*-dbgsym_*` packages.
+
+### Install and verify versions
+
+```bash
+WORKDIR="$(mktemp -d)"
+tar -xf "$ARCHIVE" -C "$WORKDIR"
+cd "$WORKDIR/codeblocks_${PKG_VERSION}_${ARCH}_${VERSION_CODENAME}"
+sudo apt install ./*.deb
+dpkg -l 'codeblocks*' 'libcodeblocks*' 'libwxsmith*' 'wxsmith*' | awk -v v="$PKG_VERSION" '$1=="ii" && $3!=v {bad=1} END{exit bad}
+/usr/bin/codeblocks --version 2>&1 | head -1
+```
+
+The `awk` line exits with status 0 only if all installed packages match `$PKG_VERSION`. `--version` should mention that version (not an older `20.03svn…` build).
+
+### Smoke test: startup with a clean profile
+
+Use a separate config directory so an old install or broken plugin state does not hide problems:
+
+```bash
+TEST_PROFILE="$(mktemp -d /tmp/cb-release-test-XXXXXX)"
+codeblocks --user-data-dir="$TEST_PROFILE" &
+sleep 8
+pgrep -x codeblocks >/dev/null && echo "PASS: Code::Blocks is running" || echo "FAIL: process exited"
+ls /tmp/codeblocks_dbgrpt-* 2>/dev/null | tail -1 || true
+pkill -x codeblocks 2>/dev/null || true
+```
+
+The main window should appear without a crash dialog. If startup fails, open the newest folder under `/tmp/codeblocks_dbgrpt-*` and read `codeblocks.xml`.
+
+### Optional: build and run a small project
+
+In the GUI: **File → New → Project → Console application → C++**, build the default target, then **Build → Run**. That checks compiler integration and the Program Console / terminal path on Linux.
+
+After a successful test, upload the same `$ARCHIVE` file as the Linux release asset on GitHub.
 
 ## Notes
 
