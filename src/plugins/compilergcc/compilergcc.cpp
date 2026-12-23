@@ -51,6 +51,8 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #include <vector>
+#else
+#include <unistd.h>
 #endif
 
 #include "annoyingdialog.h"
@@ -177,6 +179,17 @@ public:
 namespace
 {
     PluginRegistrant<CompilerGCC> reg("Compiler");
+
+    bool PathIsRunnableExecutable(const wxString& path)
+    {
+        if (path.empty() || !wxFileExists(path))
+            return false;
+#ifdef __WXMSW__
+        return true;
+#else
+        return ::access(path.mb_str(wxConvUTF8), X_OK) == 0;
+#endif
+    }
 
     static const wxString strCONSOLE_RUNNER(platform::windows ? "cb_console_runner.exe" : "cb_console_runner");
     static const wxString strSLASH("/");
@@ -2298,8 +2311,17 @@ int CompilerGCC::RunSingleFile(const wxString& filename)
     }
 
     Manager::Get()->GetLogManager()->Log(_("Checking for existence: ") + exe_filename, m_PageIndex);
-    if ( !wxFileExists(exe_filename) )
+    if (!PathIsRunnableExecutable(exe_filename))
     {
+        if (wxFileExists(exe_filename))
+        {
+            cbMessageBox(_("A file exists at the executable path but cannot be run.\n"
+                           "Build the program first (Build → Build), or remove/rename "
+                           "the conflicting file in the project folder."),
+                         _("Information"),
+                         wxOK | wxICON_WARNING);
+            return -1;
+        }
         int ret = cbMessageBox(_("It seems that this file has not been built yet.\n"
                                  "Do you want to build it now?"),
                                 _("Information"),
@@ -2372,7 +2394,7 @@ bool CompilerGCC::ExecutableExists(cbProject* prj)
     Manager::Get()->GetMacrosManager()->ReplaceEnvVars(out);
     wxFileName file(out);
     file.MakeAbsolute(prj->GetBasePath());
-    return file.FileExists();
+    return PathIsRunnableExecutable(file.GetFullPath());
 }
 
 int CompilerGCC::Run(const wxString& target)
@@ -2759,8 +2781,18 @@ int CompilerGCC::RunActiveProjectAfterPrepare(ProjectBuildTarget* target)
         cmd << command;
 
     Manager::Get()->GetLogManager()->Log(_("Checking for existence: ") + f.GetFullPath(), m_PageIndex);
-    if ( (target->GetTargetType() != ttCommandsOnly) && !wxFileExists(f.GetFullPath()) )
+    if (target->GetTargetType() != ttCommandsOnly && !PathIsRunnableExecutable(f.GetFullPath()))
     {
+        if (wxFileExists(f.GetFullPath()))
+        {
+            cbMessageBox(_("A file exists at the executable path but cannot be run.\n"
+                           "Build the project first (Build → Build), or check the build log "
+                           "for link errors."),
+                         _("Information"),
+                         wxOK | wxICON_WARNING);
+            m_pProject->SetCurrentlyCompilingTarget(nullptr);
+            return -1;
+        }
         int ret = cbMessageBox(_("It seems that this project has not been built yet.\n"
                                  "Do you want to build it now?"),
                                _("Information"),

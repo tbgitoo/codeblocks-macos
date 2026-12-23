@@ -139,7 +139,13 @@ The main window should appear without a crash dialog. If startup fails, open the
 
 ### Optional: build and run a small project
 
-In the GUI: **File → New → Project → Console application → C++**, build the default target, then **Build → Run**. That checks compiler integration and the Program Console / terminal path on Linux.
+In the GUI: **File → New → Project → Console application → C++**, then **Build → Build**, then **Build → Run**.
+
+On Linux the output executable has **no extension** (for `test.cpp` the binary is `test` in the output folder). If a non-executable text file already has that name, **Run** fails with exit code **126** until **Build** replaces it with the linked program. Install a toolchain if the build log shows `g++` missing:
+
+```bash
+sudo apt install build-essential g++
+```
 
 After a successful test, upload the same `$ARCHIVE` file as the Linux release asset on GitHub.
 
