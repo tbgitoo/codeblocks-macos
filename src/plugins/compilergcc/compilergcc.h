@@ -31,6 +31,10 @@
 #include "pluginmacinstallrunner.h"
 #endif
 
+#ifdef __WXMSW__
+#include "pluginwininstallrunner.h"
+#endif
+
 enum CompilerOptionsType
 {
     cotGlobal = 0,
@@ -374,6 +378,10 @@ class CompilerGCC : public cbCompilerPlugin
 #endif
 
 #ifdef __WXMSW__
+        PluginWinInstallRunner    m_pluginWinInstallRunner;
+        bool                      m_pluginWinInstallRunnerRegistered;
+        void OnAppStartupDonePluginWinInstall(CodeBlocksEvent& event);
+
         // One normal Run. The UI already disables Run while IsRunning(), so a
         // second concurrent Run is not started from the menus.
         struct TrackedConsoleRun

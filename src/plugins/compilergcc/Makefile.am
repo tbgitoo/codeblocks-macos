@@ -30,6 +30,7 @@ libcompiler_la_SOURCES = advancedcompileroptionsdlg.cpp \
 			compilergcc.cpp \
 			avrfirmwarerunner.cpp \
 			pluginmacinstallrunner.cpp \
+			pluginwininstallrunner.cpp \
 			compilerGDC.cpp \
 			compilerICC.cpp \
 			compilerIAR.cpp \
@@ -58,6 +59,7 @@ noinst_HEADERS = advancedcompileroptionsdlg.h \
 			compilerflagdlg.h \
 			compilergcc.h \
 			pluginmacinstallrunner.h \
+			pluginwininstallrunner.h \
 			avrfirmwarerunner.h \
 			compilerG95.h \
 			compilerGDC.h \

@@ -1621,6 +1621,12 @@
 		<Unit filename="plugins/compilergcc/avrfirmwarerunner.h">
 			<Option target="Compiler" />
 		</Unit>
+		<Unit filename="plugins/compilergcc/pluginwininstallrunner.cpp">
+			<Option target="Compiler" />
+		</Unit>
+		<Unit filename="plugins/compilergcc/pluginwininstallrunner.h">
+			<Option target="Compiler" />
+		</Unit>
 		<Unit filename="plugins/compilergcc/compilergcc.cpp">
 			<Option target="Compiler" />
 		</Unit>

@@ -348,6 +348,9 @@ CompilerGCC::CompilerGCC() :
     , m_avrFirmwareRunnerRegistered(false)
     , m_pluginMacInstallRunnerRegistered(false)
 #endif
+#ifdef __WXMSW__
+    , m_pluginWinInstallRunnerRegistered(false)
+#endif
 {
     if (!Manager::LoadResource("compiler.zip"))
         NotifyMissingFile("compiler.zip");
@@ -523,6 +526,17 @@ void CompilerGCC::OnAttach()
             Manager::Get()->GetLogManager()->Log(_("PluginMacInstallRunner registration failed"));
     }
 #endif
+
+#ifdef __WXMSW__
+    if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
+    {
+        m_pluginWinInstallRunnerRegistered = runnerManager->RegisterRunner(&m_pluginWinInstallRunner);
+        if (!m_pluginWinInstallRunnerRegistered)
+            Manager::Get()->GetLogManager()->Log(_("PluginWinInstallRunner registration failed"));
+    }
+    Manager::Get()->RegisterEventSink(cbEVT_APP_STARTUP_DONE,
+        new cbEventFunctor<CompilerGCC, CodeBlocksEvent>(this, &CompilerGCC::OnAppStartupDonePluginWinInstall));
+#endif
 }
 
 void CompilerGCC::OnRelease(bool appShutDown)
@@ -539,6 +553,15 @@ void CompilerGCC::OnRelease(bool appShutDown)
         if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
             runnerManager->UnregisterRunner(&m_pluginMacInstallRunner);
         m_pluginMacInstallRunnerRegistered = false;
+    }
+#endif
+
+#ifdef __WXMSW__
+    if (m_pluginWinInstallRunnerRegistered)
+    {
+        if (RunnerManager* runnerManager = Manager::Get()->GetRunnerManager())
+            runnerManager->UnregisterRunner(&m_pluginWinInstallRunner);
+        m_pluginWinInstallRunnerRegistered = false;
     }
 #endif
 
@@ -600,6 +623,14 @@ void CompilerGCC::OnRelease(bool appShutDown)
     wxArtProvider::Delete(m_pArtProvider);
     m_pArtProvider = nullptr;
 }
+
+#ifdef __WXMSW__
+void CompilerGCC::OnAppStartupDonePluginWinInstall(CodeBlocksEvent& event)
+{
+    PluginWinInstallRunner::OnApplicationStartupDone();
+    event.Skip();
+}
+#endif
 
 int CompilerGCC::Configure(cbProject* project, ProjectBuildTarget* target, wxWindow* parent)
 {
