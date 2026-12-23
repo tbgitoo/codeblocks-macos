@@ -456,6 +456,68 @@ Maintainer env per **`build_local.txt`** / README; single **`update.bat 33_64`**
 
 **Note:** Committed **`W2ToolTest.zip`** is regenerated from **`openfileslist.zip`** + manifest rename; maintainer **`regenerate-w2-tooltest-zip.bat STAGED_ROOT`** after **`manifest.xml`** edits.
 
+### 3.7.1 Pre-W3 investigation — native wxWidgets ZIP feasibility **(R)** — **2026-12-23**
+
+**Scope:** Experimental verification only (**not W3**). No production or wizard changes. Disposable harness under **`%TEMP%\cb_wxzip_feasibility\`** (`wx_zip_feasibility.cpp`, batch runners).
+
+#### Pipeline distinction **(R)**
+
+| Stage | Mechanism | ZIP role |
+|-------|-----------|----------|
+| **Resource ZIP** | `PluginName.zip` beside plugin data; `ReadManifestFile` → `wxFileSystem::OpenFile(actual + "#zip:manifest.xml")` + TiXml | Inner archive: root **`manifest.xml`** (+ optional extra files from manifest) |
+| **`.cbplugin` export** | `PluginManager::ExportPlugin` — `wxFileOutputStream` + **`wxZipOutputStream(out, 9)`**; `PutNextEntry(wxFileName(source).GetFullName())`; stream copy; optional `SetComment` | Outer bundle: flat entry names (`Plugin.dll`, `Plugin.zip`, icons, extra files) |
+| **`.cbplugin` install** | `InstallPlugin` → `ExtractFile(bundle, entry, dest)` same **`#zip:`** FS path; then **`ScanForPlugins` + `LoadAllPlugins`** (live load) **(S)** | Consumes outer bundle |
+| **Runtime load** | Scan `plugins\*.dll`; `RegisterPlugin` + manifest from resource ZIP | Consumes inner resource ZIP only |
+
+**`ExportPlugin` reuse for W3 resource zips:** Same **writer** primitives apply (`wxZipOutputStream` level **9**, flat `PutNextEntry` names). **`ExportPlugin` itself** is not callable for student builds (needs loaded `cbPlugin*` and export path dialog). A **small native helper** (console + `wxInitializer`, or wizard-invoked tool) duplicating the **inner** zip stanza is the practical reuse surface — not a call into `ExportPlugin`.
+
+#### Phase results **(R)**
+
+| Phase | Result |
+|-------|--------|
+| **A — ExportPlugin inspection** | Confirmed: max compression **9**; entries use **basename only** (archive root); mandatory DLL + resource `.zip` + optional PNGs + manifest-driven extras; install/read path uses **`ExtractFile` / `ReadManifestFile`** on **`#zip:`** URLs. |
+| **B — wx resource ZIP** | **`W2ToolTest.zip`** (408 B) with root **`manifest.xml`**, no Python/Info-ZIP/openfileslist clone — **PASS** |
+| **C — `wxFileSystem` manifest read** | **`#zip:manifest.xml`** after `wxZipFSHandler` + `FileNameToURL` — **PASS**; byte-identical to source (595 B). |
+| **D — Runtime load/attach/`Execute`** | Isolated **`--user-data-dir`**; wx-generated zip + compiled **`W2ToolTest.dll`**; markers in **`output33_64\codeblocks.log`**: **`W2_E2_PLUGIN_ATTACHED`**, **`W2_E2_START`**, **`W2_E2_EXECUTE_OK`**, **`W2_E2_EXECUTE_RC=0`** — **PASS** (`run_phase_d_clean.bat`, single CB instance; PID capture via WMI `CommandLine` filter). |
+| **E — Native `.cbplugin`** | **`W2ToolTest.cbplugin`**: root **`W2ToolTest.dll`** + **`W2ToolTest.zip`**; **`#zip:`** read of both entries — **PASS** |
+| **F — `InstallPlugin` E2E** | Fresh profile; **`startup.script`** → `InstallPlugin(cbplugin, false, false)`; extracted DLL/ZIP under user-local layout; live load; same execute markers + **`WXZIP_F_INSTALL_OK`** — **PASS** **2026-12-23** (records **`InstallPlugin`** live-load behaviour explicitly **(S)** §4.4). |
+
+#### Archive comparison **(R)**
+
+| Source | Size (approx.) | CB runtime |
+|--------|----------------|------------|
+| Shipped **`openfileslist.zip`** (Info-ZIP / `update.bat`) | 544 B | Reference layout |
+| W2 **Python** shell (`openfileslist.zip` clone) | 442 B | W2 gate **PASS** |
+| **wxWidgets** `wxZipOutputStream` (this test) | 408 B | **PASS** load + install |
+
+All three carry the same manifest semantics; wx-produced zips are **accepted** end-to-end on this host.
+
+#### External dependencies **(R)**
+
+| Approach | Build-time ZIP | Notes |
+|----------|----------------|--------|
+| Current wizard **`zip -j9`** **(S)** | Info-ZIP / FPC **`zip` on PATH** | Student-facing; already assumed in **§3.4** |
+| **wx helper** (this experiment) | **g++** + staged **`sdk/lib/libwxmsw33u.a`** + host DLLs on **`PATH`** | Maintainer/CI or bundled small exe; **no** Python/Info-ZIP for zips |
+| **`ExportPlugin`** | In-process only | Export UI, not wizard generation |
+
+#### Recommended W3 packaging architecture **(P)** — investigation outcome
+
+1. **Default:** Keep **`zip -j9 manifest.xml`** for resource archives; document **Info-ZIP** requirement (aligned with **`update.bat`**).
+2. **Optional hardening:** Ship or generate a **tiny wxZip helper** using the same pattern as **`ExportPlugin`** / this harness for **resource `.zip`** and optionally **`.cbplugin`** — removes Python from maintainer W2 path and avoids external ZIP for students who lack **`zip`**.
+3. **Do not** call **`ExportPlugin`** from the wizard; **do not** use **`InstallPlugin`** on **Run** **(P)** §3.7 / §4.
+4. **`PluginManager` / `wizard.script` / `update.bat`:** unchanged pending explicit W3 authorization.
+
+#### Remaining uncertainties **(OQ)**
+
+- Squirrel **`InstallPlugin`** binding always shows a **security confirmation** (`sc_globals.cpp`); automated CI must click **Yes** or use a future test-only bypass — not evaluated for student UX.
+- Concurrent **`--log-to-file`** instances share **`codeblocks.log`** under host CWD — harness must enforce **one staged CB** at a time (observed empty log / false FAIL when multiple PIDs).
+- wx ZIP helper **link model** (import lib + DLL runtime) for shipping beside wizard vs. compile-on-demand maintainer tool **(OQ5)**.
+- Whether wizard should emit **`.cbplugin`** on Build vs. only on Publish **(OQ)**.
+
+#### Files modified **(R)**
+
+- **`plans/versioning_plan_v4_11_1.md`** (this section only). **§3.7** W2 acceptance record unchanged. No repository source changes.
+
 ---
 
 ## 4. Plugin lifecycle **(S)** — Windows-relevant subset
