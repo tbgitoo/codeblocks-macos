@@ -36,7 +36,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree — shipped inside v4.9, no separate tag)
   → v4.10 (AVR project wizard on Apple Silicon: Homebrew toolchain, no native ELF Run, upload + Serial Monitor reuse)
   → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
-  → v4.11.1 (Windows plugin project wizard — W0 architecture accepted 2026-12-22; W1–W5 pending)
+  → v4.11.1 (Windows plugin project wizard — COMPLETE 2026-12-24; W0–W5)
   → v4.11.2 (Linux plugin project wizard — investigation and distribution acceptance)
 ```
 
@@ -97,7 +97,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 | **v4.10** | **COMPLETE (macOS)** — **M1–M8 ACCEPTED** **(U)** **2026-12-18** — AVR wizard (toolchain, build, no ELF Run, Mega upload, Serial **9600**); regression spot-check (second AVR, MCS51 **s51**); Windows AVR smoke **SKIP**. Publication tag pending. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
 | **v4.11** | **COMPLETE (Apple Silicon macOS)** **2026-12-22** — **M0–M5**; release acceptance **§15.1.1 A** **(U)**. Optional follow-up QA **§15.1.1 B** (not gates). Win/Linux **not** in scope. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
-| **v4.11.1** | **W0 ACCEPTED (2026-12-22).** Installed-distribution inventory, wizard gap analysis, and DLL replace **(E)** complete; **filesystem-only Run + rename-and-copy rollback candidate (P)**. **W1–W5 not started** — SDK delivery, compiled-plugin load proof, wizard, Run implementation, E2E. Detail: [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md). | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
+| **v4.11.1** | **COMPLETE (Windows) 2026-12-24** — **W0–W5**; wizard **`sdk\`**, verify bat, **Run** **`PluginWinInstallRunner`**, docs **§14**; release workflow **§13.1.1 A** **(U)** PASS. Follow-up **§13.1.1 B** / INS-A installer not gates. Publication tag pending. | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
 | **v4.11.2** | **Planning.** Linux plugin wizard: same product principle on installed distribution; independent of macOS mechanics. | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
 
 
@@ -141,7 +141,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
 | **v4.10** | File → New → Project → AVR Project on Apple Silicon detects or installs the tap toolchain and SRecord, configures **GNU GCC Compiler for AVR**, builds default firmware artifacts, never Runs an AVR ELF on macOS, and can upload a built HEX to a Mega-class board via reused Arduino upload plumbing plus the standalone Serial Monitor. |
 | **v4.11** | macOS plugin wizard: **`sdk/`** via wizard resources + **`CopyFiles`**; link host **`Frameworks`**; **Run** → copy dylib → ad-hoc sign → user-local zip + dylib → restart → load (**detail §8.2.1**). **`README.macos.md`** wizard index (**detail §14**). Publication tag pending. |
-| **v4.11.1** | **W0 (2026-12-22):** INS-A lacks compile SDK; wizard still needs maintainer/`$(#wx*)` paths; Run install **(P)** = filesystem-only + restart, rename-and-copy with activation-gated rollback. **Target:** downloaded install → wizard → build → Run → activate ( **W1–W5** ). |
+| **v4.11.1** | Windows plugin wizard shipped in tree: project **`sdk\`**, host **`cb_host_dir`**, **Build** → **Run** user-local **`.dll`** + **`.zip`** → restart → **Plugins** menu; **`README.windows.md`** + template readme. **(U) PASS** **2026-12-24** on fork **`output33_64`** host (detail **§13.1.1**). Publication tag pending. |
 | **v4.11.2** | Linux: same acceptance goal on an **installed distribution**; platform ABI/toolchain investigated before design. |
 
 

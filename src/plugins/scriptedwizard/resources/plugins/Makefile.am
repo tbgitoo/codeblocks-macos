@@ -4,7 +4,8 @@ dist_pkgdata_DATA = logo.png \
 		wizard.png \
 		wizard.xrc \
 		wizard.script \
-		README.macos.md
+		README.macos.md \
+		README.windows.md
 
 templatesdir = $(pkgdatadir)/templates
 

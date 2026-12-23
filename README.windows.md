@@ -183,6 +183,18 @@ Run:
 
 For debugging, there is also a development copy at `%REPO%\src\devel33_64\codeblocks.exe`, which keeps the debug symbols. `output33_64` is the smaller tree. Both use the `%APPDATA%\CodeBlocks` profile already used by other copies of Code::Blocks on the same user account.
 
+## Wizards
+
+Scripted wizards add projects, targets, or files you can **build** and **run** like any other Code::Blocks target unless a wizard’s own README says otherwise.
+
+### Plugin project (Windows)
+
+- [Code::Blocks plugin](src/plugins/scriptedwizard/resources/plugins/README.windows.md) — **v4.11.1**: in-project **`sdk\`**, host install link, **Run** user-local install and restart.
+
+### Other templates
+
+Other wizard templates in this tree may still reference maintainer paths or legacy wx targets on Windows. See each template’s resources under `src\plugins\scriptedwizard\resources\` when present.
+
 # Build the NSIS installer
 
 ## Installer build summary
