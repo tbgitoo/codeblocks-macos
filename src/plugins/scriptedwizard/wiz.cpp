@@ -471,6 +471,8 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
         Clear();
         return nullptr;
     }
+    caller.Finish(); // required before reusing Caller for GetCopyFilesOverwriteBatch (sc_utils.h SetupFunc)
+
     wxArrayString copyBatchPrefixes;
     const wxString *batchSpec = nullptr;
     if (caller.CallByNameAndReturn0(_SC("GetCopyFilesOverwriteBatch"), batchSpec))
@@ -579,10 +581,12 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
     bool result = false;
     if (!caller.CallByNameAndReturn1(_SC("SetupProject"), result, theproject))
     {
+        caller.Finish();
         scriptMgr->DisplayErrors(true);
         Clear();
         return nullptr;
     }
+    caller.Finish();
 
     if (!result)
     {

@@ -16,19 +16,24 @@ macosdir = $(pkgdatadir)/macos
 
 dist_macos_DATA = macos/verify-plugin-host-sdk.sh
 
+windir = $(pkgdatadir)/win
+
+dist_win_DATA = win/verify-plugin-host-sdk.bat
+
 EXTRA_DIST = generate-plugin-sdk-tree.sh \
 		generate-plugin-sdk-tree.bat \
 		generate-plugin-sdk-metadata.bat \
-		win/w1-plugin-sdk-offtree-verify.bat \
-		win/w2-plugin-sdk-runtime-verify.bat \
-		win/w2/W2ToolTest.cpp \
-		win/w2/W2ToolTest.h \
-		win/w2/manifest.xml \
-		win/w2/W2ToolTest.zip \
-		win/w2/w2-e2-startup.script \
-		win/w2/build_w2_tooltest_zip.py \
-		win/w2/regenerate-w2-tooltest-zip.bat \
-		win/w2-plugin-sdk-runtime-verify.bat
+		win/verify-plugin-host-sdk.bat \
+		win/maintainer/w1-plugin-sdk-offtree-verify.bat \
+		win/maintainer/w2-plugin-sdk-runtime-verify.bat \
+		win/maintainer/w3-plugin-wizard-contract-verify.bat \
+		win/maintainer/w2/W2ToolTest.cpp \
+		win/maintainer/w2/W2ToolTest.h \
+		win/maintainer/w2/manifest.xml \
+		win/maintainer/w2/W2ToolTest.zip \
+		win/maintainer/w2/w2-e2-startup.script \
+		win/maintainer/w2/build_w2_tooltest_zip.py \
+		win/maintainer/w2/regenerate-w2-tooltest-zip.bat
 
 PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
 PLUGIN_SDK_BUILDDIR = $(abs_builddir)/sdk
