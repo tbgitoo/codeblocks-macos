@@ -25,6 +25,10 @@ Makefile.in
 **/.cache
 **/compile_commands.json
 
+# W2 maintainer verify / batch accidents (see win/w2-plugin-sdk-runtime-verify.bat)
+/src/%WORK%/
+/src/w2-verify-out.txt
+
 # Local build output
 /packaging/windows/stage/
 /packaging/windows/stage-mingw/

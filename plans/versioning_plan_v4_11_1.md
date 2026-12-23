@@ -1,6 +1,6 @@
 # Code::Blocks v4.11.1 — Plugin project wizard (Windows)
 
-**Status: W0 ACCEPTED — 2026-12-22; W1 COMPLETE — 2026-12-22** (including metadata hash-order correction **§3.6.1**). **W2–W5 not started.** Depends on **v4.11** macOS delivery (**COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md)). Investigation findings below are **read-only** on the maintainer’s Windows machine unless tagged **(R)** or **(P)** architecture decision. **W0 acceptance does not mean the Windows plugin wizard works on an installed distribution today.**
+**Status: W0 ACCEPTED — 2026-12-22; W1 COMPLETE — 2026-12-22** (including metadata hash-order correction **§3.6.1**); **W2 COMPLETE — 2026-12-23** **(R)** **§3.7**. **W3–W5 not started.** Depends on **v4.11** macOS delivery (**COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md)). Investigation findings below are **read-only** on the maintainer’s Windows machine unless tagged **(R)** or **(P)** architecture decision. **W0 acceptance does not mean the Windows plugin wizard works on an installed distribution today.**
 
 **Guiding question:** what is the smallest reliable change so a user with an **installed Windows Code::Blocks** (no source checkout, no separate SDK install) can use **File → New → Project → Code::Blocks plugin** to get a project that **builds** a `.dll` linking the **same distribution’s** `codeblocks.dll` / wx **3.3** monolithic DLL, packages **`.cbplugin`**, optionally **user-local install**, and **activates** the plugin per Windows load rules?
 
@@ -53,7 +53,7 @@ Same as [versioning_plan_v4_11.md §1.2](versioning_plan_v4_11.md) with platform
 | **Platform gating** | `PLATFORM_MAC` paths in `wizard.script` | **(P)** Future work **`PLATFORM_MSW`**-gated **(S)** pattern; do not alter macOS paths **(P)**. |
 | **W2 runtime proof** | Shipped demo plugin **(S)** | **(P)** Must demonstrate a **genuinely compiled** Windows wizard-plugin **loads, attaches, and executes** on installed distribution; **autosave.dll surrogate does not satisfy W2** **(G)**. Custom **DLLLockProbe** compile-without-load **(§3.5)** → **W2** **(OQ)**. |
 
-### 1.4 Milestone gate (**W0–W1 complete; W2–W5 not started**)
+### 1.4 Milestone gate (**W0–W2 complete; W3–W5 not started**)
 
 ```text
 W0 Architecture + inventory (this doc) → W1 SDK resource / link layout → W2 Manual runtime proof
@@ -442,6 +442,20 @@ Maintainer env per **`build_local.txt`** / README; single **`update.bat 33_64`**
 - **Wizard host identity enforcement** (**OQ7**) — not part of W1.
 - **Optional** `w1-plugin-sdk-offtree-verify.bat` still uses PowerShell — not in **`update.bat`** chain.
 
+### 3.7 — W2 runtime feasibility gate **(R)** — **COMPLETE 2026-12-23**
+
+**Goal:** Compiled **`W2ToolTest`** from staged wizard SDK **loads, attaches, and `Execute()`** under **`output33_64\codeblocks.exe`**, isolated **`--user-data-dir`**, user-local DLL + zip (no autosave surrogate).
+
+| Item | Evidence |
+|------|----------|
+| Harness | **`win/w2-plugin-sdk-runtime-verify.bat`** — compile probe, isolated profile, **`startup.script`**, **`--log-to-file`** |
+| Plugin zip | **`win/w2/build_w2_tooltest_zip.py`** clones shipped **`openfileslist.zip`** layout (FPC **`zip -jqu9`** alone is **not** wx-parseable on this host) |
+| Host | **`src\output33_64\codeblocks.exe`** (staged tree); **`default.conf`** seeded from maintainer profile to skip compiler auto-detect |
+| Log markers | **`output33_64\codeblocks.log`**: **`W2_E2_PLUGIN_ATTACHED`**, **`W2_E2_START`**, **`W2_E2_EXECUTE_OK`**, **`W2_E2_EXECUTE_RC=0`** |
+| Automated run | **`w2-plugin-sdk-runtime-verify.bat output33_64`** exit **0** **2026-12-23** |
+
+**Note:** Committed **`W2ToolTest.zip`** is regenerated from **`openfileslist.zip`** + manifest rename; maintainer **`regenerate-w2-tooltest-zip.bat STAGED_ROOT`** after **`manifest.xml`** edits.
+
 ---
 
 ## 4. Plugin lifecycle **(S)** — Windows-relevant subset
@@ -622,7 +636,7 @@ Same as macOS **§10**: **`cbToolPlugin`**, `Execute()` shows message — visibi
 
 ---
 
-## 12. Implementation milestones **(W0–W5)** — **W0–W1 COMPLETE**; **W2–W5 not started**
+## 12. Implementation milestones **(W0–W5)** — **W0–W2 COMPLETE**; **W3–W5 not started**
 
 Sequential: **W0 → W1 → W2 → W3 → W4 → W5**. **Stop after W2** if runtime proof fails.
 
@@ -630,7 +644,7 @@ Sequential: **W0 → W1 → W2 → W3 → W4 → W5**. **Stop after W2** if runt
 |-----------|-----------|----------------|--------------|--------|
 | **W0** | Architecture + **INS** inventory **§3**; DLL replace **(E)** **§3.5–3.5.1**; sign off **§3.4** | **This document** | **Accepted 2026-12-22** — see **§3** sign-off table | **ACCEPTED (doc)** |
 | **W1** | Ship **`sdk/`** with Windows **`update.bat`** **§3.6** | `generate-plugin-sdk-tree.bat`; `generate-plugin-sdk-metadata.bat`; `update.bat`; `w1-plugin-sdk-offtree-verify.bat` | **§3.6.1** post-strip metadata; full artifact match + off-tree link **PASS** **(R)** **2026-12-22** | **COMPLETE** |
-| **W2** | **Runtime feasibility gate:** demonstrate a **wizard-built / genuinely compiled** plugin DLL (not **autosave** surrogate) **loads, attaches, and executes** (e.g. demo `Execute`) in **installed** `codeblocks.exe` after user-local install + restart | Manual / generated project **(OQ)** | Module path + attach evidence + **`Execute`** **(R)**; explain **DLLLockProbe** compile-without-load if still failing **(OQ)** | **Not started** |
+| **W2** | **Runtime feasibility gate:** demonstrate a **wizard-built / genuinely compiled** plugin DLL (not **autosave** surrogate) **loads, attaches, and executes** (e.g. demo `Execute`) in **installed** `codeblocks.exe` after user-local install + restart | **`w2-plugin-sdk-runtime-verify.bat`** + **`W2ToolTest`** **(S)** | **`W2_E2_*`** log markers; **`build_w2_tooltest_zip.py`** zip layout **(R)** **§3.7** | **COMPLETE 2026-12-23** |
 | **W3** | Wizard: **`CopyFiles`**, disk-only `sdk\`, host link to **install dir**, trim legacy targets | `wizard.script` MSW branch | Generated tree contract **(R)** | **Not started** |
 | **W4** | **Design and implement** filesystem-only **Run** install: transactional **rename-and-copy**, matching **ZIP**, artifact validation, **retained rollback until activation confirmed**, recovery on failure/interrupt, restart prompt, multi-instance policy **(P)** **§8.2 T7*** | **(OQ)** runner | User-local files only; no premature `.cbrollback` deletion **(R)** | **Not started** |
 | **W5** | **Verify** successful replacement **activation**, rollback after **failed** activation, **interrupted** install recovery, and ordinary **student E2E** workflow **§13**; `README.windows.md` plugin section | Docs + **(R)** runs | **(U)** checklist + transactional cases **(R)** | **Not started** |
@@ -707,7 +721,7 @@ Update [README.windows.md](../README.windows.md) with a **Wizards → Code::Bloc
 | Version | Platform | Status |
 |---------|----------|--------|
 | **v4.11** | macOS Apple Silicon | **COMPLETE** — [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
-| **v4.11.1** | **Windows** | **W0 ACCEPTED; W1 COMPLETE 2026-12-22** — **W2–W5 not started** (this document) |
+| **v4.11.1** | **Windows** | **W0 ACCEPTED; W1 COMPLETE 2026-12-22; W2 COMPLETE 2026-12-23** — **W3–W5 not started** (this document) |
 | **v4.11.2** | Linux | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
 
 ---
@@ -745,4 +759,4 @@ Record results under **§3.0** with date and install origin (official vs. fork b
 - [versioning_plan.md](versioning_plan.md) updated for **W0 ACCEPTED 2026-12-22**. Update again when v4.11.1 reaches **Complete (Windows)**.
 - Keep macOS acceptance history in [versioning_plan_v4_11.md](versioning_plan_v4_11.md) — do not duplicate **§8.2.1** signing detail here.
 - **No commit** required for W0 documentation-only delivery.
-- **W1** implementation opens per explicit user direction; **W2** gate remains mandatory before **Run** UX (**§12**).
+- **W2** **COMPLETE** **2026-12-23** — **W3+** only per explicit direction (**§12**).

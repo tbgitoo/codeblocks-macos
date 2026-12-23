@@ -1,0 +1,7 @@
+// Maintainer W2 runtime check (isolated --user-data-dir only).
+Log(_T("W2_E2_START"));
+local rc = ExecuteToolPlugin(_T("W2ToolTest"));
+if (rc == 0)
+    Log(_T("W2_E2_EXECUTE_RC=0"));
+else
+    Log(_T("W2_E2_EXECUTE_RC=nonzero"));

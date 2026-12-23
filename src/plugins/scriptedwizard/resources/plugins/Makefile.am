@@ -19,7 +19,16 @@ dist_macos_DATA = macos/verify-plugin-host-sdk.sh
 EXTRA_DIST = generate-plugin-sdk-tree.sh \
 		generate-plugin-sdk-tree.bat \
 		generate-plugin-sdk-metadata.bat \
-		win/w1-plugin-sdk-offtree-verify.bat
+		win/w1-plugin-sdk-offtree-verify.bat \
+		win/w2-plugin-sdk-runtime-verify.bat \
+		win/w2/W2ToolTest.cpp \
+		win/w2/W2ToolTest.h \
+		win/w2/manifest.xml \
+		win/w2/W2ToolTest.zip \
+		win/w2/w2-e2-startup.script \
+		win/w2/build_w2_tooltest_zip.py \
+		win/w2/regenerate-w2-tooltest-zip.bat \
+		win/w2-plugin-sdk-runtime-verify.bat
 
 PLUGIN_SDK_GENERATOR = $(abs_srcdir)/generate-plugin-sdk-tree.sh
 PLUGIN_SDK_BUILDDIR = $(abs_builddir)/sdk
