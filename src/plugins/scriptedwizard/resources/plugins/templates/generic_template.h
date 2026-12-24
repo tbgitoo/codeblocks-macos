@@ -18,6 +18,9 @@
 #endif
 
 #include <cbplugin.h> // for "class cbPlugin"
+[IF HAS_MENU]
+#include <menuitemsmanager.h>
+[ENDIF HAS_MENU]
 
 class [PLUGIN_NAME] : public cbPlugin
 {
@@ -62,7 +65,11 @@ class [PLUGIN_NAME] : public cbPlugin
           * just do nothing ;)
           * @param menuBar the wxMenuBar to create items in
           */
-        virtual void BuildMenu(wxMenuBar* menuBar)[IF HAS_MENU];[ELSE]{}[ENDIF HAS_MENU]
+[IF HAS_MENU]
+        virtual void BuildMenu(wxMenuBar* menuBar);
+[ELSE]
+        virtual void BuildMenu(wxMenuBar* menuBar) {}
+[ENDIF HAS_MENU]
 
         /** This method is called by Code::Blocks core modules (EditorManager,
           * ProjectManager etc) and is used by the plugin to add any menu
@@ -79,7 +86,11 @@ class [PLUGIN_NAME] : public cbPlugin
           * @param menu pointer to the popup menu
           * @param data pointer to FileTreeData object (to access/modify the file tree)
           */
-        virtual void BuildModuleMenu(const ModuleType type, wxMenu* menu, const FileTreeData* data = 0)[IF HAS_MODULE_MENU];[ELSE]{}[ENDIF HAS_MODULE_MENU]
+[IF HAS_MODULE_MENU]
+        virtual void BuildModuleMenu(const ModuleType type, wxMenu* menu, const FileTreeData* data = 0);
+[ELSE]
+        virtual void BuildModuleMenu(const ModuleType type, wxMenu* menu, const FileTreeData* data = 0) {}
+[ENDIF HAS_MODULE_MENU]
 
         /** This method is called by Code::Blocks and is used by the plugin
           * to add any toolbar items it needs on Code::Blocks's toolbar.\n
@@ -89,7 +100,11 @@ class [PLUGIN_NAME] : public cbPlugin
           * @param toolBar the wxToolBar to create items on
           * @return The plugin should return true if it needed the toolbar, false if not
           */
-        virtual bool BuildToolBar(wxToolBar* toolBar)[IF HAS_TOOLBAR];[ELSE]{ return false; }[ENDIF HAS_TOOLBAR]
+[IF HAS_TOOLBAR]
+        virtual bool BuildToolBar(wxToolBar* toolBar);
+[ELSE]
+        virtual bool BuildToolBar(wxToolBar* toolBar) { return false; }
+[ENDIF HAS_TOOLBAR]
     protected:
         /** Any descendent plugin should override this virtual method and
           * perform any necessary initialization. This method is called by
@@ -113,10 +128,20 @@ class [PLUGIN_NAME] : public cbPlugin
           *         behaviour is undefined...
           */
         virtual void OnRelease(bool appShutDown);
+[IF HAS_MENU]
+        void OnHelloDemoMenu(wxCommandEvent& event);
+        MenuItemsManager m_MenuItems;
+[ENDIF HAS_MENU]
+[IF HAS_MODULE_MENU]
+        void OnHelloDemoModuleMenu(wxCommandEvent& event);
+[ENDIF HAS_MODULE_MENU]
+[IF HAS_TOOLBAR]
+        void OnHelloDemoTool(wxCommandEvent& event);
+[ENDIF HAS_TOOLBAR]
 [IF NEED_EVENTS]
     private:
-        DECLARE_EVENT_TABLE();[ENDIF NEED_EVENTS]
+        DECLARE_EVENT_TABLE();
+[ENDIF NEED_EVENTS]
 };
 
 #endif // [GUARD_WORD]
-

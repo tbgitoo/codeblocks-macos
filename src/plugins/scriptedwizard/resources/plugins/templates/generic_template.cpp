@@ -1,6 +1,32 @@
 #include <sdk.h> // Code::Blocks SDK
 #include <configurationpanel.h>
 #include "[HEADER_FILENAME]"
+[IF HAS_TOOLBAR]
+#include <wx/artprov.h>
+[ENDIF HAS_TOOLBAR]
+
+namespace
+{
+[IF HAS_MENU]
+const int idHelloDemoMenu = wxNewId();
+[ENDIF HAS_MENU]
+[IF HAS_MODULE_MENU]
+const int idHelloDemoModuleMenu = wxNewId();
+[ENDIF HAS_MODULE_MENU]
+[IF HAS_TOOLBAR]
+const int idHelloDemoTool = wxNewId();
+[ENDIF HAS_TOOLBAR]
+
+void ShowGenericHello(const wxString& via)
+{
+    wxString message = _("Hello from ") + wxT("[PLUGIN_NAME]")
+                       + _(" (generic plugin demo via ") + via + wxT(").");
+    cbMessageBox(message,
+                 _("[PLUGIN_TITLE]"),
+                 wxOK | wxICON_INFORMATION,
+                 Manager::Get()->GetAppWindow());
+}
+} // namespace
 
 // Register the plugin with Code::Blocks.
 // We are using an anonymous namespace so we don't litter the global one.
@@ -10,10 +36,18 @@ namespace
 }
 
 [IF NEED_EVENTS]
-// events handling
 BEGIN_EVENT_TABLE([PLUGIN_NAME], cbPlugin)
-    // add any events you want to handle here
-END_EVENT_TABLE()[ENDIF NEED_EVENTS]
+[IF HAS_MENU]
+    EVT_MENU(idHelloDemoMenu, [PLUGIN_NAME]::OnHelloDemoMenu)
+[ENDIF HAS_MENU]
+[IF HAS_MODULE_MENU]
+    EVT_MENU(idHelloDemoModuleMenu, [PLUGIN_NAME]::OnHelloDemoModuleMenu)
+[ENDIF HAS_MODULE_MENU]
+[IF HAS_TOOLBAR]
+    EVT_TOOL(idHelloDemoTool, [PLUGIN_NAME]::OnHelloDemoTool)
+[ENDIF HAS_TOOLBAR]
+END_EVENT_TABLE()
+[ENDIF NEED_EVENTS]
 
 // constructor
 [PLUGIN_NAME]::[PLUGIN_NAME]()
@@ -34,49 +68,80 @@ END_EVENT_TABLE()[ENDIF NEED_EVENTS]
 
 void [PLUGIN_NAME]::OnAttach()
 {
-    // do whatever initialization you need for your plugin
-    // NOTE: after this function, the inherited member variable
-    // m_IsAttached will be TRUE...
-    // You should check for it in other functions, because if it
-    // is FALSE, it means that the application did *not* "load"
-    // (see: does not need) this plugin...
+    // NOTE: after this function, m_IsAttached will be TRUE.
 }
 
 void [PLUGIN_NAME]::OnRelease(bool appShutDown)
 {
-    // do de-initialization for your plugin
-    // if appShutDown is true, the plugin is unloaded because Code::Blocks is being shut down,
-    // which means you must not use any of the SDK Managers
-    // NOTE: after this function, the inherited member variable
-    // m_IsAttached will be FALSE...
+    (void)appShutDown;
+[IF HAS_MENU]
+    if (!appShutDown)
+        m_MenuItems.Clear();
+[ENDIF HAS_MENU]
 }
 [IF HAS_MENU]
+void [PLUGIN_NAME]::OnHelloDemoMenu(wxCommandEvent& event)
+{
+    (void)event;
+    if (!IsAttached())
+        return;
+    ShowGenericHello(_("main menu"));
+}
+
 void [PLUGIN_NAME]::BuildMenu(wxMenuBar* menuBar)
 {
-    //The application is offering its menubar for your plugin,
-    //to add any menu items you want...
-    //Append any items you need in the menu...
-    //NOTE: Be careful in here... The application's menubar is at your disposal.
-    NotImplemented(_T("[PLUGIN_NAME]::BuildMenu()"));
-}[ENDIF HAS_MENU]
+    (void)menuBar;
+    if (!IsAttached())
+        return;
+
+    const wxString path = _("&Plugins") + wxT("/[PLUGIN_NAME]/Hello demo");
+    if (m_MenuItems.CreateFromString(path, idHelloDemoMenu) != idHelloDemoMenu)
+    {
+        Manager::Get()->GetLogManager()->Log(
+            _("Could not create the generic plugin demo menu item."),
+            cltError);
+    }
+}
+[ENDIF HAS_MENU]
 [IF HAS_MODULE_MENU]
+void [PLUGIN_NAME]::OnHelloDemoModuleMenu(wxCommandEvent& event)
+{
+    (void)event;
+    if (!IsAttached())
+        return;
+    ShowGenericHello(_("project tree context menu"));
+}
+
 void [PLUGIN_NAME]::BuildModuleMenu(const ModuleType type, wxMenu* menu, const FileTreeData* data)
 {
-    //Some library module is ready to display a pop-up menu.
-    //Check the parameter \"type\" and see which module it is
-    //and append any items you need in the menu...
-    //TIP: for consistency, add a separator as the first item...
-    NotImplemented(_T("[PLUGIN_NAME]::BuildModuleMenu()"));
-}[ENDIF HAS_MODULE_MENU]
+    (void)data;
+    if (!IsAttached() || !menu || type != mtProjectManager)
+        return;
+
+    if (menu->GetMenuItemCount() > 0)
+        menu->AppendSeparator();
+
+    menu->Append(idHelloDemoModuleMenu, _("[PLUGIN_TITLE] hello demo"));
+}
+[ENDIF HAS_MODULE_MENU]
 [IF HAS_TOOLBAR]
+void [PLUGIN_NAME]::OnHelloDemoTool(wxCommandEvent& event)
+{
+    (void)event;
+    if (!IsAttached())
+        return;
+    ShowGenericHello(_("toolbar"));
+}
+
 bool [PLUGIN_NAME]::BuildToolBar(wxToolBar* toolBar)
 {
-    //The application is offering its toolbar for your plugin,
-    //to add any toolbar items you want...
-    //Append any items you need on the toolbar...
-    NotImplemented(_T("[PLUGIN_NAME]::BuildToolBar()"));
+    if (!IsAttached() || !toolBar)
+        return false;
 
-    // return true if you add toolbar items
-    return false;
-}[ENDIF HAS_TOOLBAR]
-
+    toolBar->AddTool(idHelloDemoTool,
+                     _("Hello demo"),
+                     wxArtProvider::GetBitmap(wxART_INFORMATION, wxART_TOOLBAR),
+                     _("Show generic plugin hello demo"));
+    return true;
+}
+[ENDIF HAS_TOOLBAR]

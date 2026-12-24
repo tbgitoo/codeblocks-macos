@@ -123,12 +123,26 @@ function OnLeave_PluginWinHostDir(fwd)
     return true;
 }
 
+PluginGenericMenuDefaulted <- false;
+
 // -----------------------------------------------------------------------------
 // entering plugin options page
 function OnEnter_PluginOptions(fwd)
 {
     // update options state
     OnClick_cmbPluginType();
+
+  // Generic plugin: default one menu hook so the demo is visible without extra clicks.
+  if (fwd && Wizard.GetComboboxSelection(_T("cmbPluginType")) == 0 && !PluginGenericMenuDefaulted)
+    {
+        local anyHook = Wizard.IsCheckboxChecked(_T("chkHasMenu"))
+                     || Wizard.IsCheckboxChecked(_T("chkHasModuleMenu"))
+                     || Wizard.IsCheckboxChecked(_T("chkHasToolbar"))
+                     || Wizard.IsCheckboxChecked(_T("chkHasConfig"));
+        if (!anyHook)
+            Wizard.CheckCheckbox(_T("chkHasMenu"), true);
+        PluginGenericMenuDefaulted = true;
+    }
 }
 
 // -----------------------------------------------------------------------------
@@ -159,6 +173,17 @@ function OnLeave_PluginOptions(fwd)
         PluginSettings.HasMenu = Wizard.IsCheckboxChecked(_T("chkHasMenu"));
         PluginSettings.HasModuleMenu = Wizard.IsCheckboxChecked(_T("chkHasModuleMenu"));
         PluginSettings.HasToolbar = Wizard.IsCheckboxChecked(_T("chkHasToolbar"));
+
+        // Generic with no UI hooks selected: use main-menu hello demo by default.
+        if (PluginSettings.Type == 0
+            && !PluginSettings.HasConfig
+            && !PluginSettings.HasMenu
+            && !PluginSettings.HasModuleMenu
+            && !PluginSettings.HasToolbar)
+        {
+            PluginSettings.HasMenu = true;
+            Wizard.CheckCheckbox(_T("chkHasMenu"), true);
+        }
 
         // check that essentials were filled in
         if (PluginSettings.Name.IsEmpty())
@@ -1076,14 +1101,14 @@ function GetTemplateFile(dot_ext)
 // substitute all plugin macros in <buffer>
 function SubstituteMacros(buffer)
 {
-    // handle [IF] / [ENDIF] pairs
-    buffer = HandleDirective(buffer, _T("HAS_CONFIGURE"), PluginSettings.HasConfig);
-    buffer = HandleDirective(buffer, _T("HAS_MENU"), PluginSettings.HasMenu);
-    buffer = HandleDirective(buffer, _T("HAS_MODULE_MENU"), PluginSettings.HasModuleMenu);
-    buffer = HandleDirective(buffer, _T("HAS_TOOLBAR"), PluginSettings.HasToolbar);
-    buffer = HandleDirective(buffer, _T("NEED_EVENTS"), PluginSettings.HasMenu ||
-                                                        PluginSettings.HasModuleMenu ||
-                                                        PluginSettings.HasToolbar);
+    // handle [IF] / [ENDIF] pairs (repeat: templates may contain several blocks per directive)
+    buffer = HandleDirectiveAll(buffer, _T("HAS_CONFIGURE"), PluginSettings.HasConfig);
+    buffer = HandleDirectiveAll(buffer, _T("HAS_MENU"), PluginSettings.HasMenu);
+    buffer = HandleDirectiveAll(buffer, _T("HAS_MODULE_MENU"), PluginSettings.HasModuleMenu);
+    buffer = HandleDirectiveAll(buffer, _T("HAS_TOOLBAR"), PluginSettings.HasToolbar);
+    buffer = HandleDirectiveAll(buffer, _T("NEED_EVENTS"), PluginSettings.HasMenu ||
+                                                          PluginSettings.HasModuleMenu ||
+                                                          PluginSettings.HasToolbar);
 
     // macros substitution
     buffer.Replace(_T("[PLUGIN_SDK_VERSION_MAJOR]"), _T("") + PLUGIN_SDK_VERSION_MAJOR);
@@ -1101,6 +1126,16 @@ function SubstituteMacros(buffer)
     buffer.Replace(_T("[HEADER_FILENAME]"), PluginSettings.Name + DOT_EXT_H);
     buffer.Replace(_T("[NOW]"), ReplaceMacros(_T("$(TODAY)")));
 
+    return buffer;
+}
+
+// -----------------------------------------------------------------------------
+// Apply HandleDirective until no matching [IF directive] block remains.
+function HandleDirectiveAll(buffer, directive, enabled)
+{
+    local dir_if = _T("[IF ") + directive + _T("]");
+    while (buffer.Find(dir_if) != -1)
+        buffer = HandleDirective(buffer, directive, enabled);
     return buffer;
 }
 
