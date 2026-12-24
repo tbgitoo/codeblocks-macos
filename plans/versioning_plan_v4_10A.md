@@ -1,6 +1,6 @@
 # Code::Blocks v4.10A — Circuit Playground Express in the Arduino project wizard
 
-**Status:** M1 COMPLETE; M2 macOS E2E PASS (CPX, Mega, offline Uno) **(U) 2026-12-24** — policy spot-checks B/D/E optional; M3 open. Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino CLI project wizard and Runner work from [versioning_plan_v4_4.md](versioning_plan_v4_4.md) and Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard documented in [versioning_plan_v4_10.md](versioning_plan_v4_10.md) (`avr-gcc` / `resources/avr/`).
+**Status:** **COMPLETE (macOS)** — M1–M3 **2026-12-24**; hardware **CPX / Mega / offline Uno** **(U)**; Win/Linux **static review only**. Publication **tag pending**. Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino CLI project wizard and Runner work from [versioning_plan_v4_4.md](versioning_plan_v4_4.md) and Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard documented in [versioning_plan_v4_10.md](versioning_plan_v4_10.md) (`avr-gcc` / `resources/avr/`).
 
 **Guiding question:** what is the smallest change to the **existing** **File → New → Project → Arduino project** wizard so a beginner can create, **Build**, and **Run**-upload firmware to an **Adafruit Circuit Playground Express (CPX)** on a installed Code::Blocks distribution — using the same `arduino-cli` workflow already proven for **Arduino Mega 2560** — without manual `sketch.yaml` edits, without a new wizard, and without regressing AVR Arduino boards?
 
@@ -346,6 +346,38 @@ Same as product brief §5: no new Runner, no UF2, no `arm-none-eabi-gcc` in Code
 
 **Dependencies:** M2 CPX **PASS**; Mega regression **PASS**.
 
+#### M3 cross-platform matrix **(S)+(R)** — 2026-12-24
+
+| Platform | Hardware E2E | Static / code review | Result |
+|----------|--------------|----------------------|--------|
+| **macOS** | CPX, Mega, offline Uno **(U)** | `wizard.script`, `ArduinoRunner`, `compiler_arduino-cli.xml` unchanged scope | **PASS** |
+| **Windows** | **Not tested** | Homebrew gated (`PLATFORM != PLATFORM_MAC`); `arduino-cli.exe` resolution; clean `cmd /c …` in `SetupProject` **(S)**; quoted `IO.Execute…` for core install | **No known regression** **(S)** |
+| **Linux** | **Not tested** | Same as Windows for toolchain; `rm -rf build` clean path; `AutoDetectCompiler("arduino-cli")` | **No known regression** **(S)** |
+
+**M3 acceptance:**
+
+| # | Criterion | Status |
+|---|-----------|--------|
+| 1 | Win/Linux script portability | **PASS** **(S)** static |
+| 2 | Arduino CLI discovery unchanged | **PASS** **(S)** |
+| 3 | Core not AVR-only | **PASS** **(U)+(S)** |
+| 4 | No Adafruit index for CPX claim | **PASS** **(U)** |
+| 5 | AVR Arduino supported | **PASS** **(U)** |
+| 6 | Docs: macOS verified; Win/Linux hardware not claimed | **PASS** — README + this plan |
+| 7 | Status **COMPLETE**; tag at release | **COMPLETE**; tag **pending** |
+
+**Suggested GitHub release notes (at tag time):**
+
+- Extend **Arduino project** wizard: FQBN-derived **`arduino:avr` / `arduino:samd`** core install.
+- **Circuit Playground Express** (`arduino:samd:adafruit_circuitplayground_m0`) verified on **macOS**.
+- **Arduino Mega** and **offline Uno** regression verified on **macOS**.
+- Build still uses `sketch.yaml` `default_fqbn` (no `--fqbn` on project build command).
+- Not universal Arduino board support; Windows/Linux CPX not hardware-tested.
+
+**Docs updated:** `arduino/README.macos.md`, `README.macos.md` index, [versioning_plan.md](versioning_plan.md).
+
+Policy spot-checks **B / D / E** deferred as non-gates per product owner **2026-12-24**.
+
 ---
 
 ## 7. AVR regression strategy
@@ -408,8 +440,8 @@ Same as product brief §5: no new Runner, no UF2, no `arm-none-eabi-gcc` in Code
 |----|--------|----------|
 | **OQ1** | **DECIDED** | Board selection policy **§4.0** (cases **A–E**): including explicit **Arduino Uno (offline project)** for zero detected boards; no silent Uno. |
 | **OQ2** | **DECIDED** | Invalid multi-board selection → **block** until corrected (**§4.0 D**). |
-| **OQ3** | **Open (implementation)** | Page id `ArduinoAvrCore` vs rename — **recommendation unchanged:** keep Squirrel page id if `OnLeave_*` bindings require it; change **all user-visible strings** to neutral “board core” wording. Resolve during M1 if scripted-wizard wiring is verified. |
-| **OQ4** | **Open (release process)** | **v4.10A** naming on product line — **recommendation unchanged:** wizard delta on v4.4 Arduino CLI runtime; tag when M3 complete. |
+| **OQ3** | **DECIDED (M1)** | Kept page id `ArduinoAvrCore`; user-visible copy is neutral “board core” / FQBN-driven. |
+| **OQ4** | **DECIDED** | **v4.10A** labels wizard delta on v4.4 runtime; tag when product owner publishes. |
 
 ---
 
@@ -420,10 +452,10 @@ Same as product brief §5: no new Runner, no UF2, no `arm-none-eabi-gcc` in Code
 | **M1** | **COMPLETE** — `arduino/wizard.script`; `wiz.cpp` `filefilters.h` include for plugin reopen |
 | **M2 CPX** | **PASS** **(U)** **2026-12-24** — see §6 M2 verification log |
 | **M2 AVR / offline** | **Mega + offline Uno PASS** **(U)** **2026-12-24**; policy **B/D/E** optional |
-| **M3** | **OPEN** — docs, cross-platform static review, release closure |
+| **M3** | **COMPLETE** **2026-12-24** — §6 M3 matrix; docs; release-note draft |
 
 ---
 
 ## 13. Document maintenance
 
-On M2/M3 progress, extend §6 verification log. On release, update [versioning_plan.md](versioning_plan.md) index row and tag when product owner tags.
+Tag **v4.10A** when publishing; paste §6 release-note bullets to GitHub. Optional later: policy **B/D/E** spot-checks, Win/Linux CPX hardware.

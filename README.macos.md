@@ -232,7 +232,7 @@ Scripted wizards add projects, targets, or files you can **build** and **run** l
 ### Embedded project wizards
 
 - [AVR Project](src/plugins/scriptedwizard/resources/avr/README.macos.md)
-- [Arduino project](src/plugins/scriptedwizard/resources/arduino/README.macos.md)
+- [Arduino project](src/plugins/scriptedwizard/resources/arduino/README.macos.md) — **v4.10A**: `arduino-cli` wizard; **Circuit Playground Express** + AVR Mega; cores from FQBN
 - [MCS51 Project](src/plugins/scriptedwizard/resources/mcs51/README.macos.md)
 
 ### File wizards
