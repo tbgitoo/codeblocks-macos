@@ -1,6 +1,6 @@
 # Code::Blocks v4.10B — Circuit Playground Express on Windows (Arduino project wizard)
 
-**Status: PLANNING ONLY — 2026-12-24.** **No implementation authorized.** Hardware E2E inside **Code::Blocks** on Windows is **not** claimed complete. macOS counterpart: **[versioning_plan_v4_10A.md](versioning_plan_v4_10A.md)** (**COMPLETE** on Apple Silicon). Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino wizard + Runner from [versioning_plan_v4_4.md](versioning_plan_v4_4.md); Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard ([versioning_plan_v4_10.md](versioning_plan_v4_10.md)).
+**Status: IMPLEMENTATION IN TREE — 2026-12-24; Windows M1 hardware E2E pending (R).** **§5.5** shipped in shared `wizard.script` + CPX template. Hardware E2E inside **Code::Blocks** on Windows is **not** claimed complete. macOS counterpart: **[versioning_plan_v4_10A.md](versioning_plan_v4_10A.md)** (**COMPLETE** on Apple Silicon). Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino wizard + Runner from [versioning_plan_v4_4.md](versioning_plan_v4_4.md); Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard ([versioning_plan_v4_10.md](versioning_plan_v4_10.md)).
 
 **Guiding question:** what is the smallest work required so a Windows user with **installed Code::Blocks** can use **File → New → Project → Arduino project** to create, **Build**, and **Run**-upload firmware to a **physical Adafruit Circuit Playground Express** using the **same** `arduino-cli` integration already proven on macOS **v4.10A** — without a new wizard, without regressing AVR boards, and without manual `sketch.yaml` editing in the normal workflow?
 
@@ -400,6 +400,7 @@ When **M1** passes:
 | **2026-12-24** | **§6.3** — NeoPixel **M1** **A7–A10**; standalone metrics **(U)**; separate Build/upload/physical recording |
 | **2026-12-24** | **§5.5** — when CPX FQBN selected, wizard generates **§6.3** NeoPixel **`.ino`**; **`files-template`** unchanged for AVR |
 | **2026-12-24** | CPX template includes **9600** serial **`Hello World`** (~1 s) for Serial Monitor **(A9s)**; aligned with **`files-template`** / mac **v4.10A** |
+| **2026-12-24** | **Fix:** `wizard.script` board list parser accepts **arduino-cli 0.31** top-level JSON array (not only `detected_ports`); **OnLeave** prefers fresh discovery over stale offline page |
 
 ## 14. Planning completion record **2026-12-24**
 
@@ -410,4 +411,6 @@ When **M1** passes:
 | Runner sufficiency | **Expected yes** **(S)+(U)** — verify **A8** on NeoPixel sketch |
 | Unresolved **(OQ)** | Whether current Windows **binary** shipped to users includes v4.10A commit; upload cwd/FQBN edge on Windows CLI 0.31.0 |
 
-**Implementation:** **not authorized** by this document.
+| **§5.5 implementation** | **Done** — `files-template-cpx-neopixel`, `ArduinoCpxFqbn`, `GetGeneratedFile` branch, `Makefile.am` |
+
+**M1 hardware on Windows:** still **(R)**.

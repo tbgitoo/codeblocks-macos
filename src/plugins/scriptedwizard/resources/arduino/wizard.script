@@ -20,6 +20,7 @@ ArduinoConnectedBoardDiscoveryFailureText <- _T("");
 
 // Offline AVR project (explicit user choice when no board is detected).
 ArduinoOfflineUnoFqbn <- _T("arduino:avr:uno");
+ArduinoCpxFqbn <- _T("arduino:samd:adafruit_circuitplayground_m0");
 ArduinoOfflineUnoDisplayLabel <- _T("Arduino Uno (offline project)");
 
 // ArduinoConnectedBoard page layout decided at BeginWizard().
@@ -549,31 +550,48 @@ function ArduinoDiscoverBoardsForWizard()
         return;
     }
 
-    // Find detected_ports array.
-    local dpNeedle = _T("\"detected_ports\":");
+    // arduino-cli 0.31+ often returns a top-level JSON array; older builds wrap entries in
+    // "detected_ports". Match ArduinoRunner.cpp / arduino_cli_shared.cpp parsing.
+    local dpArrayText = _T("");
+    local dpNeedle = _T("\"detected_ports\"");
     local dpAt = json.Find(dpNeedle);
-    if (dpAt == -1)
+    if (dpAt != -1)
     {
-        ArduinoConnectedBoardDiscoveryFailed = true;
-        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list output does not contain detected_ports.");
-        return;
+        local dpRest = json.Mid(dpAt + dpNeedle.Length(), json.Length() - (dpAt + dpNeedle.Length()));
+        local dpColonRel = dpRest.Find(_T(":"));
+        if (dpColonRel == -1)
+        {
+            ArduinoConnectedBoardDiscoveryFailed = true;
+            ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports has no ':' separator.");
+            return;
+        }
+        dpRest = dpRest.Mid(dpColonRel + 1, dpRest.Length() - (dpColonRel + 1));
+        local dpBracketRel = dpRest.Find(_T("["));
+        if (dpBracketRel == -1)
+        {
+            ArduinoConnectedBoardDiscoveryFailed = true;
+            ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports has no JSON array.");
+            return;
+        }
+        local dpArrayStart = dpAt + dpNeedle.Length() + dpColonRel + 1 + dpBracketRel;
+        dpArrayText = ArduinoJsonExtractArrayAt(json, dpArrayStart);
+    }
+    else
+    {
+        local bracketAt = json.Find(_T("["));
+        if (bracketAt == -1)
+        {
+            ArduinoConnectedBoardDiscoveryFailed = true;
+            ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list output does not contain detected_ports and no top-level JSON array was found.");
+            return;
+        }
+        dpArrayText = ArduinoJsonExtractArrayAt(json, bracketAt);
     }
 
-    local dpRest = json.Mid(dpAt + dpNeedle.Length(), json.Length() - (dpAt + dpNeedle.Length()));
-    local dpBracketRel = dpRest.Find(_T("["));
-    if (dpBracketRel == -1)
-    {
-        ArduinoConnectedBoardDiscoveryFailed = true;
-        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports has no JSON array.");
-        return;
-    }
-
-    local dpArrayStart = dpAt + dpNeedle.Length() + dpBracketRel;
-    local dpArrayText = ArduinoJsonExtractArrayAt(json, dpArrayStart);
     if (dpArrayText.IsEmpty())
     {
         ArduinoConnectedBoardDiscoveryFailed = true;
-        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list detected_ports JSON is malformed.");
+        ArduinoConnectedBoardDiscoveryFailureText = _("arduino-cli board list JSON array is malformed.");
         return;
     }
 
@@ -750,6 +768,23 @@ function OnLeave_ArduinoConnectedBoard(fwd)
 
     local candidatesCount = ArduinoConnectedCandidatesFqbn.GetCount();
 
+    // Fresh discovery wins over the page kind chosen at BeginWizard (CLI may have been
+    // unavailable or board list format differed before the toolchain step).
+    if (!ArduinoConnectedBoardDiscoveryFailed)
+    {
+        if (candidatesCount == 1)
+        {
+            ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(0);
+            return true;
+        }
+        if (candidatesCount > 1 && ArduinoConnectedBoardPageKind != _T("choice_multi"))
+        {
+            ShowError(_("Multiple Arduino boards are connected.\n\n") +
+                      _("Cancel this wizard and start a new Arduino project to choose a board from the list."));
+            return false;
+        }
+    }
+
     if (ArduinoConnectedBoardPageKind == _T("info_single"))
     {
         if (candidatesCount == 1)
@@ -829,6 +864,19 @@ function GetFilesDir()
     return _T("");
 }
 
+function ArduinoLoadSketchTemplate(resourcePath)
+{
+    local path = Wizard.FindTemplateFile(resourcePath);
+    local buffer = IO.ReadFileContents(path);
+
+    // GenerateFile() appends one EOL after the returned contents; strip trailing EOL(s)
+    // from the template so we end up with exactly one terminating newline.
+    while (buffer.Length() > 0 && (buffer.Right(1) == _T("\n") || buffer.Right(1) == _T("\r")))
+        buffer = buffer.Mid(0, buffer.Length() - 1);
+
+    return buffer;
+}
+
 function GetGeneratedFile(file_index)
 {
     local project_name = Wizard.GetProjectName();
@@ -836,14 +884,11 @@ function GetGeneratedFile(file_index)
     if (file_index == 0)
     {
         // Body comes from a resource template file (no string-literal .ino body).
-        local path = Wizard.FindTemplateFile(_T("arduino/files/files-template"));
-        local buffer = IO.ReadFileContents(path);
+        local templateRes = _T("arduino/files/files-template");
+        if (ArduinoSelectedFqbn == ArduinoCpxFqbn)
+            templateRes = _T("arduino/files/files-template-cpx-neopixel");
 
-        // GenerateFile() appends one EOL after the returned contents; strip trailing EOL(s)
-        // from the template so we end up with exactly one terminating newline.
-        while (buffer.Length() > 0 && (buffer.Right(1) == _T("\n") || buffer.Right(1) == _T("\r")))
-            buffer = buffer.Mid(0, buffer.Length() - 1);
-
+        local buffer = ArduinoLoadSketchTemplate(templateRes);
         return project_name + _T(".ino") + _T(";") + buffer;
     }
     else if (file_index == 1)

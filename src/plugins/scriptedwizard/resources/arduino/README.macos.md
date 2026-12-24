@@ -13,6 +13,8 @@ From **v4.10A**, the wizard supports **AVR and SAMD** boards discovered by **`ar
 
 Build uses `arduino-cli compile --build-path build --libraries libraries` with **`default_fqbn` in `sketch.yaml`** (no `--fqbn` on the project build command). Upload and **View → Arduino Serial Monitor** at **9600** baud match the sample sketch.
 
+When the selected FQBN is **Circuit Playground Express** (`arduino:samd:adafruit_circuitplayground_m0`), the generated `.ino` uses the NeoPixel ring demo plus periodic **`Hello World`** on serial (same **9600** baud smoke test as the default template). Other boards keep the Serial / `LED_BUILTIN` example. Install **Adafruit Circuit Playground** via `arduino-cli` before building CPX projects.
+
 **Not** the same wizard as **File → New → Project → AVR Project** (`avr-gcc` direct; see [AVR README](../avr/README.macos.md)).
 
 ## Prerequisites
