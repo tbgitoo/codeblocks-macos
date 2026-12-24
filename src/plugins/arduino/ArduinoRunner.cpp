@@ -8,6 +8,7 @@
 #include "ArduinoRunner.h"
 
 #include "ArduinoUploadMonitorCoordinator.h"
+#include "arduino_cli_shared.h"
 
 #include <tinyxml.h>
 
@@ -89,89 +90,6 @@ namespace
         EVT_PIPEDPROCESS_STDERR(idArduinoUploadProcess, ArduinoUploadEventHandler::OnArduinoUploadStderr)
         EVT_PIPEDPROCESS_TERMINATED(idArduinoUploadProcess, ArduinoUploadEventHandler::OnArduinoUploadTerminated)
     END_EVENT_TABLE()
-
-    struct ArduinoCliResolveResult
-    {
-        bool ok = false;
-        wxString exePath;
-        wxString error;
-    };
-
-    // Mirrors Compiler::IsValid() Program C candidate order for the configured
-    // compiler profile identified by compiler ID "arduino-cli".
-    ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
-    {
-        ArduinoCliResolveResult out;
-
-        Compiler* compiler = CompilerFactory::GetCompiler(_T("arduino-cli"));
-        if (!compiler)
-        {
-            out.error = _("Arduino CLI compiler profile is unavailable.");
-            return out;
-        }
-
-        const wxString programC = compiler->GetPrograms().C;
-        if (programC.IsEmpty())
-        {
-            out.error = _("Arduino CLI Program C is not configured.");
-            return out;
-        }
-
-        const wxString& masterPath = compiler->GetMasterPath();
-        if (masterPath.IsEmpty())
-        {
-            // Compiler::IsValid() treats this case as "still initializing", but
-            // a runner-resolver must map it to an actionable failure.
-            out.error = _("Arduino CLI compiler master path is unavailable.");
-            return out;
-        }
-
-        MacrosManager* macros = Manager::Get()->GetMacrosManager();
-        if (!macros)
-        {
-            out.error = _("Arduino CLI macro replacement is unavailable.");
-            return out;
-        }
-
-        wxString candidate;
-
-        // Candidate 1: <master>/bin/<programC>
-        candidate = masterPath + _T("/bin/") + programC;
-        macros->ReplaceMacros(candidate);
-        if (wxFileExists(candidate))
-        {
-            out.ok = true;
-            out.exePath = candidate;
-            return out;
-        }
-
-        // Candidate 2: <master>/<programC>
-        candidate = masterPath + _T("/") + programC;
-        macros->ReplaceMacros(candidate);
-        if (wxFileExists(candidate))
-        {
-            out.ok = true;
-            out.exePath = candidate;
-            return out;
-        }
-
-        // Candidate 3: <each-extra-path>/<programC> in configured order.
-        const wxArrayString& extraPaths = compiler->GetExtraPaths();
-        for (size_t i = 0; i < extraPaths.GetCount(); ++i)
-        {
-            candidate = extraPaths[i] + _T("/") + programC;
-            macros->ReplaceMacros(candidate);
-            if (wxFileExists(candidate))
-            {
-                out.ok = true;
-                out.exePath = candidate;
-                return out;
-            }
-        }
-
-        out.error = _("Configured Arduino CLI executable was not found.");
-        return out;
-    }
 
     struct ArduinoBoardCandidate
     {
@@ -363,51 +281,6 @@ namespace
             return false;
         }
 
-        return true;
-    }
-
-    static bool ExecuteArduinoBoardList(const wxString& cliExePath, wxString& jsonOut, wxString& errorOut)
-    {
-        jsonOut.clear();
-        errorOut.clear();
-
-        const wxString cmd = "\"" + cliExePath + "\" board list --format json";
-
-        wxArrayString output;
-        wxArrayString errors;
-        const int flags = wxEXEC_SYNC | wxEXEC_NOEVENTS;
-
-        // Capture stdout/stderr split by lines. We only require stdout to contain JSON.
-        (void)wxExecute(cmd, output, errors, flags);
-
-        wxString combined;
-        for (size_t i = 0; i < output.GetCount(); ++i)
-        {
-            combined += output[i];
-            combined += "\n";
-        }
-
-        if (combined.IsEmpty())
-        {
-            // Only fail when we truly have no captured JSON.
-            if (!errors.IsEmpty())
-            {
-                wxString combinedErr;
-                for (size_t i = 0; i < errors.GetCount(); ++i)
-                {
-                    combinedErr += errors[i];
-                    combinedErr += "\n";
-                }
-                errorOut = _("arduino-cli board list returned no output. ") + combinedErr;
-            }
-            else
-            {
-                errorOut = _("arduino-cli board list returned no output.");
-            }
-            return false;
-        }
-
-        jsonOut = combined;
         return true;
     }
 

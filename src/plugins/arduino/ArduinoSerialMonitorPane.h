@@ -69,6 +69,8 @@ private:
 
     std::function<void()> m_userDisconnectDuringUpload;
 
+    bool m_needsInitialPortRefresh = true;
+
     static constexpr size_t kDisplayCharLimit = 1048576;
 
     DECLARE_EVENT_TABLE()

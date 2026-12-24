@@ -7,6 +7,7 @@
 
 #include "arduino_cli_shared.h"
 
+#include "compiler.h"
 #include "compilerfactory.h"
 #include "configmanager.h"
 #include "manager.h"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <wx/filefn.h>
 #include <wx/process.h>
+#include <wx/utils.h>
 
 namespace
 {
@@ -144,6 +146,117 @@ namespace
 
         return wxEmptyString;
     }
+
+    static bool TryResolveArduinoCliFromCompiler(Compiler* compiler, ArduinoCliResolveResult& out)
+    {
+        out.ok = false;
+        out.exePath.clear();
+        out.error.clear();
+
+        if (!compiler)
+            return false;
+
+        const wxString programC = compiler->GetPrograms().C;
+        if (programC.IsEmpty())
+            return false;
+
+        const wxString masterPath = compiler->GetMasterPath();
+        if (masterPath.IsEmpty())
+            return false;
+
+        MacrosManager* macros = Manager::Get()->GetMacrosManager();
+        if (!macros)
+            return false;
+
+        auto tryCandidate = [&](const wxString& path) -> bool
+        {
+            if (path.IsEmpty() || !wxFileExists(path))
+                return false;
+            out.ok = true;
+            out.exePath = path;
+            return true;
+        };
+
+        wxString candidate;
+
+        candidate = masterPath + _T("/bin/") + programC;
+        macros->ReplaceMacros(candidate);
+        if (tryCandidate(candidate))
+            return true;
+
+        candidate = masterPath + _T("/") + programC;
+        macros->ReplaceMacros(candidate);
+        if (tryCandidate(candidate))
+            return true;
+
+#if defined(__WXMSW__)
+        if (!programC.Lower().EndsWith(wxT(".exe")))
+        {
+            candidate = masterPath + _T("/bin/") + programC + wxT(".exe");
+            macros->ReplaceMacros(candidate);
+            if (tryCandidate(candidate))
+                return true;
+
+            candidate = masterPath + _T("/") + programC + wxT(".exe");
+            macros->ReplaceMacros(candidate);
+            if (tryCandidate(candidate))
+                return true;
+        }
+#endif
+
+        const wxArrayString& extraPaths = compiler->GetExtraPaths();
+        for (size_t i = 0; i < extraPaths.GetCount(); ++i)
+        {
+            candidate = extraPaths[i] + _T("/") + programC;
+            macros->ReplaceMacros(candidate);
+            if (tryCandidate(candidate))
+                return true;
+#if defined(__WXMSW__)
+            if (!programC.Lower().EndsWith(wxT(".exe")))
+            {
+                candidate = extraPaths[i] + _T("/") + programC + wxT(".exe");
+                macros->ReplaceMacros(candidate);
+                if (tryCandidate(candidate))
+                    return true;
+            }
+#endif
+        }
+
+        return false;
+    }
+
+    static wxString FindArduinoCliOnPath()
+    {
+        wxString pathEnv;
+        if (!wxGetEnv(wxT("PATH"), &pathEnv))
+            pathEnv.clear();
+
+#if defined(__WXMSW__)
+        const wxChar* names[] = { wxT("arduino-cli.exe"), wxT("arduino-cli"), nullptr };
+#else
+        const wxChar* names[] = { wxT("arduino-cli"), nullptr };
+#endif
+        for (int n = 0; names[n]; ++n)
+        {
+            wxString full;
+            if (!pathEnv.IsEmpty() && wxFindFileInPath(&full, pathEnv, names[n]) && wxFileExists(full))
+                return full;
+        }
+
+#if !defined(__WXMSW__)
+        static const wxChar* kExtraBins[] = {
+            wxT("/opt/homebrew/bin/arduino-cli"),
+            wxT("/usr/local/bin/arduino-cli"),
+            nullptr
+        };
+        for (int i = 0; kExtraBins[i]; ++i)
+        {
+            if (wxFileExists(kExtraBins[i]))
+                return kExtraBins[i];
+        }
+#endif
+        return wxEmptyString;
+    }
 } // namespace
 
 ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
@@ -151,85 +264,40 @@ ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable()
     ArduinoCliResolveResult out;
 
     Compiler* compiler = CompilerFactory::GetCompiler(_T("arduino-cli"));
+    if (compiler && TryResolveArduinoCliFromCompiler(compiler, out))
+        return out;
+
+    if (compiler)
+    {
+        const wxString backupMaster = compiler->GetMasterPath();
+        const AutoDetectResult detect = compiler->AutoDetectInstallationDir();
+        if (detect == adrDetected && TryResolveArduinoCliFromCompiler(compiler, out))
+            return out;
+
+        if (!backupMaster.IsEmpty())
+            compiler->SetMasterPath(backupMaster);
+        else if (detect != adrDetected)
+            compiler->SetMasterPath(wxEmptyString);
+    }
+
+    const wxString pathExe = FindArduinoCliOnPath();
+    if (!pathExe.IsEmpty())
+    {
+        out.ok = true;
+        out.exePath = pathExe;
+        return out;
+    }
+
     if (!compiler)
     {
-        out.error = _("Arduino CLI compiler profile is unavailable.");
+        out.error = _("Arduino CLI was not found. Install arduino-cli (or add it to PATH) and ensure the CompilerGCC plugin is loaded.");
         return out;
     }
 
-    const wxString programC = compiler->GetPrograms().C;
-    if (programC.IsEmpty())
+    if (compiler->GetMasterPath().IsEmpty())
     {
-        out.error = _("Arduino CLI Program C is not configured.");
+        out.error = _("Arduino CLI master path is not configured. Open Settings → Compiler → Arduino CLI and run Auto-detect, or install arduino-cli on PATH.");
         return out;
-    }
-
-    const wxString& masterPath = compiler->GetMasterPath();
-    if (masterPath.IsEmpty())
-    {
-        out.error = _("Arduino CLI compiler master path is unavailable.");
-        return out;
-    }
-
-    MacrosManager* macros = Manager::Get()->GetMacrosManager();
-    if (!macros)
-    {
-        out.error = _("Arduino CLI macro replacement is unavailable.");
-        return out;
-    }
-
-    auto tryCandidate = [&](const wxString& path) -> bool
-    {
-        if (path.IsEmpty() || !wxFileExists(path))
-            return false;
-        out.ok = true;
-        out.exePath = path;
-        return true;
-    };
-
-    wxString candidate;
-
-    candidate = masterPath + _T("/bin/") + programC;
-    macros->ReplaceMacros(candidate);
-    if (tryCandidate(candidate))
-        return out;
-
-    candidate = masterPath + _T("/") + programC;
-    macros->ReplaceMacros(candidate);
-    if (tryCandidate(candidate))
-        return out;
-
-#if defined(__WXMSW__)
-    if (!programC.Lower().EndsWith(wxT(".exe")))
-    {
-        candidate = masterPath + _T("/bin/") + programC + wxT(".exe");
-        macros->ReplaceMacros(candidate);
-        if (tryCandidate(candidate))
-            return out;
-
-        candidate = masterPath + _T("/") + programC + wxT(".exe");
-        macros->ReplaceMacros(candidate);
-        if (tryCandidate(candidate))
-            return out;
-    }
-#endif
-
-    const wxArrayString& extraPaths = compiler->GetExtraPaths();
-    for (size_t i = 0; i < extraPaths.GetCount(); ++i)
-    {
-        candidate = extraPaths[i] + _T("/") + programC;
-        macros->ReplaceMacros(candidate);
-        if (tryCandidate(candidate))
-            return out;
-#if defined(__WXMSW__)
-        if (!programC.Lower().EndsWith(wxT(".exe")))
-        {
-            candidate = extraPaths[i] + _T("/") + programC + wxT(".exe");
-            macros->ReplaceMacros(candidate);
-            if (tryCandidate(candidate))
-                return out;
-        }
-#endif
     }
 
     out.error = _("Configured Arduino CLI executable was not found.");

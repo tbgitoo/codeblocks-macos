@@ -66,8 +66,6 @@ ArduinoSerialMonitorPane::ArduinoSerialMonitorPane(wxWindow* parent)
     PushEventHandler(&m_session);
     BuildUi();
     BindSessionCallbacks();
-    m_session.RefreshPortList();
-    RefreshPortChoices();
     UpdateConnectionUi();
 }
 
@@ -423,6 +421,13 @@ void ArduinoSerialMonitorPane::OnRecordingToggle(wxCommandEvent& event)
 
 void ArduinoSerialMonitorPane::OnIdle(wxIdleEvent& event)
 {
+    if (m_needsInitialPortRefresh)
+    {
+        m_session.RefreshPortList();
+        RefreshPortChoices();
+        m_needsInitialPortRefresh = false;
+    }
+
     m_session.PollProcess();
     event.Skip();
 }

@@ -16,7 +16,8 @@ struct ArduinoCliResolveResult
     wxString error;
 };
 
-/// Resolve the configured arduino-cli executable (arduino-cli compiler profile).
+/// Resolve arduino-cli for upload and Serial Monitor (compiler profile, auto-detect, then PATH).
+/// Independent of the active project or global compiler selection.
 ArduinoCliResolveResult ResolveConfiguredArduinoCliExecutable();
 
 #if defined(__WXMSW__)

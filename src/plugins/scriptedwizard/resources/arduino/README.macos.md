@@ -11,7 +11,7 @@ From **v4.10A**, the wizard supports **AVR and SAMD** boards discovered by **`ar
 | **Adafruit Circuit Playground Express** | `arduino:samd:adafruit_circuitplayground_m0` | `arduino:samd` |
 | **Arduino Mega / Mega 2560** | `arduino:avr:mega` | `arduino:avr` |
 
-Build uses `arduino-cli compile --build-path build --libraries libraries` with **`default_fqbn` in `sketch.yaml`** (no `--fqbn` on the project build command). Upload and **View → Arduino Serial Monitor** at **9600** baud match the sample sketch.
+Build uses `arduino-cli compile --build-path build --libraries libraries` with **`default_fqbn` in `sketch.yaml`** (no `--fqbn` on the project build command). Upload and **View → Arduino Serial Monitor** at **9600** baud match the sample sketch. The Serial Monitor resolves **`arduino-cli`** from the **Arduino CLI** compiler profile, auto-detect, or **PATH** — it does not depend on which compiler the active project uses.
 
 When the selected FQBN is **Circuit Playground Express** (`arduino:samd:adafruit_circuitplayground_m0`), the generated `.ino` uses the NeoPixel ring demo plus periodic **`Hello World`** on serial (same **9600** baud smoke test as the default template). Other boards keep the Serial / `LED_BUILTIN` example. On the board-core wizard step, Code::Blocks offers to install the **`Adafruit Circuit Playground`** library when it is missing (same Yes/No pattern as cores).
 
