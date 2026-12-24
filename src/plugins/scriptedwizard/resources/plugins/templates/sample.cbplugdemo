@@ -1,0 +1,10 @@
+# Code::Blocks MIME plugin demo (.cbplugdemo)
+#
+# This extension is reserved for demo MIME plugins created by the Code::Blocks plugin wizard.
+# It is not a public standard - use it only to try your handler without colliding with
+# common file types (.md, .json, etc.).
+#
+# After you build, install, and restart Code::Blocks:
+#   Add this file to any project, then double-click it in the project tree.
+#
+Hello from sample.cbplugdemo - opened by [PLUGIN_TITLE] ([PLUGIN_NAME]).

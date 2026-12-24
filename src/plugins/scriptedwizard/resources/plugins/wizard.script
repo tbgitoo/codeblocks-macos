@@ -257,6 +257,15 @@ function GetGeneratedFile(file_index)
         case 1: return PluginSettings.Name + DOT_EXT_CPP + _T(";") + GenerateSource();
         // manifest
         case 2: return _T("manifest") + DOT_EXT_XML + _T(";") + GenerateManifest();
+        // MIME demo only
+        case 3:
+            if (PluginSettings.Type == 2)
+                return _T("sample.cbplugdemo") + _T(";") + GenerateMimeDemoSample();
+            break;
+        case 4:
+            if (PluginSettings.Type == 2)
+                return _T("MIME_PLUGIN_DEMO.txt") + _T(";") + GenerateMimeDemoInstructions();
+            break;
     }
     return _T(""); // no more generated files
 }
@@ -1021,6 +1030,24 @@ function GenerateManifest()
     local path = Wizard.FindTemplateFile(_T("plugins/templates/manifest_template.xml"));
     local buffer = IO.ReadFileContents(path);
 
+    return SubstituteMacros(buffer);
+}
+
+// -----------------------------------------------------------------------------
+// MIME plugin: sample .cbplugdemo file for tree double-click testing
+function GenerateMimeDemoSample()
+{
+    local path = Wizard.FindTemplateFile(_T("plugins/templates/sample.cbplugdemo"));
+    local buffer = IO.ReadFileContents(path);
+    return SubstituteMacros(buffer);
+}
+
+// -----------------------------------------------------------------------------
+// MIME plugin: step-by-step demo instructions (plain text in the project)
+function GenerateMimeDemoInstructions()
+{
+    local path = Wizard.FindTemplateFile(_T("plugins/templates/MIME_PLUGIN_DEMO.txt"));
+    local buffer = IO.ReadFileContents(path);
     return SubstituteMacros(buffer);
 }
 

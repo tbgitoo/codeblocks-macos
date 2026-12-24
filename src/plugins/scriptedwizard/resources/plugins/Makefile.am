@@ -11,7 +11,9 @@ templatesdir = $(pkgdatadir)/templates
 
 dist_templates_DATA = $(srcdir)/templates/*.cpp \
 		 $(srcdir)/templates/*.h \
-		 $(srcdir)/templates/*.xml
+		 $(srcdir)/templates/*.xml \
+		 $(srcdir)/templates/*.cbplugdemo \
+		 $(srcdir)/templates/MIME_PLUGIN_DEMO.txt
 
 macosdir = $(pkgdatadir)/macos
 

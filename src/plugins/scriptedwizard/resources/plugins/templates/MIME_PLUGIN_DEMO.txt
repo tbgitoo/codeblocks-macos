@@ -1,0 +1,50 @@
+================================================================================
+  MIME plugin demo - .cbplugdemo files ([PLUGIN_TITLE] / [PLUGIN_NAME])
+================================================================================
+
+WHAT IT DOES
+------------
+Your plugin registers the fictional extension ".cbplugdemo". When Code::Blocks
+needs to open such a file from the project tree (not .c/.cpp/.h), it asks MIME
+plugins. This plugin claims ".cbplugdemo" and shows the file contents in a dialog.
+
+WHY .cbplugdemo?
+----------------
+It is intentionally uncommon so it will not clash with real project file types or
+the default MIME handler on Windows, macOS, or Linux.
+
+
+BEFORE YOU TEST
+---------------
+1. Build the plugin project (shared library / dylib / DLL).
+2. Install into your user profile:
+     macOS:   Build -> Run -> Yes (plugin wizard) after a successful build.
+     Windows: use the plugin wizard Run install when prompted.
+     Linux:   copy the .so into your user plugins folder (see Code::Blocks docs).
+3. Quit Code::Blocks completely and start it again (required so the new plugin is loaded).
+
+
+TRY THE DEMO
+------------
+1. Open any Code::Blocks project (or this plugin project).
+2. Project -> Add files... -> select "sample.cbplugdemo" from this project folder.
+3. In the project tree, double-click "sample.cbplugdemo".
+4. You should see a dialog with the text from the file.
+
+If you see "No handler registered for this type of file":
+  - Code::Blocks was not restarted after install, or the plugin failed to load
+    (check the log). Plugins are active by default unless you disabled this one
+    in Settings -> Plugins.
+
+If the default MIME handler runs instead:
+  - Another MIME plugin may be claiming the file; keep the ".cbplugdemo" extension.
+
+
+NEXT STEPS
+----------
+Edit [PLUGIN_NAME].cpp:
+  - CanHandleFile()   - change the extension or matching rules.
+  - OpenFile()        - replace the dialog with an editor, converter, etc.
+  - HandlesEverything() must stay false for a specialized handler.
+
+================================================================================

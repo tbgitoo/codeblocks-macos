@@ -2,6 +2,46 @@
 #include <configurationpanel.h>
 #include "[HEADER_FILENAME]"
 
+#include <wx/filename.h>
+
+// MIME demo: fictional ".cbplugdemo" extension (see MIME_PLUGIN_DEMO.txt in the project).
+
+namespace
+{
+const wxChar* const DemoFileExtension = wxT("cbplugdemo");
+
+const size_t MaxDemoDialogChars = 16000;
+
+bool HasDemoExtension(const wxString& filename)
+{
+    return wxFileName(filename).GetExt().CmpNoCase(DemoFileExtension) == 0;
+}
+
+wxString ReadTextFile(const wxString& path)
+{
+    wxFile file(path);
+    if (!file.IsOpened())
+        return wxEmptyString;
+
+    const wxFileOffset len = file.Length();
+    if (len <= 0)
+        return wxEmptyString;
+
+    const size_t nbytes = static_cast<size_t>(len);
+    wxCharBuffer buf(nbytes);
+    if (file.Read(buf.data(), nbytes) != nbytes)
+        return wxEmptyString;
+
+    // Demo files are ASCII; interpret bytes as UTF-8 so we never show Latin-1 mojibake.
+    const char* bytes = buf.data();
+    wxString data = wxString::FromUTF8(bytes, nbytes);
+    if (data.empty() && nbytes > 0)
+        data = wxString(bytes, wxConvLocal, nbytes);
+
+    return data;
+}
+} // namespace
+
 // Register the plugin with Code::Blocks.
 // We are using an anonymous namespace so we don't litter the global one.
 namespace
@@ -28,38 +68,67 @@ namespace
 
 void [PLUGIN_NAME]::OnAttach()
 {
-    // do whatever initialization you need for your plugin
-    // NOTE: after this function, the inherited member variable
-    // m_IsAttached will be TRUE...
-    // You should check for it in other functions, because if it
-    // is FALSE, it means that the application did *not* "load"
-    // (see: does not need) this plugin...
+    // NOTE: after this function, m_IsAttached is TRUE.
 }
 
 void [PLUGIN_NAME]::OnRelease(bool appShutDown)
 {
-    // do de-initialization for your plugin
-    // if appShutDown is true, the plugin is unloaded because Code::Blocks is being shut down,
-    // which means you must not use any of the SDK Managers
-    // NOTE: after this function, the inherited member variable
-    // m_IsAttached will be FALSE...
+    (void)appShutDown;
 }
 
 bool [PLUGIN_NAME]::CanHandleFile(const wxString& filename) const
 {
-    NotImplemented(_T("[PLUGIN_NAME]::CanHandleFile()"));
-    return false;
+    if (!IsAttached())
+        return false;
+
+    return HasDemoExtension(filename);
 }
 
 int [PLUGIN_NAME]::OpenFile(const wxString& filename)
 {
-    NotImplemented(_T("[PLUGIN_NAME]::OpenFile()"));
-    return -1;
+    if (!IsAttached())
+        return -1;
+
+    if (!HasDemoExtension(filename))
+        return -1;
+
+    wxFileName fn(filename);
+    if (!fn.FileExists())
+    {
+        cbMessageBox(_("The file does not exist:\n") + filename,
+                     _("[PLUGIN_TITLE]"),
+                     wxOK | wxICON_ERROR,
+                     Manager::Get()->GetAppWindow());
+        return -1;
+    }
+
+    wxString text = ReadTextFile(filename);
+    if (text.empty() && fn.GetSize() > 0)
+    {
+        cbMessageBox(_("Could not read the file:\n") + filename,
+                     _("[PLUGIN_TITLE]"),
+                     wxOK | wxICON_ERROR,
+                     Manager::Get()->GetAppWindow());
+        return -1;
+    }
+
+    if (text.length() > MaxDemoDialogChars)
+    {
+        text = text.Left(MaxDemoDialogChars)
+               + _("\n\n[... remainder omitted from dialog; file is larger than ")
+               + wxString::Format(_("%lu"), (unsigned long)MaxDemoDialogChars)
+               + _(" characters ...]");
+    }
+
+    cbMessageBox(text,
+                 _("[PLUGIN_TITLE]") + wxT(" - ") + fn.GetFullName(),
+                 wxOK | wxICON_INFORMATION,
+                 Manager::Get()->GetAppWindow());
+
+    return 0;
 }
 
 bool [PLUGIN_NAME]::HandlesEverything() const
 {
-    NotImplemented(_T("[PLUGIN_NAME]::HandlesEverything()"));
     return false;
 }
-
