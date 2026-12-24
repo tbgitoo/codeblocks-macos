@@ -38,6 +38,8 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
   → v4.11.1 (Windows plugin project wizard — COMPLETE 2026-12-24; W0–W5)
   → v4.11.2 (Linux plugin project wizard — investigation and distribution acceptance)
+  → v4.12 (macOS GDAL project wizard — Homebrew; W0 planning only)
+  → v4.12.1 (Windows GDAL project wizard — native MinGW stack; W0 planning complete)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -99,6 +101,8 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.11** | **COMPLETE (Apple Silicon macOS)** **2026-12-22** — **M0–M5**; release acceptance **§15.1.1 A** **(U)**. Optional follow-up QA **§15.1.1 B** (not gates). Win/Linux **not** in scope. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 | **v4.11.1** | **COMPLETE (Windows) 2026-12-24** — **W0–W5**; wizard **`sdk\`**, verify bat, **Run** **`PluginWinInstallRunner`**, docs **§14**; release workflow **§13.1.1 A** **(U)** PASS. Follow-up **§13.1.1 B** / INS-A installer not gates. Publication tag pending. | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
 | **v4.11.2** | **Planning.** Linux plugin wizard: same product principle on installed distribution; independent of macOS mechanics. | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
+| **v4.12** | **W0 planning only (2026-12-24).** macOS Apple Silicon GDAL wizard via **Homebrew**; shared fictional GeoJSON demo spec; detailed investigation **deferred** to Mac hardware. | [versioning_plan_v4_12.md](versioning_plan_v4_12.md) |
+| **v4.12.1** | **W0 investigation complete (planning, 2026-12-24).** Windows **MinGW-w64** native GDAL/PROJ/GEOS/SQLite stack under existing **WinGit/WinCMake/WinDep** composition; **W1–W5 not started**. | [versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md) |
 
 
 ### One-line outcomes
@@ -143,6 +147,8 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.11** | macOS plugin wizard: **`sdk/`** via wizard resources + **`CopyFiles`**; link host **`Frameworks`**; **Run** → copy dylib → ad-hoc sign → user-local zip + dylib → restart → load (**detail §8.2.1**). **`README.macos.md`** wizard index (**detail §14**). Publication tag pending. |
 | **v4.11.1** | Windows plugin wizard shipped in tree: project **`sdk\`**, host **`cb_host_dir`**, **Build** → **Run** user-local **`.dll`** + **`.zip`** → restart → **Plugins** menu; **`README.windows.md`** + template readme. **(U) PASS** **2026-12-24** on fork **`output33_64`** host (detail **§13.1.1**). Publication tag pending. |
 | **v4.11.2** | Linux: same acceptance goal on an **installed distribution**; platform ABI/toolchain investigated before design. |
+| **v4.12** | macOS: **File → New → Project → GDAL project** using **Homebrew gdal**, bundled fictional **GeoJSON**, **Build/Run** point-in-polygon demo; reuse install like OpenCV. |
+| **v4.12.1** | Windows: same demo via **pinned CMake builds** in `%LOCALAPPDATA%\codeblocks\`, composed like OGRE deps + FLTK; no GISInternals; first-use provision + reuse. |
 
 
 ---
