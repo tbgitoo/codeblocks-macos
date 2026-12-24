@@ -21,6 +21,8 @@ ArduinoConnectedBoardDiscoveryFailureText <- _T("");
 // Offline AVR project (explicit user choice when no board is detected).
 ArduinoOfflineUnoFqbn <- _T("arduino:avr:uno");
 ArduinoCpxFqbn <- _T("arduino:samd:adafruit_circuitplayground_m0");
+// Required by files-template-cpx-neopixel (#include <Adafruit_CircuitPlayground.h>).
+ArduinoCpxLibraryName <- _T("Adafruit Circuit Playground");
 ArduinoOfflineUnoDisplayLabel <- _T("Arduino Uno (offline project)");
 
 // ArduinoConnectedBoard page layout decided at BeginWizard().
@@ -210,6 +212,118 @@ function ArduinoRunCoreList()
     // Prepend error output when possible so the user sees diagnostics.
     local cmd = _T("\"") + ArduinoCliExecutable + _T("\" core list");
     return IO.ExecuteAndGetOutputAndError(cmd, true);
+}
+
+function ArduinoRunLibList()
+{
+    if (ArduinoCliExecutable.IsEmpty())
+        return _T("");
+
+    local cmd = _T("\"") + ArduinoCliExecutable + _T("\" lib list");
+    return IO.ExecuteAndGetOutputAndError(cmd, true);
+}
+
+function ArduinoLibListHasLibrary(libListOutput, libraryName)
+{
+    if (libListOutput.IsEmpty() || libraryName.IsEmpty())
+        return false;
+
+    local text = libListOutput;
+    local nameLen = libraryName.Length();
+
+    while (true)
+    {
+        local nl = text.Find(_T("\n"));
+        local line;
+        if (nl == -1)
+        {
+            line = text;
+            text = _T("");
+        }
+        else
+        {
+            line = text.Mid(0, nl);
+            text = text.Mid(nl + 1, text.Length() - (nl + 1));
+        }
+
+        while (line.Length() > 0 && (line.Left(1) == _T(" ") || line.Left(1) == _T("\t")))
+            line = line.Mid(1, line.Length() - 1);
+
+        if (line.Length() >= nameLen && line.Mid(0, nameLen) == libraryName)
+        {
+            if (line.Length() == nameLen)
+                return true;
+            local after = line.Mid(nameLen, 1);
+            if (after == _T(" ") || after == _T("\t"))
+                return true;
+        }
+
+        if (text.IsEmpty())
+            break;
+    }
+
+    return false;
+}
+
+function ArduinoEnsureCpxSketchLibraryInstalled()
+{
+    if (ArduinoCliExecutable.IsEmpty())
+    {
+        ShowError(_("Arduino CLI toolchain is not configured. Please complete the Arduino CLI toolchain step first."));
+        return false;
+    }
+
+    local listOutput = ArduinoRunLibList();
+    if (ArduinoLibListHasLibrary(listOutput, ArduinoCpxLibraryName))
+    {
+        ShowMessage(_("Arduino library \"") + ArduinoCpxLibraryName + _("\" is already installed."));
+        return true;
+    }
+
+    local choice = Message(
+        _("The Circuit Playground Express example sketch needs the Arduino library:\n\n") +
+        _("  \"") + ArduinoCpxLibraryName + _("\"\n\n") +
+        _("Code::Blocks can install it using Arduino CLI.\n\n") +
+        _("Commands to run:\n") +
+        _("  arduino-cli lib update-index\n") +
+        _("  arduino-cli lib install \"") + ArduinoCpxLibraryName + _("\"\n\n") +
+        _("Press Yes to install, or No to stay on this page."),
+        _("Install Arduino library"),
+        wxICON_QUESTION | wxYES_NO);
+
+    if (choice != wxID_YES)
+        return false;
+
+    local updateOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" lib update-index"), true);
+    local updateLower = updateOut.Lower();
+    if (updateLower.Find(_T("error")) != -1 || updateLower.Find(_T("fatal")) != -1)
+    {
+        ShowError(_("Failed to run \"arduino-cli lib update-index\".\n\n") + updateOut);
+        return false;
+    }
+
+    listOutput = ArduinoRunLibList();
+    if (ArduinoLibListHasLibrary(listOutput, ArduinoCpxLibraryName))
+    {
+        ShowMessage(_("Arduino library \"") + ArduinoCpxLibraryName + _("\" became available after update-index."));
+        return true;
+    }
+
+    local installOut = IO.ExecuteAndGetOutputAndError(
+        _T("\"") + ArduinoCliExecutable + _T("\" lib install \"") + ArduinoCpxLibraryName + _T("\""), true);
+    listOutput = ArduinoRunLibList();
+
+    if (ArduinoLibListHasLibrary(listOutput, ArduinoCpxLibraryName))
+    {
+        ShowMessage(_("Arduino library \"") + ArduinoCpxLibraryName + _("\" has been installed."));
+        return true;
+    }
+
+    ShowError(_("Failed to install Arduino library \"") + ArduinoCpxLibraryName + _("\".\n\n") +
+              _("update-index output:\n") + updateOut + _("\n\n") +
+              _("install output:\n") + installOut + _("\n\n") +
+              _("lib list output:\n") + listOutput);
+    return false;
 }
 
 function ArduinoCoreFromFqbn(fqbn)
@@ -856,7 +970,13 @@ function OnLeave_ArduinoAvrCore(fwd)
         return false;
     }
 
-    return ArduinoEnsureCoreInstalled(coreId, coreId);
+    if (!ArduinoEnsureCoreInstalled(coreId, coreId))
+        return false;
+
+    if (ArduinoSelectedFqbn == ArduinoCpxFqbn)
+        return ArduinoEnsureCpxSketchLibraryInstalled();
+
+    return true;
 }
 
 function GetFilesDir()
