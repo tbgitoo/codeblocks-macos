@@ -27,6 +27,11 @@
 #include <wx/filename.h>
 #include <wx/process.h>
 
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+
 #include "pluginwininstallrunner.h"
 
 #include "logmanager.h"
@@ -35,6 +40,45 @@
 namespace
 {
 const wxChar kPendingSuffix[] = wxT(".cbplugin_pending");
+
+wxString NormalizePathForFsOp(const wxString& path)
+{
+    wxFileName fn(path);
+    fn.Normalize(wxPATH_NORM_DOTS | wxPATH_NORM_TILDE | wxPATH_NORM_ABSOLUTE | wxPATH_NORM_ENV_VARS
+                 | wxPATH_NORM_SHORTCUT);
+    return fn.GetFullPath();
+}
+
+bool RemoveFileIfPresent(const wxString& path)
+{
+    const wxString norm = NormalizePathForFsOp(path);
+    if (!wxFileExists(norm))
+        return true;
+
+    ::SetFileAttributesW(norm.wc_str(), FILE_ATTRIBUTE_NORMAL);
+    return wxRemoveFile(norm);
+}
+
+bool MoveAsideComplete(const wxString& finalPath, const wxString& backupPath)
+{
+    return !wxFileExists(finalPath) && wxFileExists(backupPath);
+}
+
+bool TryRenameAside(const wxString& finalPath, const wxString& backupPath)
+{
+    if (wxRename(finalPath, backupPath))
+        return true;
+
+    if (MoveAsideComplete(finalPath, backupPath))
+        return true;
+
+    if (::MoveFileExW(finalPath.wc_str(),
+                      backupPath.wc_str(),
+                      MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
+        return true;
+
+    return MoveAsideComplete(finalPath, backupPath);
+}
 
 bool ExtensionNodeTrue(const cbProject* project,
                        const char* section,
@@ -143,19 +187,24 @@ bool RollbackPair(const wxString& finalPath, const wxString& backupPath, bool ha
     return !hadBackup;
 }
 
-bool MoveAsideExistingFile(const wxString& finalPath,
-                           const wxString& backupPath,
+bool MoveAsideExistingFile(const wxString& finalPathIn,
+                           const wxString& backupPathIn,
                            wxString* errorMessage,
                            const wxString& what)
 {
-    wxRemoveFile(backupPath);
+    const wxString finalPath = NormalizePathForFsOp(finalPathIn);
+    const wxString backupPath = NormalizePathForFsOp(backupPathIn);
+
     if (!wxFileExists(finalPath))
         return true;
 
-    if (wxRename(finalPath, backupPath))
+    RemoveFileIfPresent(backupPath);
+    if (TryRenameAside(finalPath, backupPath))
         return true;
 
-    if (wxCopyFile(finalPath, backupPath, true) && wxRemoveFile(finalPath))
+    // Stale .cbrollback from a prior generation can block MOVEFILE_REPLACE_EXISTING paths.
+    RemoveFileIfPresent(backupPath);
+    if (TryRenameAside(finalPath, backupPath))
         return true;
 
     if (errorMessage)
@@ -495,9 +544,14 @@ bool PluginWinInstallRunner::InstallUserLocalPlugin(const wxString& srcDll,
     const wxString bakDll = dstDll + wxT(".cbrollback");
     const wxString bakZip = dstZip + wxT(".cbrollback");
 
-    wxRemoveFile(PendingMarkerPath(dataDir, basename));
-    wxRemoveFile(bakDll);
-    wxRemoveFile(bakZip);
+    if (!wxFileExists(dstDll) && wxFileExists(bakDll))
+        RestoreFromRollback(dstDll, bakDll);
+    if (!wxFileExists(dstZip) && wxFileExists(bakZip))
+        RestoreFromRollback(dstZip, bakZip);
+
+    RemoveFileIfPresent(PendingMarkerPath(dataDir, basename));
+    RemoveFileIfPresent(bakDll);
+    RemoveFileIfPresent(bakZip);
 
     bool hadDll = false;
     bool hadZip = false;
