@@ -35,6 +35,19 @@ After restart, tool plugins appear under **Plugins** (and **Help → Plugins** f
 
 Typical loop: **Build** → **Run** → **Yes** → restart → use the menu entry → edit → **Build** → **Run** → **Yes** → restart again.
 
+## Which files appear in the project tree
+
+| On disk | In **Management → Projects** tree | Typical editor tab on reopen |
+|---------|-----------------------------------|------------------------------|
+| **`sdk/`** | No (includes only) | No |
+| **`macos/verify-plugin-host-sdk.sh`** | No (pre-build runs it by path) | No |
+| **`Name.cpp` / `Name.h`** | Yes | **Yes** — primary sources |
+| **`manifest.xml`** | Yes | Only if you had it open last session |
+
+Reopening tabs is **not** required for the build. Code::Blocks restores editors from **`Name.cbp.layout`** when **Settings → Environment → General settings → On project load** is **Open files that were open in last session** (default). Close tabs you do not need once; or set **Do not open any files** if you prefer an empty editor.
+
+Right after **File → New → Project → Code::Blocks plugin**, the wizard opens **`Name.cpp`** only.
+
 ## Generated plugin demos
 
 The wizard is meant to produce **small but working** samples for every option you can turn on—not empty stubs. See repository **[versioning_plan_v4_11.md §10](../../../../../../plans/versioning_plan_v4_11.md)** for the full matrix. In short:

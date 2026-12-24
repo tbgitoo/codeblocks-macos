@@ -646,6 +646,14 @@ CompileTargetBase* Wiz::RunProjectWizard(wxString* pFilename)
         if (wxFileExists(mainFile))
             Manager::Get()->GetEditorManager()->Open(mainFile);
     }
+    else if (m_LaunchIndex >= 0 && m_Wizards[m_LaunchIndex].script == _T("plugins/wizard.script"))
+    {
+        wxFileName pluginMain(theproject->GetFilename());
+        pluginMain.SetExt(FileFilters::CPP_EXT);
+        const wxString mainCpp = pluginMain.GetFullPath();
+        if (wxFileExists(mainCpp))
+            Manager::Get()->GetEditorManager()->Open(mainCpp);
+    }
     return theproject;
 }
 
@@ -893,11 +901,13 @@ namespace
 
     // wx arrimpl/listimpl/thrimpl live in the include tree for #include only; never compile
     // them into macOS plugin projects (WXUSINGDLL — threading is in the host wx dylibs).
-    // macOS plugin wizard: SDK/wx are on disk for includes only — not ~800 <Unit> entries (slow reload,
-    // "open all project files" opens every header).
+    // Plugin wizard: sdk/ (and macos/ / win/ helpers) stay on disk for includes and build steps,
+    // not as <Unit> entries — avoids slow reload and opening verify scripts or thousands of headers.
     bool MacPluginSdkCopiedFileSkipProjectUnit(const wxString& destSubdirUnderProject)
     {
-        return destSubdirUnderProject == wxT("sdk");
+        return destSubdirUnderProject == wxT("sdk")
+            || destSubdirUnderProject == wxT("macos")
+            || destSubdirUnderProject == wxT("win");
     }
 
     bool MacPluginSdkCopiedFileShouldNotCompile(const wxString& relToProject,
