@@ -47,8 +47,11 @@ void [PLUGIN_NAME]::OnRelease(bool appShutDown)
 
 int [PLUGIN_NAME]::Execute()
 {
-    // do your magic ;)
-    NotImplemented(_T("[PLUGIN_NAME]::Execute()"));
-    return -1;
+    cbMessageBox(
+        _T("Hello from [PLUGIN_NAME]!"),
+        _T("[PLUGIN_TITLE]"),
+        wxOK | wxICON_INFORMATION,
+        Manager::Get()->GetAppWindow());
+    return 0;
 }
 
