@@ -125,55 +125,10 @@ bool EnsureDirectory(const wxString& dirPath, wxString* errorMessage, const wxSt
     return false;
 }
 
-bool RollbackPair(const wxString& finalPath, const wxString& backupPath, bool hadBackup)
-{
-    if (wxFileExists(finalPath))
-        wxRemoveFile(finalPath);
-    if (hadBackup && wxFileExists(backupPath))
-    {
-        if (wxRename(backupPath, finalPath))
-            return true;
-        if (wxCopyFile(backupPath, finalPath, true))
-        {
-            wxRemoveFile(backupPath);
-            return true;
-        }
-        return false;
-    }
-    return !hadBackup;
-}
-
-bool MoveAsideExistingFile(const wxString& finalPath,
-                           const wxString& backupPath,
-                           wxString* errorMessage,
-                           const wxString& what)
-{
-    wxRemoveFile(backupPath);
-    if (!wxFileExists(finalPath))
-        return true;
-
-    if (wxRename(finalPath, backupPath))
-        return true;
-
-    if (wxCopyFile(finalPath, backupPath, true) && wxRemoveFile(finalPath))
-        return true;
-
-    if (errorMessage)
-    {
-        errorMessage->Printf(_("%s\nCould not move aside:\n  %s\n(%s)"),
-                             what,
-                             finalPath,
-                             wxSysErrorMsg());
-    }
-    return false;
-}
-
-bool InstallFileCopy(const wxString& srcPath,
-                     const wxString& finalPath,
-                     bool* hadPrevious,
-                     const wxString& backupPath,
-                     wxString* errorMessage,
-                     const wxString& what)
+bool CopyFileOverwrite(const wxString& srcPath,
+                       const wxString& dstPath,
+                       wxString* errorMessage,
+                       const wxString& what)
 {
     if (!wxFileExists(srcPath))
     {
@@ -182,20 +137,14 @@ bool InstallFileCopy(const wxString& srcPath,
         return false;
     }
 
-    *hadPrevious = wxFileExists(finalPath);
-    if (*hadPrevious && !MoveAsideExistingFile(finalPath, backupPath, errorMessage, what))
-        return false;
-
-    if (!wxCopyFile(srcPath, finalPath, true))
+    if (!wxCopyFile(srcPath, dstPath, true))
     {
-        if (*hadPrevious)
-            RollbackPair(finalPath, backupPath, true);
         if (errorMessage)
         {
             errorMessage->Printf(_("%s\nFrom:\n  %s\nTo:\n  %s\n(%s)"),
                                  what,
                                  srcPath,
-                                 finalPath,
+                                 dstPath,
                                  wxSysErrorMsg());
         }
         return false;
@@ -299,20 +248,11 @@ bool PluginMacInstallRunner::InstallUserLocalPlugin(const wxString& srcDylib,
     const wxString dstDylib = UnixFilename(pluginDir + wxFILE_SEP_PATH + basename
                                            + FileFilters::DYNAMICLIB_DOT_EXT);
     const wxString dstZip = UnixFilename(dataDir + wxFILE_SEP_PATH + basename + wxT(".zip"));
-    const wxString bakDylib = dstDylib + wxT(".cbrollback");
-    const wxString bakZip = dstZip + wxT(".cbrollback");
 
-    wxRemoveFile(bakDylib);
-    wxRemoveFile(bakZip);
-
-    bool hadDylib = false;
-    bool hadZip = false;
-    if (!InstallFileCopy(srcDylib,
-                         dstDylib,
-                         &hadDylib,
-                         bakDylib,
-                         errorMessage,
-                         _("Could not install plugin dylib.")))
+    if (!CopyFileOverwrite(srcDylib,
+                           dstDylib,
+                           errorMessage,
+                           _("Could not install plugin dylib.")))
     {
         return false;
     }
@@ -320,24 +260,17 @@ bool PluginMacInstallRunner::InstallUserLocalPlugin(const wxString& srcDylib,
     if (!AdHocSignDylib(dstDylib, errorMessage))
     {
         wxRemoveFile(dstDylib);
-        RollbackPair(dstDylib, bakDylib, hadDylib);
         return false;
     }
 
-    if (!InstallFileCopy(srcZip,
-                         dstZip,
-                         &hadZip,
-                         bakZip,
-                         errorMessage,
-                         _("Could not install plugin manifest zip.")))
+    if (!CopyFileOverwrite(srcZip,
+                           dstZip,
+                           errorMessage,
+                           _("Could not install plugin manifest zip.")))
     {
         wxRemoveFile(dstDylib);
-        RollbackPair(dstDylib, bakDylib, hadDylib);
         return false;
     }
-
-    wxRemoveFile(bakDylib);
-    wxRemoveFile(bakZip);
 
     if (!wxFileExists(dstDylib) || !wxFileExists(dstZip))
     {
