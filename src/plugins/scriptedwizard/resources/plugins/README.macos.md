@@ -35,6 +35,18 @@ After restart, tool plugins appear under **Plugins** (and **Help → Plugins** f
 
 Typical loop: **Build** → **Run** → **Yes** → restart → use the menu entry → edit → **Build** → **Run** → **Yes** → restart again.
 
+## Generated plugin demos
+
+The wizard is meant to produce **small but working** samples for every option you can turn on—not empty stubs. See repository **[versioning_plan_v4_11.md §10](../../../../../../plans/versioning_plan_v4_11.md)** for the full matrix. In short:
+
+| Wizard choice | What to try after restart |
+|---------------|---------------------------|
+| **Tool** | **Plugins** → your tool → hello message box |
+| **Generic** | **Hello demo** on each hook you enabled (main menu, project-tree menu, and/or toolbar; main menu is defaulted if you pick no hooks) |
+| **MIME** | Double-click **`sample.cbplugdemo`** in the project tree (see **`MIME_PLUGIN_DEMO.txt`**) |
+| **Project wizard** | **File → New** entry from your plugin → creates a hello console **`.cbp`** |
+| **Provides configuration dialog** | **Settings → Environment** and **Project → Properties** → plugin tab → **Demo checked** (stored in plugin config; see plan **§10.3**) |
+
 ## Troubleshooting
 
 - **verify-plugin-host-sdk failed** — Host app and project **`sdk/`** came from different builds; use a matching **`CodeBlocks.app`** or refresh **`sdk/`**.

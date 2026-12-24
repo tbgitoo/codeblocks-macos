@@ -570,9 +570,55 @@ v4.11 **does not** ship Win/Linux plugin-wizard acceptance. Existing upstream-st
 
 ---
 
-## 10. Minimal demo plugin **(P)**
+## 10. Wizard template demos **(P)**
 
-**`cbToolPlugin`** with `Execute()` showing a fixed string (e.g. `Hello from MyPlugin`). Acceptance: visible **after restart** following Run install — **§15**.
+**Product intent:** A first-time plugin author should get a **working, visible** sample for **every facet the wizard exposes**—plugin **kind**, optional **UI hooks**, and optional **configuration**—not empty bodies, `NotImplemented` stubs, or silent no-ops. Demos stay **elementary** (one message box, one checkbox, one fictional file extension) but must be **exercisable** after **Build → Run → restart** without editing generated code (**§4** step 7, **§15**).
+
+**Implementation home:** `src/plugins/scriptedwizard/resources/plugins/templates/*`, conditional blocks in `wizard.script` (`HandleDirectiveAll`, `GenerateSource`, MIME sample generation). Reinstall wizard assets via **`make install`** / app bundle **(§14)** after template changes; existing student projects must be regenerated or merged manually.
+
+### 10.1 Plugin kind (type combobox)
+
+| Wizard index | Kind | Base class | Elementary demo (always in template) |
+|--------------|------|------------|----------------------------------------|
+| **0** | Generic | `cbPlugin` | See **§10.2** — at least one UI hook is enabled by default if the author selects nothing **(S)** `wizard.script` `OnEnter_PluginOptions` / `OnLeave_PluginOptions`. |
+| **1** | Tool | `cbToolPlugin` | **`Execute()`** → `cbMessageBox` hello (`tool_template.cpp`). Invoked from **Plugins** menu / tool list after install. |
+| **2** | MIME handler | `cbPlugin` + file hooks | Registers fictional extension **`.cbplugdemo`**; **`OpenFile`** shows hello plus file contents (`mime_template.cpp`). Ships **`sample.cbplugdemo`** and **`MIME_PLUGIN_DEMO.txt`**. |
+| **3** | Project wizard | `cbPlugin` + `ScriptingHook` | **`GetCount()`** / **`Launch()`** create a minimal **Hello world** console **`.cbp`** (`wizard_template.cpp`) — no multi-page wizard UI in the sample. |
+
+### 10.2 Generic — optional UI hooks **(Plugin options page)**
+
+When type **Generic** is selected, the author can tick **Creates menu entries**, **Creates module menu entries**, and **Creates toolbar entries** (`chkHasMenu`, `chkHasModuleMenu`, `chkHasToolbar`). Each selected hook gets a small **Hello demo** (`generic_template.cpp` / `.h`):
+
+| Option | Where to try it after restart |
+|--------|-------------------------------|
+| Main menu | **Plugins → … → Hello demo** (`MenuItemsManager`) |
+| Module menu | Project tree **right-click** → hello entry (`mtProjectManager`) |
+| Toolbar | Main toolbar **Hello demo** button |
+
+If the author leaves **all** UI hooks off (and does not enable configuration), the wizard **forces main menu** on so the generic kind still has one visible path **(S)**.
+
+### 10.3 Configuration — optional **Provides configuration dialog**
+
+When **`chkHasConfig`** is set (disabled for **wizard** type only **(S)**):
+
+| Surface | Demo behaviour | Persistence |
+|---------|----------------|-------------|
+| **Settings → Environment** | Panel titled `[PLUGIN_TITLE]`; checkbox **Demo checked** | `ConfigManager` namespace `[PLUGIN_NAME]`, key `/demo_checked` |
+| **Project → Properties** (plugin tab) | Same checkbox **Demo checked**, per active **`.cbp`** | `ConfigManager` keyed by project fingerprint (`plugin_config_demo.cpp` appended by `GenerateSource`) |
+
+**Constraint (P):** Generated **off-tree** `.dylib` plugins must **not** call TinyXML on `cbProject::GetExtensionsNode()` from plugin code (host/plugin TinyXML boundary); the project-tab demo therefore uses **ConfigManager**, not `<Extensions>` in the `.cbp`. Production plugins built **in-tree** (contrib) may still use extensions the way **EnvVars** does **(S)**.
+
+### 10.4 Acceptance (demo coverage)
+
+| Check | Pass criterion **(U)** |
+|-------|-------------------------|
+| Tool project | After restart, run tool → message box |
+| Generic project | Every **enabled** hook shows hello; default generic project shows main menu without extra wizard clicks |
+| MIME project | Double-click **`sample.cbplugdemo`** in tree → dialog with hello + file text |
+| Wizard project | **File → New → …** entry runs → folder/name prompts → new console project builds |
+| Config enabled | Environment and project property tabs show checkbox; **OK** persists and reloads without crash |
+
+**Non-goals:** polished UX, localization beyond `_()` markers, or teaching advanced SDK topics—the demos exist so authors can **see which API fired** before replacing sample code.
 
 ---
 
@@ -700,7 +746,7 @@ Dynamic load: `wxDynamicLibrary` via `LibLoader::LoadLibrary` (`L108–L122`). R
 
 ### 12.3 Plugin types **(S)**
 
-Wizard `PluginSettings.Type`: generic (0), tool (1), mime (2), wizard (3). Tool plugins expose **`Execute()`** — simplest **visible** demo (menu/tool invocation).
+Wizard `PluginSettings.Type`: generic (0), tool (1), mime (2), wizard (3). **Intended visible demos per kind and option** are defined in **§10** (not only tool `Execute()`).
 
 ### 12.4 Core implementation files **(S)**
 

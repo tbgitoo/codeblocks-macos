@@ -710,9 +710,11 @@ Plus **`zip -j9 Plugin.zip manifest.xml`** in `SetupTarget` **(S)** L542.
 
 ---
 
-## 10. Minimal demo plugin **(P)**
+## 10. Wizard template demos **(P)**
 
-Same as macOS **§10**: **`cbToolPlugin`**, `Execute()` shows message — visibility after **restart** following Run install **(R)**.
+Cross-platform **product intent** and per-mode demo matrix: [versioning_plan_v4_11.md §10](versioning_plan_v4_11.md) (plugin **kind**, generic **menu / module menu / toolbar** hooks, **configuration** environment + project tabs, MIME **`.cbplugdemo`**, wizard **Launch** hello project).
+
+**Windows v4.11.1 scope:** acceptance still requires at least one **visible** path after **restart** (**§13** step 6)—historically **`cbToolPlugin`** `Execute()` and **W2ToolTest** **§3.7**; generated **tool** templates match **§10** tool row. Generic / MIME / configuration demos ship in the **same templates** as macOS **(S)**; full **§10** matrix **(U)** on Windows is recommended when validating throwaway wizard projects beyond **plug5**–**plug7**, not a separate W-milestone.
 
 ---
 
