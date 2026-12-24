@@ -6,7 +6,8 @@ WHAT IT DOES
 ------------
 Your plugin registers the fictional extension ".cbplugdemo". When Code::Blocks
 needs to open such a file from the project tree (not .c/.cpp/.h), it asks MIME
-plugins. This plugin claims ".cbplugdemo" and shows the file contents in a dialog.
+plugins. This plugin claims ".cbplugdemo" and shows a dialog with a message from the
+plugin code (plugin title/name and filename) plus any text stored in the file.
 
 WHY .cbplugdemo?
 ----------------
@@ -29,7 +30,8 @@ TRY THE DEMO
 1. Open any Code::Blocks project (or this plugin project).
 2. Project -> Add files... -> select "sample.cbplugdemo" from this project folder.
 3. In the project tree, double-click "sample.cbplugdemo".
-4. You should see a dialog with the text from the file.
+4. You should see a dialog: a "Hello from ... opened by ..." line from the plugin,
+   followed by the sample file body.
 
 If you see "No handler registered for this type of file":
   - Code::Blocks was not restarted after install, or the plugin failed to load

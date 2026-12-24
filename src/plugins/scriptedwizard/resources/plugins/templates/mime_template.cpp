@@ -102,8 +102,8 @@ int [PLUGIN_NAME]::OpenFile(const wxString& filename)
         return -1;
     }
 
-    wxString text = ReadTextFile(filename);
-    if (text.empty() && fn.GetSize() > 0)
+    wxString fileText = ReadTextFile(filename);
+    if (fileText.empty() && fn.GetSize() > 0)
     {
         cbMessageBox(_("Could not read the file:\n") + filename,
                      _("[PLUGIN_TITLE]"),
@@ -112,15 +112,25 @@ int [PLUGIN_NAME]::OpenFile(const wxString& filename)
         return -1;
     }
 
-    if (text.length() > MaxDemoDialogChars)
+    wxString message = _("Hello from ") + fn.GetFullName()
+                       + _(" - opened by ") + _("[PLUGIN_TITLE]")
+                       + wxT(" (") + wxT("[PLUGIN_NAME]") + wxT(").");
+
+    fileText.Trim(true).Trim(false);
+    if (!fileText.empty())
     {
-        text = text.Left(MaxDemoDialogChars)
-               + _("\n\n[... remainder omitted from dialog; file is larger than ")
-               + wxString::Format(_("%lu"), (unsigned long)MaxDemoDialogChars)
-               + _(" characters ...]");
+        message << _("\n\n") << fileText;
     }
 
-    cbMessageBox(text,
+    if (message.length() > MaxDemoDialogChars)
+    {
+        message = message.Left(MaxDemoDialogChars)
+                  + _("\n\n[... remainder omitted from dialog; file is larger than ")
+                  + wxString::Format(_("%lu"), (unsigned long)MaxDemoDialogChars)
+                  + _(" characters ...]");
+    }
+
+    cbMessageBox(message,
                  _("[PLUGIN_TITLE]") + wxT(" - ") + fn.GetFullName(),
                  wxOK | wxICON_INFORMATION,
                  Manager::Get()->GetAppWindow());
