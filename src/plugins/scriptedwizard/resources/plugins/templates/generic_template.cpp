@@ -1,5 +1,6 @@
 #include <sdk.h> // Code::Blocks SDK
 #include <configurationpanel.h>
+#include <logmanager.h>
 #include "[HEADER_FILENAME]"
 [IF HAS_TOOLBAR]
 #include <wx/artprov.h>
@@ -97,9 +98,8 @@ void [PLUGIN_NAME]::BuildMenu(wxMenuBar* menuBar)
     const wxString path = _("&Plugins") + wxT("/[PLUGIN_NAME]/Hello demo");
     if (m_MenuItems.CreateFromString(path, idHelloDemoMenu) != idHelloDemoMenu)
     {
-        Manager::Get()->GetLogManager()->Log(
-            _("Could not create the generic plugin demo menu item."),
-            cltError);
+        if (LogManager* log = Manager::Get()->GetLogManager())
+            log->LogError(_("Could not create the generic plugin demo menu item."));
     }
 }
 [ENDIF HAS_MENU]
