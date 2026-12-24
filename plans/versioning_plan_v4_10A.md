@@ -1,6 +1,6 @@
 # Code::Blocks v4.10A — Circuit Playground Express in the Arduino project wizard
 
-**Status: PLANNING FINALIZED — Milestone 1 ready; implementation not authorized until separately approved.** Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino CLI project wizard and Runner work from [versioning_plan_v4_4.md](versioning_plan_v4_4.md) and Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard documented in [versioning_plan_v4_10.md](versioning_plan_v4_10.md) (`avr-gcc` / `resources/avr/`).
+**Status:** M1 COMPLETE; M2 macOS E2E PASS (CPX, Mega, offline Uno) **(U) 2026-12-24** — policy spot-checks B/D/E optional; M3 open. Index: [versioning_plan.md](versioning_plan.md). **Depends on:** Arduino CLI project wizard and Runner work from [versioning_plan_v4_4.md](versioning_plan_v4_4.md) and Serial Monitor from [versioning_plan_v4_4_1.md](versioning_plan_v4_4_1.md). **Does not modify** the separate **AVR Project** wizard documented in [versioning_plan_v4_10.md](versioning_plan_v4_10.md) (`avr-gcc` / `resources/avr/`).
 
 **Guiding question:** what is the smallest change to the **existing** **File → New → Project → Arduino project** wizard so a beginner can create, **Build**, and **Run**-upload firmware to an **Adafruit Circuit Playground Express (CPX)** on a installed Code::Blocks distribution — using the same `arduino-cli` workflow already proven for **Arduino Mega 2560** — without manual `sketch.yaml` edits, without a new wizard, and without regressing AVR Arduino boards?
 
@@ -259,6 +259,57 @@ Same as product brief §5: no new Runner, no UF2, no `arm-none-eabi-gcc` in Code
 
 **Dependencies:** M1 complete.
 
+#### M2 verification log **(U)** — 2026-12-24
+
+**Host:** Code::Blocks **SVN** build from `codeblocks-macos` (user `make install` workflow). **Hardware:** Adafruit Circuit Playground Express, Apple Silicon Mac. **Project:** `ada` under `~/Documents/Mathis/test_arduino/ada/`. **§4.2 changes:** none.
+
+| Step | Evidence | Result |
+|------|----------|--------|
+| Wizard — single board **§4.0 A** | Board page: `/dev/cu.usbmodem101 - Adafruit Circuit Playground Express - arduino:samd:adafruit_circuitplayground_m0` (auto-selected) | **PASS** |
+| Wizard — board core | Dialog: `Arduino core arduino:samd is already installed.` | **PASS** |
+| `sketch.yaml` | `default_fqbn: arduino:samd:adafruit_circuitplayground_m0` | **PASS** |
+| Build command | `arduino-cli compile --build-path build --libraries libraries` (no `--fqbn`) | **PASS** |
+| Build | 11824 bytes (4%) program; 2452 bytes (7%) globals; maxima **262144 / 32768** (SAMD21); exit **0**, ~3 s | **PASS** |
+| Upload (Run) | 11824 bytes written; verify OK; CPU reset; port `/dev/cu.usbmodem101`; exit **0** | **PASS** |
+| On-device | Serial Monitor **9600**: `Hello World` from `ada.ino` / wizard template | **PASS** |
+| Notes | macOS **CPLAYBOOT** “disk not ejected” notification after reset — expected; not a defect | — |
+
+**M2 acceptance criteria (partial):**
+
+| # | Criterion | Status |
+|---|-----------|--------|
+| 1 | CPX E2E macOS | **PASS** **(U)** |
+| 2 | Compile without `--fqbn` (via `sketch.yaml`) | **PASS** **(U)** |
+| 3 | Physical CPX runs firmware | **PASS** **(U)** |
+| 4 | Mega E2E | **PASS** **(U)** |
+| 5 | Offline Uno **§4.0 C** | **PASS** **(U)** |
+| 6 | No manual `arduino-cli` in IDE flow | **PASS** **(U)** |
+| 7 | Distribution-only (no source tree) | **SKIP** — validated on **source-built** IDE; re-check on installed `.app` optional |
+| 8 | No Runner/compiler/`SetupProject` change | **PASS** **(U)** |
+
+**M1 board-policy spot-checks:** **C** exercised **(U)** (offline Uno). **B**, **D**, **E** still optional.
+
+#### M2 AVR regression log **(U)** — 2026-12-24 (Mega)
+
+**Project:** `ard` under `~/Documents/Mathis/test_arduino/ard/`. **Hardware:** Arduino Mega or Mega 2560.
+
+| Step | Evidence | Result |
+|------|----------|--------|
+| Wizard — single board **§4.0 A** | `/dev/cu.usbmodem1101 - Arduino Mega or Mega 2560 - arduino:avr:mega` (auto-selected) | **PASS** |
+| `sketch.yaml` | `default_fqbn: arduino:avr:mega` | **PASS** |
+| Build / upload | `arduino-cli` upload from `ard/build` to `/dev/cu.usbmodem1101`; exit **0** | **PASS** |
+| On-device | Serial Monitor **9600**: `Hello World` (Mega) | **PASS** |
+| AVR core path | FQBN `arduino:avr:*` → wizard uses **`arduino:avr`** core step (same session flow as pre–v4.10A Mega) | **PASS** **(U)** |
+
+#### M2 offline Uno log **(U)** — 2026-12-24
+
+**Project:** `uno` under `~/Documents/Mathis/test_arduino/uno/`. **Path:** wizard **§4.0 C** — no connected board; user explicitly chose **Arduino Uno (offline project)**.
+
+| Step | Evidence | Result |
+|------|----------|--------|
+| `sketch.yaml` | `default_fqbn: arduino:avr:uno` | **PASS** |
+| Workflow | Offline project created without silent FQBN substitution | **PASS** **(U)** |
+
 ---
 
 ### Milestone 3 — Cross-platform verification and release closure **(R)**
@@ -362,22 +413,17 @@ Same as product brief §5: no new Runner, no UF2, no `arm-none-eabi-gcc` in Code
 
 ---
 
-## 12. Readiness for implementation
+## 12. Implementation and validation status
 
-| Criterion | Status |
+| Milestone | Status |
 |-----------|--------|
-| Modification surface identified | **Yes** — `arduino/wizard.script` |
-| Runner/compiler excluded with escape hatch | **Yes** — §4.2 |
-| Verified CPX CLI baseline | **Yes** — §2 **(U)** |
-| Milestones + acceptance tests | **Yes** — §6 |
-| OQ1/OQ2 product decisions | **Resolved** — §4.0, §11 |
-| Board selection policy documented | **Yes** — §4.0 |
-| M2 sketch.yaml / no-`--fqbn` test defined | **Yes** — §6 M2 |
-
-**Milestone 1 is ready for implementation** (page reorder, FQBN-derived core, §4.0 board policy). Separate product authorization is still required before coding; this plan update does **not** authorize implementation.
+| **M1** | **COMPLETE** — `arduino/wizard.script`; `wiz.cpp` `filefilters.h` include for plugin reopen |
+| **M2 CPX** | **PASS** **(U)** **2026-12-24** — see §6 M2 verification log |
+| **M2 AVR / offline** | **Mega + offline Uno PASS** **(U)** **2026-12-24**; policy **B/D/E** optional |
+| **M3** | **OPEN** — docs, cross-platform static review, release closure |
 
 ---
 
 ## 13. Document maintenance
 
-When implementation starts, update **Status** at top; append **(U)** tables under M2/M3 with dates and host app build ids. On release, add tag to [versioning_plan.md](versioning_plan.md) and one-line outcome.
+On M2/M3 progress, extend §6 verification log. On release, update [versioning_plan.md](versioning_plan.md) index row and tag when product owner tags.

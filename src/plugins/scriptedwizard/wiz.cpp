@@ -9,6 +9,8 @@
 
 #include <sdk.h>
 
+#include <filefilters.h>
+
 #include <map>
 
 #ifndef CB_PRECOMP

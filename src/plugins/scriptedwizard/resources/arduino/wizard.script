@@ -12,11 +12,22 @@ ArduinoCliExecutable <- _T("");   // Resolved from ArduinoCliMaster
 
 // Arduino board selection (M5).
 // This selection only feeds the persistent build identity (sketch.yaml default_fqbn).
-ArduinoSelectedFqbn <- _T("arduino:avr:uno");
+ArduinoSelectedFqbn <- _T("");
 ArduinoConnectedCandidatesFqbn <- wxArrayString();      // parallel array: index -> chosen fqbn
 ArduinoConnectedCandidatesDisplay <- wxArrayString();  // parallel array: index -> user-facing display string
 ArduinoConnectedBoardDiscoveryFailed <- false;
 ArduinoConnectedBoardDiscoveryFailureText <- _T("");
+
+// Offline AVR project (explicit user choice when no board is detected).
+ArduinoOfflineUnoFqbn <- _T("arduino:avr:uno");
+ArduinoOfflineUnoDisplayLabel <- _T("Arduino Uno (offline project)");
+
+// ArduinoConnectedBoard page layout decided at BeginWizard().
+// info_single | choice_multi | choice_offline_only
+ArduinoConnectedBoardPageKind <- _T("");
+
+// Multi-board list begins with a non-selectable prompt at index 0.
+ArduinoBoardListPromptLabel <- _T("--- Please select a board ---");
 
 function ArduinoReportField(report, key)
 {
@@ -200,6 +211,153 @@ function ArduinoRunCoreList()
     return IO.ExecuteAndGetOutputAndError(cmd, true);
 }
 
+function ArduinoCoreFromFqbn(fqbn)
+{
+    // Returns vendor:arch (e.g. arduino:samd) or "" on failure.
+    if (fqbn.IsEmpty())
+        return _T("");
+
+    local first = fqbn.Find(_T(":"));
+    if (first == -1)
+        return _T("");
+
+    local rest = fqbn.Mid(first + 1, fqbn.Length() - (first + 1));
+    local second = rest.Find(_T(":"));
+    if (second == -1)
+        return _T("");
+
+    local vendor = fqbn.Mid(0, first);
+    local arch = rest.Mid(0, second);
+    if (vendor.IsEmpty() || arch.IsEmpty())
+        return _T("");
+
+    return vendor + _T(":") + arch;
+}
+
+function ArduinoEnsureCoreInstalled(coreId, coreTitleLabel)
+{
+    if (ArduinoCliExecutable.IsEmpty())
+    {
+        ShowError(_("Arduino CLI toolchain is not configured. Please complete the Arduino CLI toolchain step first."));
+        return false;
+    }
+
+    if (coreId.IsEmpty())
+    {
+        ShowError(_("No Arduino core could be determined from the selected board FQBN."));
+        return false;
+    }
+
+    local listOutput = ArduinoRunCoreList();
+    if (ArduinoHasExactCore(listOutput, coreId))
+    {
+        ShowMessage(_("Arduino core ") + coreId + _(" is already installed."));
+        return true;
+    }
+
+    local choice = Message(
+        _("The Arduino core \"") + coreTitleLabel + _("\" is not installed.\n\n") +
+        _("Code::Blocks can install it using Arduino CLI.\n\n") +
+        _("Commands to run:\n") +
+        _("  arduino-cli core update-index\n") +
+        _("  arduino-cli core install ") + coreId + _("\n\n") +
+        _("Press Yes to install, or No to stay on this page."),
+        _("Install Arduino core"),
+        wxICON_QUESTION | wxYES_NO);
+
+    if (choice != wxID_YES)
+        return false;
+
+    local updateOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" core update-index"), true);
+    local updateLower = updateOut.Lower();
+    if (updateLower.Find(_T("error")) != -1 || updateLower.Find(_T("fatal")) != -1)
+    {
+        ShowError(_("Failed to run \"arduino-cli core update-index\".\n\n") + updateOut);
+        return false;
+    }
+
+    listOutput = ArduinoRunCoreList();
+    if (ArduinoHasExactCore(listOutput, coreId))
+    {
+        ShowMessage(_("Arduino core ") + coreId + _(" became available after update-index."));
+        return true;
+    }
+
+    local installOut = IO.ExecuteAndGetOutputAndError(
+        _T("\"") + ArduinoCliExecutable + _T("\" core install ") + coreId, true);
+    listOutput = ArduinoRunCoreList();
+
+    if (ArduinoHasExactCore(listOutput, coreId))
+    {
+        ShowMessage(_("Arduino core ") + coreId + _(" has been installed."));
+        return true;
+    }
+
+    ShowError(_("Failed to install Arduino core \"") + coreId + _("\".\n\n") +
+              _("update-index output:\n") + updateOut + _("\n\n") +
+              _("install output:\n") + installOut + _("\n\n") +
+              _("core list output:\n") + listOutput);
+    return false;
+}
+
+function ArduinoRegisterConnectedBoardPage()
+{
+    local candidatesCount = ArduinoConnectedCandidatesFqbn.GetCount();
+
+    if (ArduinoConnectedBoardDiscoveryFailed)
+    {
+        ArduinoConnectedBoardPageKind = _T("choice_offline_only");
+        local descr = _("Arduino board discovery failed.\n") +
+                      _("This is not the same as having zero boards connected.\n\n") +
+                      ArduinoConnectedBoardDiscoveryFailureText + _("\n\n") +
+                      _("You can go back after fixing Arduino CLI or USB access, then click Next again to retry.\n\n") +
+                      _("To create a project without a connected board, select:");
+        Wizard.AddGenericSingleChoiceListPage(
+            _T("ArduinoConnectedBoard"),
+            descr,
+            ArduinoOfflineUnoDisplayLabel,
+            0);
+        return;
+    }
+
+    if (candidatesCount == 0)
+    {
+        ArduinoConnectedBoardPageKind = _T("choice_offline_only");
+        local descr = _("No recognized Arduino board with a usable FQBN is connected right now.\n\n") +
+                      _("Discovery succeeded, but the board list is empty.\n\n") +
+                      _("To create an offline AVR project, select:");
+        Wizard.AddGenericSingleChoiceListPage(
+            _T("ArduinoConnectedBoard"),
+            descr,
+            ArduinoOfflineUnoDisplayLabel,
+            0);
+        return;
+    }
+
+    if (candidatesCount == 1)
+    {
+        ArduinoConnectedBoardPageKind = _T("info_single");
+        ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(0);
+        Wizard.AddInfoPage(
+            _T("ArduinoConnectedBoard"),
+            _("Recognized Arduino board:\n\n") +
+            ArduinoConnectedCandidatesDisplay.Item(0) + _("\n\n") +
+            _("Code::Blocks will write this board's FQBN as sketch.yaml default_fqbn."));
+        return;
+    }
+
+    ArduinoConnectedBoardPageKind = _T("choice_multi");
+    local opts = ArduinoBoardListPromptLabel;
+    for (local i = 0; i < candidatesCount; i += 1)
+        opts = opts + _T(";") + ArduinoConnectedCandidatesDisplay.Item(i);
+
+    Wizard.AddGenericSingleChoiceListPage(
+        _T("ArduinoConnectedBoard"),
+        _("Multiple recognized Arduino boards were found. Select the board for this project:"),
+        opts,
+        0);
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Connected board discovery (M5): parse `arduino-cli board list --format json`
 ////////////////////////////////////////////////////////////////////////////////
@@ -373,7 +531,7 @@ function ArduinoDiscoverBoardsForWizard()
     ArduinoConnectedBoardDiscoveryFailed = false;
     ArduinoConnectedBoardDiscoveryFailureText = _T("");
 
-    ArduinoSelectedFqbn = _T("arduino:avr:uno"); // safe fallback
+    ArduinoSelectedFqbn = _T("");
 
     if (ArduinoCliExecutable.IsEmpty())
     {
@@ -523,62 +681,16 @@ function BeginWizard()
         Wizard.AddInfoPage(_T("ArduinoIntro"), intro_msg);
         Wizard.AddProjectPathPage();
 
-        // M4 order: Toolchain -> AVR core -> Connected-board insertion point -> Compiler page.
+        // Toolchain -> connected board / FQBN -> board core (FQBN-derived) -> compiler page.
         Wizard.AddInfoPage(_T("ArduinoToolchain"), _("Checking Arduino CLI toolchain (arduino-cli) ..."));
-        Wizard.AddInfoPage(_T("ArduinoAvrCore"), _("Checking AVR core (arduino:avr) ..."));
-        // M5: connected-board discovery + default_fqbn selection.
-        //
-        // NOTE: This wizard page requires `arduino-cli` to be available.
-        // We reuse the existing M4-resolved executable (ArduinoCliExecutable)
-        // when possible, and fall back to `arduino:avr:uno` on discovery failures.
-        //
-        // Discovery is performed once when the wizard is created, and the
-        // results are then used to populate/validate the page state.
+
         ArduinoDetectToolchainAndConfigure(false); // detect only; no install from this helper
         ArduinoDiscoverBoardsForWizard();
+        ArduinoRegisterConnectedBoardPage();
 
-        local candidatesCount = ArduinoConnectedCandidatesFqbn.GetCount();
-        if (ArduinoConnectedBoardDiscoveryFailed)
-        {
-            Wizard.AddInfoPage(
-                _T("ArduinoConnectedBoard"),
-                _("Arduino board discovery failed.\n") +
-                _("A safe fallback will be used: arduino:avr:uno.\n\n") +
-                _("You can proceed, or come back after fixing the Arduino CLI setup."));
-        }
-        else if (candidatesCount == 0)
-        {
-            Wizard.AddInfoPage(
-                _T("ArduinoConnectedBoard"),
-                _("No recognized Arduino board with a usable FQBN was found.\n") +
-                _("A safe fallback will be used: arduino:avr:uno.\n\n") +
-                _("This does not persist port.address."));
-        }
-        else if (candidatesCount == 1)
-        {
-            Wizard.AddInfoPage(
-                _T("ArduinoConnectedBoard"),
-                _("Recognized Arduino board:\n\n") +
-                ArduinoConnectedCandidatesDisplay.Item(0) + _("\n\n") +
-                _("Code::Blocks will write this board's FQBN as sketch.yaml default_fqbn."));
-        }
-        else
-        {
-            // Build semicolon-separated list for the generic single-choice list UI.
-            local opts = _T("");
-            for (local i = 0; i < candidatesCount; i += 1)
-            {
-                if (i > 0)
-                    opts = opts + _T(";");
-                opts = opts + ArduinoConnectedCandidatesDisplay.Item(i);
-            }
-
-            Wizard.AddGenericSingleChoiceListPage(
-                _T("ArduinoConnectedBoard"),
-                _("Multiple recognized Arduino boards were found. Please select one:"),
-                opts,
-                0);
-        }
+        Wizard.AddInfoPage(
+            _T("ArduinoAvrCore"),
+            _("Checking the Arduino board core required for your selected FQBN ..."));
 
         // Force the compiler profile to arduino-cli (and only one default target).
         Wizard.AddCompilerPage(_T("Arduino CLI"), _T("arduino-cli"), false, false);
@@ -601,70 +713,31 @@ function OnLeave_ArduinoToolchain(fwd)
     }
 
     ShowMessage(_("Arduino CLI toolchain is ready."));
+
+    if (fwd)
+    {
+        // Board list UI was built at wizard start; refresh discovery after CLI becomes available.
+        ArduinoDiscoverBoardsForWizard();
+        if (ArduinoConnectedBoardPageKind == _T("choice_offline_only") &&
+            !ArduinoConnectedBoardDiscoveryFailed &&
+            ArduinoConnectedCandidatesFqbn.GetCount() > 0)
+        {
+            ShowError(_("Arduino CLI is now configured and connected boards were detected.\n\n") +
+                      _("Please cancel this wizard and start a new Arduino project so the board list can be refreshed."));
+            return false;
+        }
+    }
+
     return true;
 }
 
-function OnLeave_ArduinoAvrCore(fwd)
+function OnEnter_ArduinoConnectedBoard(fwd)
 {
     if (!fwd)
-        return true;
+        return;
 
-    if (ArduinoCliExecutable.IsEmpty())
-    {
-        ShowError(_("Arduino CLI toolchain is not configured. Please complete the Arduino CLI toolchain step first."));
-        return false;
-    }
-
-    local listOutput = ArduinoRunCoreList();
-    local hasAvr = ArduinoHasExactCore(listOutput, _T("arduino:avr"));
-    if (hasAvr)
-    {
-        ShowMessage(_("AVR core arduino:avr is already installed."));
-        return true;
-    }
-
-    local choice = Message(
-        _("The AVR core \"arduino:avr\" is not installed.\n\n") +
-        _("Code::Blocks can install it using Arduino CLI.\n\n") +
-        _("Commands to run:\n") +
-        _("  arduino-cli core update-index\n") +
-        _("  arduino-cli core install arduino:avr\n\n") +
-        _("Press Yes to install, or No to stay on this page."),
-        _("Install AVR core"),
-        wxICON_QUESTION | wxYES_NO);
-
-    if (choice != wxID_YES)
-        return false;
-
-    local updateOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" core update-index"), true);
-    // Verification must happen before and after install.
-    local updateLower = updateOut.Lower();
-    if (updateLower.Find(_T("error")) != -1 || updateLower.Find(_T("fatal")) != -1)
-    {
-        ShowError(_("Failed to run \"arduino-cli core update-index\".\n\n") + updateOut);
-        return false;
-    }
-    listOutput = ArduinoRunCoreList();
-    if (ArduinoHasExactCore(listOutput, _T("arduino:avr")))
-    {
-        ShowMessage(_("AVR core arduino:avr became available after update-index."));
-        return true;
-    }
-
-    local installOut = IO.ExecuteAndGetOutputAndError(_T("\"") + ArduinoCliExecutable + _T("\" core install arduino:avr"), true);
-    listOutput = ArduinoRunCoreList();
-
-    if (ArduinoHasExactCore(listOutput, _T("arduino:avr")))
-    {
-        ShowMessage(_("AVR core arduino:avr has been installed."));
-        return true;
-    }
-
-    ShowError(_("Failed to install AVR core \"arduino:avr\".\n\n") +
-              _("update-index output:\n") + updateOut + _("\n\n") +
-              _("install output:\n") + installOut + _("\n\n") +
-              _("core list output:\n") + listOutput);
-    return false;
+    if (!ArduinoCliExecutable.IsEmpty())
+        ArduinoDiscoverBoardsForWizard();
 }
 
 function OnLeave_ArduinoConnectedBoard(fwd)
@@ -672,18 +745,56 @@ function OnLeave_ArduinoConnectedBoard(fwd)
     if (!fwd)
         return true;
 
-    // For the multi-candidate case, the page is a GenericChoiceList page.
-    if (ArduinoConnectedCandidatesFqbn.GetCount() > 1)
+    if (!ArduinoCliExecutable.IsEmpty())
+        ArduinoDiscoverBoardsForWizard();
+
+    local candidatesCount = ArduinoConnectedCandidatesFqbn.GetCount();
+
+    if (ArduinoConnectedBoardPageKind == _T("info_single"))
+    {
+        if (candidatesCount == 1)
+            ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(0);
+        else if (candidatesCount == 0 && !ArduinoConnectedBoardDiscoveryFailed)
+        {
+            ShowError(_("The connected board is no longer detected. Connect a board or go back and use the offline project option."));
+            return false;
+        }
+        else if (ArduinoConnectedBoardDiscoveryFailed)
+        {
+            ShowError(_("Board discovery failed. Go back to fix Arduino CLI or USB access, or cancel and restart the wizard."));
+            return false;
+        }
+        else if (candidatesCount > 1)
+        {
+            ShowError(_("Multiple boards are now detected. Cancel this wizard and start a new Arduino project to choose a board."));
+            return false;
+        }
+    }
+    else if (ArduinoConnectedBoardPageKind == _T("choice_offline_only"))
+    {
+        if (!ArduinoConnectedBoardDiscoveryFailed && candidatesCount > 0)
+        {
+            ShowError(_("Connected boards are available now. Cancel this wizard and start a new Arduino project to detect them."));
+            return false;
+        }
+
+        local sel = Wizard.GetListboxSelection(_T("GenericChoiceList"));
+        if (sel != 0)
+        {
+            ShowError(_("Select \"") + ArduinoOfflineUnoDisplayLabel + _("\" to create an offline Arduino Uno project."));
+            return false;
+        }
+        ArduinoSelectedFqbn = ArduinoOfflineUnoFqbn;
+    }
+    else if (ArduinoConnectedBoardPageKind == _T("choice_multi"))
     {
         local sel = Wizard.GetListboxSelection(_T("GenericChoiceList"));
-        if (sel >= 0 && sel < ArduinoConnectedCandidatesFqbn.GetCount())
+        if (sel <= 0 || sel > candidatesCount)
         {
-            ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(sel);
+            ShowError(_("Please select a board from the list."));
+            return false;
         }
-        else
-        {
-            ArduinoSelectedFqbn = _T("arduino:avr:uno");
-        }
+        ArduinoSelectedFqbn = ArduinoConnectedCandidatesFqbn.Item(sel - 1);
     }
 
     if (ArduinoSelectedFqbn.IsEmpty())
@@ -696,6 +807,21 @@ function OnLeave_ArduinoConnectedBoard(fwd)
         ShowMessage(_("Arduino board discovery details:\n\n") + ArduinoConnectedBoardDiscoveryFailureText);
 
     return true;
+}
+
+function OnLeave_ArduinoAvrCore(fwd)
+{
+    if (!fwd)
+        return true;
+
+    local coreId = ArduinoCoreFromFqbn(ArduinoSelectedFqbn);
+    if (coreId.IsEmpty())
+    {
+        ShowError(_("The selected FQBN is not valid:\n\n") + ArduinoSelectedFqbn);
+        return false;
+    }
+
+    return ArduinoEnsureCoreInstalled(coreId, coreId);
 }
 
 function GetFilesDir()
