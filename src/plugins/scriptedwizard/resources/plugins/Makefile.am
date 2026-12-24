@@ -13,7 +13,8 @@ dist_templates_DATA = $(srcdir)/templates/*.cpp \
 		 $(srcdir)/templates/*.h \
 		 $(srcdir)/templates/*.xml \
 		 $(srcdir)/templates/*.cbplugdemo \
-		 $(srcdir)/templates/MIME_PLUGIN_DEMO.txt
+		 $(srcdir)/templates/MIME_PLUGIN_DEMO.txt \
+		 $(srcdir)/templates/plugin_config_demo.cpp
 
 macosdir = $(pkgdatadir)/macos
 

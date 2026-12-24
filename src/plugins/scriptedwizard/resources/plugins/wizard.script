@@ -1045,7 +1045,16 @@ function GenerateSource()
     local path = Wizard.FindTemplateFile(GetTemplateFile(DOT_EXT_CPP));
     local buffer = IO.ReadFileContents(path);
 
-    return SubstituteMacros(buffer);
+    buffer = SubstituteMacros(buffer);
+
+    if (PluginSettings.HasConfig)
+    {
+        local demoPath = Wizard.FindTemplateFile(_T("plugins/templates/plugin_config_demo.cpp"));
+        local demo = IO.ReadFileContents(demoPath);
+        buffer = buffer + _T("\n") + SubstituteMacros(demo);
+    }
+
+    return buffer;
 }
 
 // -----------------------------------------------------------------------------
