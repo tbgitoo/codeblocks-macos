@@ -57,7 +57,7 @@ All listed below are **already bound** on **`__WXMSW__`** **(S)** unless noted.
 | **WinCMakePaths** | `ResolveWinCMakePaths` | `sourceLeaf, installLeaf` | `root, source, build, install` — fixed children of `%LOCALAPPDATA%\codeblocks` **(S)** |
 | **WinCMakeConfigure** | `ConfigureWinCMake` | `source, build, install, buildType, explanation, confirmLabel` | **FLTK-only** argv **(S)** `wincmake.h` |
 | **WinCMakeBuild** / **Install** | `BuildWinCMake` / `InstallWinCMake` | build dir, install prefix | generic CMake `--build` / `install` |
-| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype` **(S)** |
+| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype`, `sqlite3` (**W1A**) **(S)** |
 | **WinDepBuild** / **Install** | `BuildWinDep` / `InstallWinDep` | `libraryId, build, install` | post-install file checks via `DepInstalled` **(S)** |
 | **WinPatchProbe** / **Apply** | `ProbeMacPatch` / `ApplyMacPatch` | `patchId, sourceRoot, …` | known ids only **(S)** `macpatch.h` |
 | **WinOgreTools** | `DescribeWinOgreTools` | `compilerId` | text report + embedded `*_prefix=` paths **(S)** |
@@ -155,7 +155,7 @@ Maintainer must approve **exact** tags/archives before W1. Below: **families**, 
 | Component | Release family **(P)** | Illustrative candidate **(OQ)** | Notes **(U)/(OQ)** |
 |-----------|------------------------|--------------------------------|---------------------|
 | **zlib** | 1.3.x | 1.3.1 | Upstream supports CMake; may be skipped if MinGW zlib suffices **(OQ3)** |
-| **SQLite** | 3.11+ required by PROJ **(U)**; current upstream **3.55.0** on sqlite.org **(U)** | e.g. **3.47+** or current autoconf bundle — **exact TBD** | See **§4.6** — **not** assumed to be a CMake upstream project |
+| **SQLite** | 3.11+ required by PROJ **(U)** | **3.55.0** amalgamation (**W1A pin** — **§9.4**) | Official zip + Code::Blocks CMake adapter **§4.6** / **§9.4** |
 | **PROJ** | 9.x **(U)**; CMake **≥ 3.22.1** **(U)** | e.g. **9.5.x–9.6.x** | `EXE_SQLITE3`, `proj.db` build **§4.7**; `PROJ_DB_FAST_BUILD` from **9.5.1** **(U)** |
 | **GEOS** | 3.13.x **(U)** | e.g. **3.13.0** | C++14 **(U)**; **no PROJ dependency** **(U)** |
 | **GDAL** | 3.10+ doc branch used in W0 **(U)**; newer stable exists | **3.10.x** *vs* **3.11+ / 3.12.x** **(OQ)** | **C++17** since 3.9 **(U)**; GISInternals **3.12.1** proves Windows *functionality* only **(INS)** — **not** an implementation pin; prefer newest stack that **W1** proves with **MinGW** |
@@ -210,7 +210,7 @@ Still **one component at a time** (OGRE pattern **(S)**), respecting **only real
 
 | Gap | Evidence | Remediation **(P)** |
 |-----|----------|---------------------|
-| **`WinDep` library ids** | Only four ids **(S)** `DepIdOk` | **Extend** `DepIdOk`, `DepInstalled`, `ConfigureWinDep` branches — same file as OGRE deps |
+| **`WinDep` library ids** | OGRE deps + **`sqlite3` (W1A)** **(S)** `DepIdOk` | **Extend** further for `proj`, `geos`, … — same file as OGRE deps |
 | **GDAL configure** | No `gdal` in `ConfigureWinDep` | Add **`ConfigureWinGdal` / Build / Install`** mirroring **`ConfigureWinOgre`** + **`patches/gdal-<ver>-win.options`** **(S)** pattern of `ogre-14.6.3-win.options` |
 | **Prefix chaining** | `ConfigureWinDep` sets `CMAKE_PREFIX_PATH` to **MinGW only** **(S)** L3234 | When extending deps, append **installed** prefix paths computed from known leaves (ogre already does this for final target only) |
 | **SQLite build** | No Autotools helper in repo **(S)**; official amalgamation is **not** CMake-upstream **(U)** | **§4.6** — likely **local CMake adapter** + extended **`WinDepConfigure`**, or autoconf **only if** W1 demonstrates a gap adapter cannot cover **(OQ)** |
@@ -241,7 +241,7 @@ SQLite upstream is **not** a CMake-first project. W0 must **not** assume the off
 2. Build through **`WinDepConfigure` / `Build` / `Install`** by pointing CMake at a **small local build adapter** (wizard resource tree): a minimal `CMakeLists.txt` that compiles unmodified `sqlite3.c`, builds **`sqlite3` executable** from `shell.c`, and installs headers, import library, DLL, and `bin/sqlite3.exe`. This is **not** an upstream compatibility patch; it is a **Code::Blocks-side build adapter** only.
 3. **Alternative **(OQ)**:** drive **`sqlite-autoconf`** with MinGW `configure` if **W1** shows the adapter is inferior — would still require a **new** orchestration path unless folded into maintainer harness only.
 
-**Do not implement** the adapter in W0.
+**W1A** implements the adapter (**§9.4**). Autoconf on MinGW remains **(OQ)**.
 
 ### 4.7 Stage validation contracts (SQLite → PROJ → …) **(U) + (P)**
 
@@ -280,7 +280,7 @@ Leaf names should embed **maintainer-approved** version strings **§4.3** — ex
 | Leaf | Example (illustrative **(OQ)**) |
 |------|----------------------------------|
 | `zlib-<pin>` | `zlib-1.3.1` |
-| `sqlite-<pin>` | `sqlite-3.47.2` |
+| `sqlite-<pin>` | `sqlite-3.55.0` |
 | `proj-<pin>` | `proj-9.5.1` |
 | `geos-<pin>` | `geos-3.13.0` |
 | `gdal-<pin>` | `gdal-3.10.3` |
@@ -430,6 +430,125 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 
 **W1 does not require** the fictional GeoJSON demo executable — that is **W2**.
 
+**W1 milestone status:** **not complete** — only **W1A (SQLite)** is recorded below; PROJ, GEOS, GDAL, and driver checks remain **(R)**.
+
+### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
+
+Bounded implementation: official amalgamation + extended **`WinDep*`** + local CMake adapter. **No** PROJ/GEOS/GDAL, **no** wizard UI. **PROJ compatibility not demonstrated** in W1A.
+
+#### Upstream pin
+
+| Field | Value |
+|-------|--------|
+| Version | **3.55.0** (encoding **3550000**) |
+| Archive | `sqlite-amalgamation-3550000.zip` |
+| URL | `https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip` |
+| SHA256 | `C3408626159420E3096FF78825648787EB92E3E1250ECBAE1EA096CFEB1FD782` |
+| Zip layout | `sqlite-amalgamation-3550000/` → `sqlite3.c`, `sqlite3.h`, `shell.c`, `sqlite3ext.h` |
+| Pin file | `src/plugins/scriptedwizard/resources/gdal/sqlite-3.55.0-amalgamation.pin.txt` |
+
+#### Toolchain (observed)
+
+| Item | Value |
+|------|--------|
+| `gcc` | `D:\Program Files\CodeBlocks\MinGW\bin\gcc.exe` |
+| Version | **14.2.0** |
+| Triplet | `x86_64-w64-mingw32` |
+| `cmake` | **3.31.5** (bundled with Code::Blocks MinGW) |
+| Build type | **Release** |
+| Adapter flags | `SQLITE_API=__declspec(dllexport)` on shared `sqlite3` target (MinGW DLL export) |
+
+#### Paths (`ResolveWinCMakePaths` leaves)
+
+| Role | Path |
+|------|------|
+| Root | `%LOCALAPPDATA%\codeblocks` → `C:\Users\thoma\AppData\Local\codeblocks` |
+| Source leaf | `sqlite-3.55.0-source` (amalgamation files at leaf root after zip flatten) |
+| Build | `sqlite-3.55.0-source\build-codeblocks` |
+| Install | `sqlite-3.55.0` |
+
+#### Files changed
+
+| Path | Change |
+|------|--------|
+| `src/plugins/scriptedwizard/wincmake.cpp` | `libraryId` **`sqlite3`**: `DepIdOk`, `DepTitle`, `DepInstalled`, `ConfigureWinDep` (`SQLITE3_AMALGAMATION_DIR`, cache skip, `CMakeArgumentPath`) |
+| `src/plugins/scriptedwizard/resources/gdal/sqlite3-cmake/CMakeLists.txt` | Minimal adapter (shared lib + `sqlite3.exe`, install rules) |
+| `src/plugins/scriptedwizard/resources/gdal/sqlite-3.55.0-amalgamation.pin.txt` | Reproducible upstream pin |
+| `src/plugins/scriptedwizard/resources/gdal/Makefile.am` | Install adapter + pin under `templates/wizard/gdal` |
+| `src/plugins/scriptedwizard/resources/Makefile.am` | `SUBDIRS` += `gdal` |
+| `src/plugins/scriptedwizard/resources/gdal/maintainer/w1a-sqlite3-verify.bat` | Maintainer harness (configure/build/install/tests) |
+| `src/plugins/scriptedwizard/resources/gdal/maintainer/w1a-sqlite-link.c` | Native link smoke program |
+
+#### Installed artifacts (verified)
+
+```
+include/sqlite3.h
+lib/libsqlite3.dll.a
+bin/sqlite3.dll
+bin/sqlite3.exe
+```
+
+#### Verification commands
+
+From repo (maintainer harness):
+
+```bat
+src\plugins\scriptedwizard\resources\gdal\maintainer\w1a-sqlite3-verify.bat
+```
+
+Manual equivalents:
+
+```bat
+"%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\bin\sqlite3.exe" -version
+"%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\bin\sqlite3.exe" %TEMP%\t.db "CREATE TABLE t(v INT); INSERT INTO t VALUES(42); SELECT v FROM t;"
+set PATH=%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\bin;D:\Program Files\CodeBlocks\MinGW\bin;%PATH%
+gcc maintainer\w1a-sqlite-link.c -I"%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\include" -L"%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\lib" -lsqlite3 -o %TEMP%\cb-w1a-sqlite-link.exe
+%TEMP%\cb-w1a-sqlite-link.exe
+```
+
+#### Observed results (2026-12-25)
+
+| Test | Result |
+|------|--------|
+| `sqlite3.exe -version` | `3.55.0 2026-12-07 … (64-bit)` |
+| DB smoke | `SELECT v` → `42` |
+| Link test | `v=7`, exit **0** |
+| Re-run harness | Configure/build/install **up-to-date** (~6 s total; no `sqlite3.c` recompile) |
+| Incomplete install | With `sqlite3.exe` renamed away, `DepInstalled`-style probe reports missing exe |
+| Zip SHA256 | Matches pin when fetch staging zip present |
+
+#### Compatibility corrections
+
+1. **CMake `-D` paths:** `SQLITE3_AMALGAMATION_DIR` must use forward slashes (or `file(TO_CMAKE_PATH)` in adapter) — raw `C:\Users\…` breaks on `\U` **(S)** existing `CMakeArgumentPath` used in `ConfigureWinDep`.
+2. **DLL name:** MinGW defaulted to `libsqlite3.dll`; adapter sets `PREFIX ""` / `OUTPUT_NAME sqlite3` so **`DepDllPresent(..., sqlite3.dll)`** passes.
+
+**Effect on existing `WinDep` callers:** SDL2/Assimp/pugixml/FreeType unchanged; only new `sqlite3` id and shared helpers.
+
+#### W1A acceptance criteria **(task §10)**
+
+| # | Criterion | Result |
+|---|-----------|--------|
+| 1 | Official SQLite pinned reproducibly | **PASS** |
+| 2 | Native MinGW compile | **PASS** |
+| 3 | `sqlite3.dll` installed | **PASS** |
+| 4 | MinGW import library installed | **PASS** |
+| 5 | `sqlite3.h` installed | **PASS** |
+| 6 | `sqlite3.exe` installed and runs | **PASS** |
+| 7 | DB create/query | **PASS** |
+| 8 | Separate MinGW app links and runs | **PASS** |
+| 9 | Installation reuse | **PASS** (incremental cmake/build/install; cache matches prefix/compiler/`SQLITE3_AMALGAMATION_DIR`) |
+| 10 | Missing artifacts detected | **PASS** (`DepInstalled` logic mirrored in harness) |
+| 11 | No MSVC/MSYS2/vcpkg | **PASS** |
+| 12 | Reuses Code::Blocks `WinDep` / `WinCMake` infrastructure | **PASS** |
+
+#### Limitations / next steps
+
+- **Code::Blocks install** must ship `templates/wizard/gdal/sqlite3-cmake/` (via `make install` / package) before **`Sqlite3WinCMakeAdapterDirectory`** works inside a built IDE; W1A verification used **repo** adapter path in the maintainer harness.
+- **`ConfigureWinDep` GUI cache skip** not exercised end-to-end in IDE (no GDAL wizard); logic matches other deps **(S)**.
+- **PROJ** `find_package(SQLite3)` / **`EXE_SQLITE3`** — **not tested**; SQLite install layout is intended to satisfy **§4.7** for the next W1 stage.
+
+**W1A overall:** **PASS** — SQLite ready as input to a subsequent **PROJ** W1 stage.
+
 ---
 
 ## 10. Risks and open questions
@@ -469,6 +588,7 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 | Patches/options | `src/plugins/scriptedwizard/resources/patches/` |
 | OGRE orchestration | `src/plugins/scriptedwizard/resources/ogre/wizard.script` |
 | FLTK orchestration | `src/plugins/scriptedwizard/resources/fltk/wizard.script` |
+| GDAL / SQLite W1A resources | `src/plugins/scriptedwizard/resources/gdal/` (**§9.4**) |
 | Zip SDK pattern | `src/plugins/scriptedwizard/resources/sdl3/wizard.script` |
 | macOS brew pattern | `src/plugins/scriptedwizard/resources/opencv/wizard.script` |
 | Overview index | `plans/versioning_plan.md` (to be updated when v4.12.x ships) |

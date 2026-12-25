@@ -17,6 +17,7 @@ SUBDIRS = arduino \
 	empty \
 	empty_file \
 	fltk  \
+	gdal \
 	fortran \
 	glfw \
 	glut \
