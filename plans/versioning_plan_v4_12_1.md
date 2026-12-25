@@ -57,7 +57,7 @@ All listed below are **already bound** on **`__WXMSW__`** **(S)** unless noted.
 | **WinCMakePaths** | `ResolveWinCMakePaths` | `sourceLeaf, installLeaf` | `root, source, build, install` — fixed children of `%LOCALAPPDATA%\codeblocks` **(S)** |
 | **WinCMakeConfigure** | `ConfigureWinCMake` | `source, build, install, buildType, explanation, confirmLabel` | **FLTK-only** argv **(S)** `wincmake.h` |
 | **WinCMakeBuild** / **Install** | `BuildWinCMake` / `InstallWinCMake` | build dir, install prefix | generic CMake `--build` / `install` |
-| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype`, `sqlite3` (**W1A**) **(S)** |
+| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype`, `sqlite3` (**W1A**), `proj` (**W1B**) **(S)** |
 | **WinDepBuild** / **Install** | `BuildWinDep` / `InstallWinDep` | `libraryId, build, install` | post-install file checks via `DepInstalled` **(S)** |
 | **WinPatchProbe** / **Apply** | `ProbeMacPatch` / `ApplyMacPatch` | `patchId, sourceRoot, …` | known ids only **(S)** `macpatch.h` |
 | **WinOgreTools** | `DescribeWinOgreTools` | `compilerId` | text report + embedded `*_prefix=` paths **(S)** |
@@ -156,7 +156,7 @@ Maintainer must approve **exact** tags/archives before W1. Below: **families**, 
 |-----------|------------------------|--------------------------------|---------------------|
 | **zlib** | 1.3.x | 1.3.1 | Upstream supports CMake; may be skipped if MinGW zlib suffices **(OQ3)** |
 | **SQLite** | 3.11+ required by PROJ **(U)** | **3.55.0** amalgamation (**W1A pin** — **§9.4**) | Official zip + Code::Blocks CMake adapter **§4.6** / **§9.4** |
-| **PROJ** | 9.x **(U)**; CMake **≥ 3.22.1** **(U)** | e.g. **9.5.x–9.6.x** | `EXE_SQLITE3`, `proj.db` build **§4.7**; `PROJ_DB_FAST_BUILD` from **9.5.1** **(U)** |
+| **PROJ** | 9.x **(U)**; CMake **≥ 3.22.1** **(U)** | **9.6.2** git tag (**W1B pin** — **§9.5**) | `EXE_SQLITE3`, `proj.db` build **§4.7** / **§9.5** |
 | **GEOS** | 3.13.x **(U)** | e.g. **3.13.0** | C++14 **(U)**; **no PROJ dependency** **(U)** |
 | **GDAL** | 3.10+ doc branch used in W0 **(U)**; newer stable exists | **3.10.x** *vs* **3.11+ / 3.12.x** **(OQ)** | **C++17** since 3.9 **(U)**; GISInternals **3.12.1** proves Windows *functionality* only **(INS)** — **not** an implementation pin; prefer newest stack that **W1** proves with **MinGW** |
 
@@ -281,7 +281,7 @@ Leaf names should embed **maintainer-approved** version strings **§4.3** — ex
 |------|----------------------------------|
 | `zlib-<pin>` | `zlib-1.3.1` |
 | `sqlite-<pin>` | `sqlite-3.55.0` |
-| `proj-<pin>` | `proj-9.5.1` |
+| `proj-<pin>` | `proj-9.6.2` |
 | `geos-<pin>` | `geos-3.13.0` |
 | `gdal-<pin>` | `gdal-3.10.3` |
 | `*-source-*` | sibling source trees + `build-codeblocks` |
@@ -430,7 +430,22 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 
 **W1 does not require** the fictional GeoJSON demo executable — that is **W2**.
 
-**W1 milestone status:** **not complete** — only **W1A (SQLite)** is recorded below; PROJ, GEOS, GDAL, and driver checks remain **(R)**.
+**W1 milestone status:** **not complete** — **W1A (SQLite)** and **W1B (PROJ)** are recorded below; GEOS, GDAL, and driver checks remain **(R)**.
+
+**Native stack progress (MinGW 14.2.0):**
+
+```text
+Code::Blocks MinGW GCC 14.2.0
+           |
+           v
+SQLite 3.55.0   [W1A COMPLETE — §9.4]
+           |
+           v
+PROJ 9.6.2      [W1B COMPLETE — §9.5]
+           |
+           v
+GEOS / GDAL     [later W1 stages]
+```
 
 ### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
 
@@ -545,9 +560,103 @@ gcc maintainer\w1a-sqlite-link.c -I"%LOCALAPPDATA%\codeblocks\sqlite-3.55.0\incl
 
 - **Code::Blocks install** must ship `templates/wizard/gdal/sqlite3-cmake/` (via `make install` / package) before **`Sqlite3WinCMakeAdapterDirectory`** works inside a built IDE; W1A verification used **repo** adapter path in the maintainer harness.
 - **`ConfigureWinDep` GUI cache skip** not exercised end-to-end in IDE (no GDAL wizard); logic matches other deps **(S)**.
-- **PROJ** `find_package(SQLite3)` / **`EXE_SQLITE3`** — **not tested**; SQLite install layout is intended to satisfy **§4.7** for the next W1 stage.
+- **PROJ** — exercised in **W1B §9.5**; SQLite layout satisfied **`find_package(SQLite3)`** and **`proj.db`** generation.
 
 **W1A overall:** **PASS** — SQLite ready as input to a subsequent **PROJ** W1 stage.
+
+### 9.5 W1B — PROJ native MinGW feasibility **(R)** — 2026-12-25
+
+Bounded implementation: upstream **PROJ** CMake via extended **`WinDep*`** with **W1A SQLite** prefix chaining. **No** GEOS/GDAL, **no** wizard UI. **GDAL compatibility not demonstrated**.
+
+#### Upstream pin
+
+| Field | Value |
+|-------|--------|
+| Version | **9.6.2** |
+| URL | `https://github.com/OSGeo/PROJ.git` |
+| Tag | `9.6.2` |
+| Commit | `7c3d4a1fa9c1d5a3941b5eaee7c8d149f5936f54` |
+| Pin file | `src/plugins/scriptedwizard/resources/gdal/proj-9.6.2-git.pin.txt` |
+
+#### Prerequisite
+
+| Dependency | Install leaf | Contract |
+|------------|--------------|----------|
+| **SQLite 3.55.0 (W1A)** | `sqlite-3.55.0` | `DepInstalled(sqlite3)` including **`sqlite3.exe`** — used for **`generate_proj_db`** / **`proj.db`** |
+
+#### Toolchain (observed)
+
+Same as **§9.4** (GCC **14.2.0**, `x86_64-w64-mingw32`, CMake **3.31.5**, **Release**).
+
+#### Paths
+
+| Role | Leaf / path |
+|------|-------------|
+| Source | `proj-9.6.2-source` (git shallow clone) |
+| Build | `proj-9.6.2-source\build-codeblocks` |
+| Install | `proj-9.6.2` |
+
+#### `ConfigureWinDep` profile (**proj**)
+
+| CMake option | Value |
+|--------------|--------|
+| `CMAKE_PREFIX_PATH` | MinGW root + **`sqlite-3.55.0`** install |
+| `SQLite3_INCLUDE_DIR` / `SQLite3_LIBRARY` | W1A `include` + `lib/libsqlite3.dll.a` |
+| `EXE_SQLITE3` | W1A `bin/sqlite3.exe` |
+| `ENABLE_TIFF` | **OFF** (no libtiff) |
+| `ENABLE_CURL` | **OFF** |
+| `BUILD_PROJSYNC` | **OFF** (requires Curl) |
+| `BUILD_TESTING` | **OFF** |
+
+Configure is **blocked** unless **`GdalSqliteInstall()`** passes (`wincmake.cpp`).
+
+#### Files changed
+
+| Path | Change |
+|------|--------|
+| `wincmake.cpp` | `libraryId` **`proj`**: `DepIdOk`, `DepTitle`, `DepInstalled` (`proj.h`, `libproj.dll.a`, `libproj_9.dll`, `proj.db`, `proj.exe`), `ConfigureWinDep` (prefix chain + SQLite + cache skip), `GdalSqliteInstall()` |
+| `proj-9.6.2-git.pin.txt` | Git pin |
+| `gdal/Makefile.am` | Dist pin |
+| `maintainer/w1b-proj-verify.bat` | Configure/build/install + runtime smoke |
+
+#### Installed artifacts (verified)
+
+```
+include/proj.h
+lib/libproj.dll.a
+bin/libproj_9.dll
+share/proj/proj.db
+bin/proj.exe (+ cs2cs, projinfo, …)
+lib/cmake/proj/proj-config.cmake
+```
+
+#### Verification
+
+```bat
+src\plugins\scriptedwizard\resources\gdal\maintainer\w1b-proj-verify.bat
+```
+
+Observed: **`projinfo EPSG:4326`** lists WGS 84; **`cs2cs`** WGS84→WebMercator succeeds with **`PROJ_DATA`** = `share\proj` and SQLite/PROJ `bin` on `PATH`.
+
+#### W1B acceptance (summary)
+
+| Criterion | Result |
+|-----------|--------|
+| Native MinGW configure/build/install | **PASS** |
+| Uses W1A SQLite (`find_package` + `EXE_SQLITE3` / `proj.db` build) | **PASS** |
+| `DepInstalled`-style contract | **PASS** |
+| Re-run harness (incremental) | **PASS** |
+| Missing `proj.db` detected | **PASS** |
+| No MSVC/MSYS2/vcpkg | **PASS** |
+| Reuses `WinDep` / `WinCMake` | **PASS** |
+
+#### Limitations
+
+- **TIFF/CURL/projsync** disabled — some grid/network workflows unavailable **(OQ1)**.
+- Runtime DLL is **`libproj_9.dll`** (upstream `PROJ_OUTPUT_NAME`); stage beside GDAL apps in **W2/W3**.
+- **GEOS** and **GDAL** not started; **W1** bucket **A** still open for those components.
+
+**W1B overall:** **PASS** — PROJ install ready for chained **GDAL** configure (after GEOS if enabled).
 
 ---
 

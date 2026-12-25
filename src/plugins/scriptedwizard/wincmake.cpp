@@ -3080,13 +3080,28 @@ bool Sqlite3AmalgamationSourceOk(const wxString& source, wxString& error)
     return true;
 }
 
+bool DepImportLibPresent(const wxString& install, const wxString& pattern, wxString& error)
+{
+    wxDir lib(JoinUnder(install, wxT("lib")));
+    wxString name;
+
+    if (!lib.IsOpened() || !lib.GetFirst(&name, pattern, wxDIR_FILES))
+    {
+        error = wxT("lib/") + pattern + wxT(" was not found");
+        return false;
+    }
+
+    return true;
+}
+
 bool DepIdOk(const wxString& libraryId)
 {
     return libraryId == wxT("sdl2")
         || libraryId == wxT("assimp")
         || libraryId == wxT("pugixml")
         || libraryId == wxT("freetype")
-        || libraryId == wxT("sqlite3");
+        || libraryId == wxT("sqlite3")
+        || libraryId == wxT("proj");
 }
 
 wxString DepTitle(const wxString& libraryId)
@@ -3105,6 +3120,9 @@ wxString DepTitle(const wxString& libraryId)
 
     if (libraryId == wxT("sqlite3"))
         return _("SQLite 3.55.0");
+
+    if (libraryId == wxT("proj"))
+        return _("PROJ 9.6.2");
 
     return libraryId;
 }
@@ -3150,6 +3168,11 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
         header = wxT("include\\sqlite3.h");
         importLib = wxT("lib\\libsqlite3.dll.a");
     }
+    else if (libraryId == wxT("proj"))
+    {
+        header = wxT("include\\proj.h");
+        importLib = wxT("lib\\libproj.dll.a");
+    }
 
     if (!wxFileExists(JoinUnder(install, header)))
     {
@@ -3186,7 +3209,52 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
         return true;
     }
 
+    if (libraryId == wxT("proj"))
+    {
+        if (!wxFileExists(JoinUnder(install, importLib)))
+        {
+            if (!DepImportLibPresent(install, wxT("libproj*.dll.a"), error))
+                return false;
+        }
+
+        if (!DepDllPresent(install, wxT("libproj*.dll"), error))
+            return false;
+
+        if (!wxFileExists(JoinUnder(install, wxT("share\\proj\\proj.db"))))
+        {
+            error = wxT("share/proj/proj.db was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("bin\\proj.exe"))))
+        {
+            error = wxT("bin/proj.exe was not found");
+            return false;
+        }
+
+        return true;
+    }
+
     return DepDllPresent(install, wxT("libassimp*.dll"), error);
+}
+
+wxString GdalSqliteInstallLeaf()
+{
+    return wxT("sqlite-3.55.0");
+}
+
+bool GdalSqliteInstall(wxString& install, wxString& error)
+{
+    const wxString root = CodeBlocksRoot();
+
+    if (root.empty())
+    {
+        error = wxT("LOCALAPPDATA is empty");
+        return false;
+    }
+
+    install = JoinUnder(root, GdalSqliteInstallLeaf());
+    return DepInstalled(wxT("sqlite3"), install, error);
 }
 
 wxString IsolatedPkgConfigDir()
@@ -3244,6 +3312,7 @@ WinCMakeRunResult ConfigureWinDep(
     }
 
     wxString cmakeSource = source;
+    wxString sqliteInstall;
 
     if (libraryId == wxT("sqlite3"))
     {
@@ -3254,6 +3323,20 @@ WinCMakeRunResult ConfigureWinDep(
         }
 
         if (!Sqlite3WinCMakeAdapterDirectory(cmakeSource, error))
+        {
+            result.output = error;
+            return result;
+        }
+    }
+    else if (libraryId == wxT("proj"))
+    {
+        if (!wxFileExists(JoinUnder(source, wxT("CMakeLists.txt"))))
+        {
+            result.output = wxT("PROJ CMakeLists.txt was not found in the source directory");
+            return result;
+        }
+
+        if (!GdalSqliteInstall(sqliteInstall, error))
         {
             result.output = error;
             return result;
@@ -3288,6 +3371,18 @@ WinCMakeRunResult ConfigureWinDep(
             || CacheVariableEquals(cache, wxT("BUILD_SHARED_LIBS"), wxT("OFF")))
         && (libraryId != wxT("sqlite3")
             || CacheVariableIsPath(cache, wxT("SQLITE3_AMALGAMATION_DIR"), source))
+        && (libraryId != wxT("proj")
+            || (CacheVariableEquals(cache, wxT("ENABLE_TIFF"), wxT("OFF"))
+                && CacheVariableEquals(cache, wxT("ENABLE_CURL"), wxT("OFF"))
+                && CacheVariableEquals(cache, wxT("BUILD_PROJSYNC"), wxT("OFF"))
+                && CacheVariableIsPath(
+                    cache,
+                    wxT("EXE_SQLITE3"),
+                    JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe")))
+                && CacheVariableIsPath(
+                    cache,
+                    wxT("SQLite3_LIBRARY"),
+                    JoinUnder(sqliteInstall, wxT("lib\\libsqlite3.dll.a")))))
         && !ListsNewerThanCache(build))
     {
         result.success = true;
@@ -3313,7 +3408,13 @@ WinCMakeRunResult ConfigureWinDep(
     args.Add(wxT("-DCMAKE_C_COMPILER=") + gcc);
     args.Add(wxT("-DCMAKE_CXX_COMPILER=") + gxx);
     args.Add(wxT("-DCMAKE_MAKE_PROGRAM=") + make);
-    args.Add(wxT("-DCMAKE_PREFIX_PATH=") + mingwRoot);
+
+    wxArrayString prefixExtras;
+
+    if (libraryId == wxT("proj"))
+        prefixExtras.Add(sqliteInstall);
+
+    args.Add(wxT("-DCMAKE_PREFIX_PATH=") + PrefixList(mingwRoot, prefixExtras));
 
     const wxString title = DepTitle(libraryId);
 
@@ -3344,7 +3445,20 @@ WinCMakeRunResult ConfigureWinDep(
     {
         args.Add(wxT("-DSQLITE3_AMALGAMATION_DIR=") + CMakeArgumentPath(source));
     }
-    else
+    else if (libraryId == wxT("proj"))
+    {
+        args.Add(wxT("-DSQLite3_INCLUDE_DIR=")
+            + CMakeArgumentPath(JoinUnder(sqliteInstall, wxT("include"))));
+        args.Add(wxT("-DSQLite3_LIBRARY=")
+            + CMakeArgumentPath(JoinUnder(sqliteInstall, wxT("lib\\libsqlite3.dll.a"))));
+        args.Add(wxT("-DEXE_SQLITE3=")
+            + CMakeArgumentPath(JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe"))));
+        args.Add(wxT("-DENABLE_TIFF=OFF"));
+        args.Add(wxT("-DENABLE_CURL=OFF"));
+        args.Add(wxT("-DBUILD_PROJSYNC=OFF"));
+        args.Add(wxT("-DBUILD_TESTING=OFF"));
+    }
+    else if (libraryId == wxT("freetype"))
     {
         args.Add(wxT("-DBUILD_SHARED_LIBS=ON"));
         args.Add(wxT("-DFT_DISABLE_ZLIB=ON"));
@@ -3384,7 +3498,15 @@ WinCMakeRunResult ConfigureWinDep(
         || !CacheVariableIsPath(written, wxT("CMAKE_C_COMPILER"), gcc)
         || !CacheVariableEquals(written, wxT("CMAKE_BUILD_TYPE"), wxT("Release"))
         || (libraryId == wxT("sqlite3")
-            && !CacheVariableIsPath(written, wxT("SQLITE3_AMALGAMATION_DIR"), source)))
+            && !CacheVariableIsPath(written, wxT("SQLITE3_AMALGAMATION_DIR"), source))
+        || (libraryId == wxT("proj")
+            && (!CacheVariableEquals(written, wxT("ENABLE_TIFF"), wxT("OFF"))
+                || !CacheVariableEquals(written, wxT("ENABLE_CURL"), wxT("OFF"))
+                || !CacheVariableEquals(written, wxT("BUILD_PROJSYNC"), wxT("OFF"))
+                || !CacheVariableIsPath(
+                    written,
+                    wxT("EXE_SQLITE3"),
+                    JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe"))))))
     {
         result.success = false;
         result.output = wxT("CMake finished, but the cache does not record this install prefix, Release, and gcc");
