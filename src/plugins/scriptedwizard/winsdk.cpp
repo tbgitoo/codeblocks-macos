@@ -2,7 +2,7 @@
  * This file is part of the Code::Blocks IDE and licensed under the GNU General Public License, version 3
  * http://www.gnu.org/licenses/gpl-3.0.html
  *
- * v3.3 Windows library fetch. One https zip, unpacked under
+ * v3.3 Windows library fetch. One https archive, unpacked under
  * %LOCALAPPDATA%\codeblocks\sdk\<id>. Not a package manager.
  */
 
@@ -387,6 +387,7 @@ bool RunTarExtract(const wxString& tar,
 bool EntryNameSafe(const wxString& raw);
 bool ArchiveLooksLikeZip(const wxString& path);
 bool UnpackZipArchive(const wxString& zipPath, const wxString& destDir, FetchJob& job);
+bool Hex64(const wxString& text);
 
 bool UnpackDownloadedArchive(FetchJob& job)
 {
@@ -492,11 +493,88 @@ bool Sha256Hex(const wxString& path, wxString& hex)
     return true;
 }
 
+wxString StagedDownloadBasename(const wxString& url)
+{
+    wxString path = url;
+    const int query = path.Find(wxT('?'));
+    if (query != wxNOT_FOUND)
+        path = path.Mid(0, query);
+    const int fragment = path.Find(wxT('#'));
+    if (fragment != wxNOT_FOUND)
+        path = path.Mid(0, fragment);
+
+    const wxString lower = path.Lower();
+    if (lower.EndsWith(wxT(".tar.gz")))
+        return wxT("_cb_download.tar.gz");
+    if (lower.EndsWith(wxT(".tar.bz2")))
+        return wxT("_cb_download.tar.bz2");
+    if (lower.EndsWith(wxT(".tar.xz")))
+        return wxT("_cb_download.tar.xz");
+    if (lower.EndsWith(wxT(".tgz")))
+        return wxT("_cb_download.tgz");
+    if (lower.EndsWith(wxT(".tar")))
+        return wxT("_cb_download.tar");
+    if (lower.EndsWith(wxT(".7z")))
+        return wxT("_cb_download.7z");
+    if (lower.EndsWith(wxT(".zip")))
+        return wxT("_cb_download.zip");
+    return wxT("_cb_download.zip");
+}
+
+void CollectStagedArchiveCandidates(const wxString& stageDir,
+                                    const wxString& url,
+                                    wxArrayString& candidates)
+{
+    candidates.Clear();
+    auto pushUnique = [&](const wxString& path)
+    {
+        for (size_t i = 0; i < candidates.GetCount(); ++i)
+        {
+            if (candidates[i] == path)
+                return;
+        }
+        candidates.Add(path);
+    };
+
+    pushUnique(stageDir + wxT("\\") + StagedDownloadBasename(url));
+    pushUnique(stageDir + wxT("\\_cb_download.zip"));
+
+    wxDir dir(stageDir);
+    wxString name;
+    bool more = dir.GetFirst(&name, wxT("_cb_download.*"), wxDIR_FILES);
+    while (more)
+    {
+        pushUnique(stageDir + wxT("\\") + name);
+        more = dir.GetNext(&name);
+    }
+}
+
+wxString FindStagedArchive(const wxString& stageDir,
+                           const wxString& url,
+                           const wxString& sha256)
+{
+    wxArrayString candidates;
+    CollectStagedArchiveCandidates(stageDir, url, candidates);
+
+    const bool checkHash = Hex64(sha256);
+    for (size_t i = 0; i < candidates.GetCount(); ++i)
+    {
+        if (!wxFileExists(candidates[i]))
+            continue;
+        if (!checkHash)
+            return candidates[i];
+
+        wxString got;
+        if (Sha256Hex(candidates[i], got) && got.CmpNoCase(sha256) == 0)
+            return candidates[i];
+    }
+
+    return wxString();
+}
+
 bool ArchiveLooksLikeZip(const wxString& path)
 {
-    if (path.Lower().EndsWith(wxT(".zip")))
-        return true;
-
+    // Route zip unpack by PK\x03\x04 magic only — not the filename extension.
     FILE* file = _wfopen(path.wc_str(), L"rb");
     if (!file)
         return false;
@@ -975,21 +1053,19 @@ bool Hex64(const wxString& text)
     return true;
 }
 
-bool StagedZipMatchesPin(const wxString& stageDir, const wxString& sha256)
+bool StagedArchiveMatchesPin(const wxString& stageDir,
+                             const wxString& url,
+                             const wxString& sha256)
 {
     if (!Hex64(sha256))
         return true;
 
-    const wxString zip = stageDir + wxT("\\_cb_download.zip");
-    if (!wxFileExists(zip))
-        return false;
-
-    wxString got;
-    return Sha256Hex(zip, got) && got.CmpNoCase(sha256) == 0;
+    return !FindStagedArchive(stageDir, url, sha256).empty();
 }
 
 bool LocateStagedMarkersOrExtract(const wxString& root,
                                   const wxString& libraryId,
+                                  const wxString& url,
                                   const wxArrayString& markers,
                                   const wxString& sha256,
                                   wxString& markedOut)
@@ -1016,7 +1092,11 @@ bool LocateStagedMarkersOrExtract(const wxString& root,
     for (int i = static_cast<int>(candidates.GetCount()) - 1; i >= 0; --i)
     {
         const wxString stageDir = libStage + wxT("\\") + candidates[i];
-        if (!StagedZipMatchesPin(stageDir, sha256))
+        if (!StagedArchiveMatchesPin(stageDir, url, sha256))
+            continue;
+
+        const wxString archive = FindStagedArchive(stageDir, url, sha256);
+        if (archive.empty())
             continue;
 
         const wxString unpack = stageDir + wxT("\\unpack");
@@ -1033,7 +1113,7 @@ bool LocateStagedMarkersOrExtract(const wxString& root,
             continue;
 
         FetchJob job;
-        job.zipPath = stageDir + wxT("\\_cb_download.zip");
+        job.zipPath = archive;
         job.destDir = unpack;
         if (UnpackDownloadedArchive(job) && job.error.empty())
         {
@@ -1297,7 +1377,7 @@ WinSdkFetch FetchWinSdk(const wxString& url,
     FetchJob job;
     job.url = url;
     job.destDir = dest;
-    job.zipPath = dest + wxT("\\_cb_download.zip");
+    job.zipPath = dest + wxT("\\") + StagedDownloadBasename(url);
     result.launched = true;
 
     FetchDialog dlg(Manager::Get()->GetAppWindow(), &job);
@@ -1387,7 +1467,7 @@ WinSdkFetch StageWinSdk(const wxString& url,
     }
 
     wxString reusedMarkers;
-    if (LocateStagedMarkersOrExtract(root, libraryId, markers, sha256, reusedMarkers))
+    if (LocateStagedMarkersOrExtract(root, libraryId, url, markers, sha256, reusedMarkers))
     {
         result.launched = true;
         result.success = true;
@@ -1419,7 +1499,7 @@ WinSdkFetch StageWinSdk(const wxString& url,
     FetchJob job;
     job.url = url;
     job.destDir = unpack;
-    job.zipPath = stage + wxT("\\_cb_download.zip");
+    job.zipPath = stage + wxT("\\") + StagedDownloadBasename(url);
     job.expectedSha256 = sha256;
     job.checkEntries = true;
     result.launched = true;
@@ -1449,7 +1529,7 @@ WinSdkFetch StageWinSdk(const wxString& url,
     if (!result.success)
     {
         wxString salvage;
-        if (LocateStagedMarkersOrExtract(root, libraryId, markers, sha256, salvage))
+        if (LocateStagedMarkersOrExtract(root, libraryId, url, markers, sha256, salvage))
         {
             result.success = true;
             result.prefix = salvage;

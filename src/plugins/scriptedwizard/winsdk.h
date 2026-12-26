@@ -3,7 +3,7 @@
  * http://www.gnu.org/licenses/gpl-3.0.html
  *
  * v3.3. Identify the compiler the wizard will use, remember one unpacked
- * directory per library id, and download one https zip after consent.
+ * directory per library id, and download one https archive after consent.
  * The helper does not know SFML headers, library names, or versions.
  */
 
