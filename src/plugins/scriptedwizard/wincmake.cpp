@@ -574,6 +574,38 @@ bool ConfirmAction(wxWindow* parent,
     return dlg.ShowModal() == wxID_OK;
 }
 
+void PrependCompilerBin(wxExecuteEnv& env, const wxString& bin)
+{
+    bool found = false;
+
+    for (wxEnvVariableHashMap::iterator it = env.env.begin();
+         it != env.env.end();
+         ++it)
+    {
+        if (it->first.CmpNoCase(wxT("PATH")) == 0)
+        {
+            it->second = bin + wxT(";") + it->second;
+            found = true;
+            break;
+        }
+    }
+
+    if (!found)
+        env.env[wxT("PATH")] = bin;
+}
+
+wxString PathUnderRoot(const wxString& root, const wxString& relative)
+{
+    wxString path = root;
+
+    if (!path.EndsWith(wxT("\\")) && !path.EndsWith(wxT("/")))
+        path += wxT("\\");
+
+    wxString rest = relative;
+    rest.Replace(wxT("/"), wxT("\\"));
+    return path + rest;
+}
+
 void SanitizeGdalToolchainEnv(wxExecuteEnv& env, const wxString& compilerBin)
 {
     static const wxChar* dropKeys[] =
@@ -594,7 +626,7 @@ void SanitizeGdalToolchainEnv(wxExecuteEnv& env, const wxString& compilerBin)
     wxString systemRoot;
 
     if (wxGetEnv(wxT("SystemRoot"), &systemRoot) && !systemRoot.empty())
-        path += wxT(";") + JoinUnder(systemRoot, wxT("System32"));
+        path += wxT(";") + PathUnderRoot(systemRoot, wxT("System32"));
 
     env.env[wxT("PATH")] = path;
 }
@@ -615,7 +647,7 @@ bool EnsureGdalPkgConfigStub(const wxString& pkgDir, wxString& stubPath, wxStrin
         return false;
     }
 
-    stubPath = JoinUnder(pkgDir, wxT("pkg-config.cmd"));
+    stubPath = PathUnderRoot(pkgDir, wxT("pkg-config.cmd"));
 
     const wxString expected =
         wxT("@echo off\r\n")
@@ -641,26 +673,6 @@ bool EnsureGdalPkgConfigStub(const wxString& pkgDir, wxString& stubPath, wxStrin
 
     file.Write(expected);
     return true;
-}
-
-void PrependCompilerBin(wxExecuteEnv& env, const wxString& bin)
-{
-    bool found = false;
-
-    for (wxEnvVariableHashMap::iterator it = env.env.begin();
-         it != env.env.end();
-         ++it)
-    {
-        if (it->first.CmpNoCase(wxT("PATH")) == 0)
-        {
-            it->second = bin + wxT(";") + it->second;
-            found = true;
-            break;
-        }
-    }
-
-    if (!found)
-        env.env[wxT("PATH")] = bin;
 }
 
 class WinCMakeRunDialog : public wxDialog
@@ -3453,7 +3465,7 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
             return false;
         }
 
-        if (!wxFileExists(JoinUnder(install, wxT("include\\geos\\geom\\Geometry.h")))
+        if (!wxFileExists(JoinUnder(install, wxT("include\\geos\\geom\\Geometry.h"))))
         {
             error = wxT("include/geos/geom/Geometry.h was not found");
             return false;
@@ -3501,7 +3513,7 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
             return false;
         }
 
-        if (!wxFileExists(JoinUnder(install, wxT("lib\\cmake\\GEOS\\geos-config.cmake")))
+        if (!wxFileExists(JoinUnder(install, wxT("lib\\cmake\\GEOS\\geos-config.cmake"))))
         {
             error = wxT("lib/cmake/GEOS/geos-config.cmake was not found");
             return false;
@@ -3886,7 +3898,7 @@ WinCMakeRunResult ConfigureWinDep(
                 || !CacheVariableIsPath(
                     written,
                     wxT("EXE_SQLITE3"),
-                    JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe"))))))
+                    JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe")))))
         || (libraryId == wxT("geos")
             && (!CacheVariableEquals(written, wxT("BUILD_SHARED_LIBS"), wxT("ON"))
                 || !CacheVariableEquals(written, wxT("BUILD_TESTING"), wxT("OFF"))

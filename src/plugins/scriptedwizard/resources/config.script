@@ -30,6 +30,8 @@ function RegisterWizards()
         RegisterWizard(wizProject, _T("sys"),          _("Kernel Mode Driver"),    _("Native"));
     }
     RegisterWizard(wizProject,     _T("fltk"),         _("FLTK project"),          _("GUI"));
+    if (PLATFORM == PLATFORM_MSW)
+        RegisterWizard(wizProject, _T("gdal"),         _("GDAL project"),          _("Console"));
     RegisterWizard(wizProject,     _T("glfw"),         _("GLFW project"),          _("2D/3D Graphics"));
     RegisterWizard(wizProject,     _T("glut"),         _("GLUT project"),          _("2D/3D Graphics"));
     RegisterWizard(wizProject,     _T("gtk"),          _("GTK+ project"),          _("GUI"));

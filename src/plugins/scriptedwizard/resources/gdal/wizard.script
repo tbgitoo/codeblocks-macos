@@ -1,0 +1,354 @@
+////////////////////////////////////////////////////////////////////////////////
+//
+// GDAL project wizard (Windows — W1 native MinGW stack)
+//
+////////////////////////////////////////////////////////////////////////////////
+
+GdalWinInstall      <- _T("");
+GdalWinInclude      <- _T("");
+GdalWinLib          <- _T("");
+GdalWinGdalBin      <- _T("");
+GdalWinProjBin      <- _T("");
+GdalWinGeosBin      <- _T("");
+GdalWinSqliteBin    <- _T("");
+GdalWinCompilerBin  <- _T("");
+GdalWinGdalDll      <- _T("libgdal-37.dll");
+
+function BeginWizard()
+{
+    local intro_msg = _("Welcome to the new GDAL project wizard!\n\n") +
+                      _("This wizard creates a console application that reads a GeoJSON map\n") +
+                      _("and reports which named regions contain each test point.\n\n") +
+                      _("It uses the GDAL library installed under your Code::Blocks dependency\n") +
+                      _("folder (the same W1 stack as the maintainer harnesses). Nothing is downloaded.\n\n") +
+                      _("When you're ready to proceed, please click \"Next\"...");
+
+    Wizard.AddInfoPage(_T("GdalIntro"), intro_msg);
+
+    local reason = GdalWinBlockReason();
+    if (!reason.IsEmpty())
+        Wizard.AddInfoPage(_T("GdalWinDiag"), GdalWinDiagText(reason));
+
+    Wizard.AddProjectPathPage();
+    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
+}
+
+function GdalReportField(report, key)
+{
+    local needle = key + _T("=");
+    local at = report.Find(needle);
+    if (at == -1)
+        return _T("");
+    local from = at + needle.Length();
+    local rest = report.Mid(from, report.Length() - from);
+    local nl = rest.Find(_T("\n"));
+    if (nl == -1)
+        return rest;
+    return rest.Mid(0, nl);
+}
+
+function GdalWinClear()
+{
+    GdalWinInstall = _T("");
+    GdalWinInclude = _T("");
+    GdalWinLib = _T("");
+    GdalWinGdalBin = _T("");
+    GdalWinProjBin = _T("");
+    GdalWinGeosBin = _T("");
+    GdalWinSqliteBin = _T("");
+    GdalWinCompilerBin = _T("");
+}
+
+function GdalWinMissing(install, relative, label)
+{
+    return label + _T("\n\n") + _("Expected under") + _T("\n") + install + _T("\n\n") + relative + _T(" ") + _("was not found.");
+}
+
+function GdalWinProbeGdalInstall(install)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    if (!IO.FileExists(install + sep + _T("include") + sep + _T("gdal.h")))
+        return GdalWinMissing(install, _T("include/gdal.h"), _("GDAL headers are incomplete."));
+
+    if (!IO.FileExists(install + sep + _T("include") + sep + _T("ogrsf_frmts.h")))
+        return GdalWinMissing(install, _T("include/ogrsf_frmts.h"), _("GDAL headers are incomplete."));
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("libgdal.dll.a")))
+        return GdalWinMissing(install, _T("lib/libgdal.dll.a"), _("GDAL import library was not found."));
+
+    local gdalDll = install + sep + _T("bin") + sep + GdalWinGdalDll;
+    if (!IO.FileExists(gdalDll))
+        return GdalWinMissing(install, _T("bin/") + GdalWinGdalDll, _("GDAL runtime library was not found."));
+
+    if (!IO.FileExists(install + sep + _T("bin") + sep + _T("ogrinfo.exe")))
+        return GdalWinMissing(install, _T("bin/ogrinfo.exe"), _("GDAL tools are incomplete."));
+
+    if (!IO.FileExists(install + sep + _T("bin") + sep + _T("ogr2ogr.exe")))
+        return GdalWinMissing(install, _T("bin/ogr2ogr.exe"), _("GDAL tools are incomplete."));
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("cmake") + sep + _T("gdal") + sep + _T("GDALConfig.cmake")))
+        return GdalWinMissing(install, _T("lib/cmake/gdal/GDALConfig.cmake"), _("GDAL CMake package was not found."));
+
+    return _T("");
+}
+
+function GdalWinProbeBinDll(binDir, names, label)
+{
+    local sep = wxFILE_SEP_PATH;
+    local i = null;
+
+    foreach (i, name in names)
+    {
+        if (IO.FileExists(binDir + sep + name))
+            return _T("");
+    }
+
+    local list = _T("");
+    foreach (i, name in names)
+    {
+        if (!list.IsEmpty())
+            list = list + _T(", ");
+        list = list + name;
+    }
+
+    return label + _T("\n\n") + _("Expected one of") + _T("\n") + list + _T("\n") + _("under") + _T("\n") + binDir;
+}
+
+function GdalWinBlockReason()
+{
+    GdalWinClear();
+
+    local gdalPaths = Wizard.WinCMakePaths(_T("gdal-3.11.5-source"), _T("gdal-3.11.5"));
+
+    if (!GdalReportField(gdalPaths, _T("valid")).Matches(_T("1")))
+        return _("The GDAL install path could not be resolved.") + _T("\n\n") + GdalReportField(gdalPaths, _T("error"));
+
+    local gdalInstall = GdalReportField(gdalPaths, _T("install"));
+    local reason = GdalWinProbeGdalInstall(gdalInstall);
+
+    if (!reason.IsEmpty())
+        return reason;
+
+    local projPaths = Wizard.WinCMakePaths(_T("proj-9.6.2-source"), _T("proj-9.6.2"));
+
+    if (!GdalReportField(projPaths, _T("valid")).Matches(_T("1")))
+        return _("PROJ is not installed next to the GDAL stack.");
+
+    local projInstall = GdalReportField(projPaths, _T("install"));
+    local projBin = projInstall + wxFILE_SEP_PATH + _T("bin");
+
+    reason = GdalWinProbeBinDll(projBin, [_T("libproj_9.dll")], _("PROJ runtime library was not found."));
+
+    if (!reason.IsEmpty())
+        return reason;
+
+    local geosPaths = Wizard.WinCMakePaths(_T("geos-3.14.2-source"), _T("geos-3.14.2"));
+
+    if (!GdalReportField(geosPaths, _T("valid")).Matches(_T("1")))
+        return _("GEOS is not installed next to the GDAL stack.");
+
+    local geosInstall = GdalReportField(geosPaths, _T("install"));
+    local geosBin = geosInstall + wxFILE_SEP_PATH + _T("bin");
+
+    reason = GdalWinProbeBinDll(geosBin, [_T("libgeos_c.dll"), _T("geos_c.dll")], _("GEOS C API runtime was not found."));
+
+    if (!reason.IsEmpty())
+        return reason;
+
+    reason = GdalWinProbeBinDll(geosBin, [_T("libgeos.dll"), _T("geos.dll")], _("GEOS C++ runtime was not found."));
+
+    if (!reason.IsEmpty())
+        return reason;
+
+    local sqlitePaths = Wizard.WinCMakePaths(_T("sqlite-3.55.0-source"), _T("sqlite-3.55.0"));
+
+    if (!GdalReportField(sqlitePaths, _T("valid")).Matches(_T("1")))
+        return _("SQLite is not installed next to the GDAL stack.");
+
+    local sqliteInstall = GdalReportField(sqlitePaths, _T("install"));
+    local sqliteBin = sqliteInstall + wxFILE_SEP_PATH + _T("bin");
+
+    reason = GdalWinProbeBinDll(sqliteBin, [_T("sqlite3.dll")], _("SQLite runtime was not found."));
+
+    if (!reason.IsEmpty())
+        return reason;
+
+    local sep = wxFILE_SEP_PATH;
+
+    GdalWinInstall = gdalInstall;
+    GdalWinInclude = gdalInstall + sep + _T("include");
+    GdalWinLib = gdalInstall + sep + _T("lib");
+    GdalWinGdalBin = gdalInstall + sep + _T("bin");
+    GdalWinProjBin = projBin;
+    GdalWinGeosBin = geosBin;
+    GdalWinSqliteBin = sqliteBin;
+
+    return _T("");
+}
+
+function GdalWinDiagText(reason)
+{
+    return _("The GDAL dependency stack is not ready.\n\n") + reason + _T("\n\n") +
+           _("Install or repair the W1 stack under your Code::Blocks dependency folder,\n") +
+           _("then run this wizard again. This wizard will not download or build libraries.");
+}
+
+function GdalWinCompilerReason()
+{
+    local report = Wizard.WinSdkCompiler(Wizard.GetCompilerID());
+
+    if (!GdalReportField(report, _T("access")).Matches(_T("works")))
+        return _("The selected compiler profile could not be used from Code::Blocks.");
+
+    local master = GdalReportField(report, _T("master"));
+
+    if (master.IsEmpty())
+        return _("The selected compiler has no master path.");
+
+    local bin = master + wxFILE_SEP_PATH + _T("bin");
+
+    if (!IO.FileExists(bin + wxFILE_SEP_PATH + _T("libgcc_s_seh-1.dll")))
+        return _("MinGW runtime DLLs were not found for the selected compiler.");
+
+    GdalWinCompilerBin = bin;
+    return _T("");
+}
+
+function GdalWinStackAllowForward()
+{
+    local reason = GdalWinBlockReason();
+
+    if (!reason.IsEmpty())
+    {
+        ShowError(reason);
+        return false;
+    }
+
+    return true;
+}
+
+function GdalWinAllowForward()
+{
+    if (!GdalWinStackAllowForward())
+        return false;
+
+    local reason = GdalWinCompilerReason();
+
+    if (!reason.IsEmpty())
+    {
+        ShowError(reason);
+        return false;
+    }
+
+    return true;
+}
+
+function OnLeave_GdalWinDiag(fwd)
+{
+    if (fwd && !GdalWinBlockReason().IsEmpty())
+        return false;
+    return true;
+}
+
+function OnLeave_ProjectPathPage(fwd)
+{
+    if (fwd)
+        return GdalWinStackAllowForward();
+    return true;
+}
+
+function OnLeave_CompilerPage(fwd)
+{
+    if (fwd)
+        return GdalWinAllowForward();
+    return true;
+}
+
+function GdalWinQueueDll(project, dir, name)
+{
+    if (dir.IsEmpty() || name.IsEmpty())
+        return;
+
+    local path = dir + wxFILE_SEP_PATH + name;
+
+    if (!IO.FileExists(path))
+        return;
+
+    project.AddCommandsAfterBuild(_T("cmd /c copy /Y \"") + path + _T("\" \"$(TARGET_OUTPUT_DIR)\""));
+}
+
+function GdalWinQueueGeosDlls(project)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    if (IO.FileExists(GdalWinGeosBin + sep + _T("libgeos_c.dll")))
+        GdalWinQueueDll(project, GdalWinGeosBin, _T("libgeos_c.dll"));
+    else
+        GdalWinQueueDll(project, GdalWinGeosBin, _T("geos_c.dll"));
+
+    if (IO.FileExists(GdalWinGeosBin + sep + _T("libgeos.dll")))
+        GdalWinQueueDll(project, GdalWinGeosBin, _T("libgeos.dll"));
+    else
+        GdalWinQueueDll(project, GdalWinGeosBin, _T("geos.dll"));
+}
+
+function GdalWinStageRuntime(project)
+{
+    GdalWinQueueDll(project, GdalWinGdalBin, GdalWinGdalDll);
+    GdalWinQueueDll(project, GdalWinProjBin, _T("libproj_9.dll"));
+    GdalWinQueueGeosDlls(project);
+    GdalWinQueueDll(project, GdalWinSqliteBin, _T("sqlite3.dll"));
+    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libgcc_s_seh-1.dll"));
+    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libstdc++-6.dll"));
+    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libwinpthread-1.dll"));
+}
+
+function GetFilesDir()
+{
+    return _T("gdal/files");
+}
+
+function SetupProject(project)
+{
+    if (PLATFORM != PLATFORM_MSW)
+        return false;
+
+    if (!GdalWinBlockReason().IsEmpty())
+        return false;
+
+    if (!GdalWinCompilerReason().IsEmpty())
+        return false;
+
+    if (GdalWinInclude.IsEmpty() || GdalWinLib.IsEmpty())
+        return false;
+
+    project.AddIncludeDir(GdalWinInclude);
+    project.AddLibDir(GdalWinLib);
+    project.AddLinkLib(_T("gdal"));
+    project.AddCompilerOption(_T("-std=gnu++17"));
+    project.AddCompilerOption(_T("-fexceptions"));
+
+    WarningsOn(project, Wizard.GetCompilerID());
+    GdalWinStageRuntime(project);
+
+    local target = project.GetBuildTarget(Wizard.GetDebugName());
+
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttConsoleOnly);
+        target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        DebugSymbolsOn(target, Wizard.GetCompilerID());
+    }
+
+    target = project.GetBuildTarget(Wizard.GetReleaseName());
+
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttConsoleOnly);
+        target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        OptimizationsOn(target, Wizard.GetCompilerID());
+    }
+
+    return true;
+}
