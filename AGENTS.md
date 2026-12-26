@@ -6,7 +6,7 @@
 
 | Path | Policy |
 |------|--------|
-| **`%LOCALAPPDATA%\codeblocks`** | **OK** — junction/symlink to **`D:\Users\thoma\AppData\Local\codeblocks`**. Use this for WinDep installs, source trees, and builds (same as the IDE). Optional override: **`CB_ROOT`**. |
+| **`%LOCALAPPDATA%\codeblocks`** | **OK** — junction/symlink to **`D:\Users\thoma\AppData\Local\codeblocks`**. Use this for WinDep installs, source trees, and builds (same as the IDE). Optional override: **`CB_ROOT`**. The wizard resolves this to the physical path before **`tar.exe`** unpack (bsdtar fails on junction extract paths). |
 | **`%TEMP%` / `%TMP%`** (default `C:\Users\thoma\AppData\Local\Temp`) | **Do not use** for agent or maintainer scratch — **cannot** be symlinked to `D:` on this machine. |
 
 For **temporary** work (zip staging, small test binaries, extract dirs, inspect clones):

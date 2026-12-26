@@ -34,7 +34,7 @@ GdalPinGeosInstallLeaf <- _T("geos-3.14.2");
 
 GdalPinGdalUrl      <- _T("https://github.com/OSGeo/gdal/releases/download/v3.11.5/gdal-3.11.5.tar.gz");
 GdalPinGdalSha256   <- _T("34BE6252DB27C3317D1A9C61791F5A576DF6821CBC5B58F6C1DE46C352D3F8CF");
-GdalPinGdalMarkers  <- _T("CMakeLists.txt;include/gdal.h");
+GdalPinGdalMarkers  <- _T("CMakeLists.txt;gcore/gdal.h");
 GdalPinGdalSourceLeaf <- _T("gdal-3.11.5-source");
 GdalPinGdalInstallLeaf <- _T("gdal-3.11.5");
 

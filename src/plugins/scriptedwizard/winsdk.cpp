@@ -71,16 +71,101 @@ wxString SavedKey(const wxString& id)
     return wxT("/windows/sdk/") + id + wxT("/root");
 }
 
-wxString SdkRoot()
+wxString StripTrailingSlash(wxString path)
 {
+    while (path.Length() > 1
+           && (path.Last() == wxT('\\') || path.Last() == wxT('/')))
+    {
+        path.RemoveLast();
+    }
+    return path;
+}
+
+// bsdtar rejects extracts under a junction/symlink (GDAL release tarballs).
+wxString PhysicalPath(wxString path)
+{
+    if (path.empty())
+        return path;
+
+    path.Replace(wxT("/"), wxT("\\"));
+    path = StripTrailingSlash(path);
+
+    wxString tail;
+    wxString probe = path;
+
+    while (probe.Length() > 3 && !wxFileExists(probe) && !wxDirExists(probe))
+    {
+        const int slash = probe.Find(wxT('\\'), true);
+        if (slash == wxNOT_FOUND || slash < 2)
+            break;
+
+        tail = probe.Mid(slash) + tail;
+        probe = probe.Mid(0, slash);
+    }
+
+    if (!wxFileExists(probe) && !wxDirExists(probe))
+        return path;
+
+    const HANDLE handle = CreateFileW(
+        probe.wc_str(),
+        0,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS,
+        nullptr);
+
+    if (handle == INVALID_HANDLE_VALUE)
+        return path;
+
+    wchar_t resolved[32768];
+    const DWORD length = GetFinalPathNameByHandleW(
+        handle,
+        resolved,
+        WXSIZEOF(resolved),
+        FILE_NAME_NORMALIZED);
+    CloseHandle(handle);
+
+    if (length == 0 || length >= WXSIZEOF(resolved))
+        return path;
+
+    wxString base(resolved, length);
+    if (base.StartsWith(wxT("\\\\?\\UNC\\")))
+        base = wxT("\\\\") + base.Mid(8);
+    else if (base.StartsWith(wxT("\\\\?\\")))
+        base = base.Mid(4);
+
+    return base + tail;
+}
+
+wxString CodeBlocksDataRoot()
+{
+    wxString root;
+
+    if (wxGetEnv(wxT("CB_ROOT"), &root) && !root.empty())
+    {
+        wxFileName path = wxFileName::DirName(root);
+        return PhysicalPath(StripTrailingSlash(path.GetFullPath()));
+    }
+
     wxString local;
+
     if (!wxGetEnv(wxT("LOCALAPPDATA"), &local) || local.empty())
         return wxString();
-    wxString root = local;
-    if (!root.EndsWith(wxT("\\")) && !root.EndsWith(wxT("/")))
-        root += wxT("\\");
-    root += wxT("codeblocks\\sdk");
-    return root;
+
+    wxFileName rootPath = wxFileName::DirName(local);
+    rootPath.AppendDir(wxT("codeblocks"));
+    return PhysicalPath(StripTrailingSlash(rootPath.GetFullPath()));
+}
+
+wxString SdkRoot()
+{
+    const wxString root = CodeBlocksDataRoot();
+
+    if (root.empty())
+        return wxString();
+
+    return root + wxT("\\sdk");
 }
 
 wxString FirstLine(const wxString& text)
@@ -769,7 +854,8 @@ bool ListArchive(const wxString& tar, const wxString& flag, const wxString& zip,
     si.hStdOutput = outWrite;
     si.hStdError = outWrite;
 
-    wxString command = wxT("\"") + tar + wxT("\" ") + flag + wxT(" \"") + zip + wxT("\"");
+    const wxString archive = PhysicalPath(zip);
+    wxString command = wxT("\"") + tar + wxT("\" ") + flag + wxT(" \"") + archive + wxT("\"");
     std::wstring mutableCmd(command.wc_str());
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
@@ -824,10 +910,13 @@ bool RunTarExtract(const wxString& tar,
                    FetchJob& job,
                    wxWindow* pumpWindow)
 {
-    if (!wxDirExists(destDir))
+    const wxString extractDir = PhysicalPath(destDir);
+    const wxString archive = PhysicalPath(zip);
+
+    if (!wxDirExists(extractDir))
         return false;
 
-    wxString command = wxT("\"") + tar + wxT("\" -xf \"") + zip + wxT("\"");
+    wxString command = wxT("\"") + tar + wxT("\" -xf \"") + archive + wxT("\"");
     std::wstring mutableCmd(command.wc_str());
 
     STARTUPINFOW si;
@@ -839,7 +928,7 @@ bool RunTarExtract(const wxString& tar,
     PROCESS_INFORMATION pi;
     memset(&pi, 0, sizeof(pi));
     const BOOL started = CreateProcessW(nullptr, &mutableCmd[0], nullptr, nullptr, FALSE,
-                                        CREATE_NO_WINDOW, nullptr, destDir.wc_str(), &si, &pi);
+                                        CREATE_NO_WINDOW, nullptr, extractDir.wc_str(), &si, &pi);
     if (!started)
         return false;
 
@@ -1623,20 +1712,13 @@ WinSdkFetch PlaceWinSdkSource(const wxString& libraryId,
         return result;
     }
 
-    wxString local;
+    const wxString root = CodeBlocksDataRoot();
 
-    if (!wxGetEnv(wxT("LOCALAPPDATA"), &local) || local.empty())
+    if (root.empty())
     {
         result.output = wxT("no local data directory");
         return result;
     }
-
-    wxFileName rootName = wxFileName::DirName(local);
-    rootName.AppendDir(wxT("codeblocks"));
-    wxString root = rootName.GetFullPath();
-
-    if (root.EndsWith(wxT("\\")) || root.EndsWith(wxT("/")))
-        root.RemoveLast();
 
     if (root.Lower().Contains(wxT("\\program files\\codeblocks")))
     {
