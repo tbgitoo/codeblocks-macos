@@ -1,6 +1,6 @@
 # Code::Blocks v4.12.1 — GDAL project wizard (Windows)
 
-**Status: W0 planning complete (2026-12-24).** **W1 ACCEPTED (2026-12-26)** — native GDAL stack **§9.4–§9.7**. **W2 ACCEPTED (2026-12-26)** — canton integration reference **§9.8** (distinct from **§8** GeoJSON product demo). **W3 ACCEPTED (2026-12-26)** — GDAL project wizard + **§8** GeoJSON demo **§9.9**. **W4** provisioning **not started** — maintainer cleared W1 install prefixes under **`%LOCALAPPDATA%\codeblocks`** **2026-12-26** to prepare first-use rebuild UX; **do not** conflate with W3 sign-off. **W5 not started.** Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
+**Status: W0 planning complete (2026-12-24).** **W1 ACCEPTED (2026-12-26)** **§9.4–§9.7**. **W2 ACCEPTED (2026-12-26)** **§9.8**. **W3 ACCEPTED (2026-12-26)** **§9.9**. **W4A PLANNING COMPLETE (2026-12-26)** **§9.10** — implementation **not** started. **W5 not started.** Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
 
 **Architecture (unchanged):** compose existing **WinGit** / **WinPatch** / **WinCMake** / **WinDep** / **WinOgreConfigure** patterns and OGRE prerequisite sequencing **(S)** — not a new dependency framework.
 
@@ -429,7 +429,7 @@ W0 Architecture + this document
 | **W1** | Native **build feasibility** (deps + GDAL) | **Extend** `WinDep*` / `ConfigureWinGdal`; maintainer harness **(S)** | **§9.3–§9.7** | Any stage fails after **observed** patch attempt — **ACCEPTED** |
 | **W2** | **Runtime gate** (separate from W1) | Adapt **existing** kantone CB project (temp copy); not **§8** GeoJSON | **§9.8** | Cannot Run from plain CB launch — **ACCEPTED** |
 | **W3** | Wizard integration | `gdal/wizard.script` + templates + registration **§9.9** | **§9.9.5** checklist | — **ACCEPTED** |
-| **W4** | Provisioning UX | First-use download/build/reuse in wizard | Second project skips rebuild | — **NOT STARTED** (W1 prefixes cleared on host **2026-12-26**; ready for W4 work) |
+| **W4** | Provisioning UX | First-use download/build/reuse in wizard **§9.10** | **§9.10.12** checklist | **W4A COMPLETE** — **W4B–D NOT STARTED** |
 | **W5** | Ship readiness | README + installed-distribution gate | **INS-A** class installer **(P)** | — **NOT STARTED** |
 
 ### 9.2 W0 acceptance criteria **(P)**
@@ -488,7 +488,7 @@ W2 runtime      [ACCEPTED — §9.8, kantone FGDB]
 W3 wizard       [ACCEPTED — §9.9]
            |
            v
-W4 provision    [NOT STARTED — stack install dirs cleared for W4 prep]
+W4 provision    [W4A PLANNED — §9.10; W4B–D NOT STARTED]
 ```
 
 ### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
@@ -1286,11 +1286,264 @@ src/plugins/scriptedwizard/resources/gdal/
 
 ---
 
-### 9.10 W4 — first-use provisioning **(P)** — **NOT STARTED**
+### 9.10 W4 — first-use provisioning — **W4A INVESTIGATION COMPLETE 2026-12-26**
 
-**Readiness (2026-12-26):** W3 **ACCEPTED**; W1 **install** leaves (`sqlite-3.55.0`, `proj-9.6.2`, `geos-3.14.2`, `gdal-3.11.5`) cleared on maintainer host for W4 testing. **No** W4 wizard pages, Squirrel bindings, or plan execution until explicitly authorized.
+**Authorization:** W4A is **investigation and documentation only**. **No** W4B/C/D implementation, **no** downloads/builds, **no** source edits beyond this plan. W1–W3 acceptance records are unchanged.
 
-**Out of scope for this note:** design detail remains **§4**, **§5.3**, and historical W3 deferrals in **§9.9.1**.
+**Product goal **(P)****: extend the **accepted W3** GDAL project wizard so a user with installed Code::Blocks and a selected **native WinLibs** profile can, on **first use**, provision the pinned W1 stack under `%LOCALAPPDATA%\codeblocks`, then **Build** and **Run** the generated GeoJSON demo; **later** GDAL projects **reuse** complete installs without rebuilding.
+
+#### 9.10.1 W4A scope and method **(S)**
+
+| Item | W4A action |
+|------|------------|
+| Source read | `wiz.cpp`, `wincmake.{h,cpp}`, `winsdk.cpp`, `wingit.cpp`, `ogre/wizard.script`, `fltk/wizard.script`, `gdal/wizard.script`, pins, `gdal-3.11.5-win.options`, maintainer harnesses |
+| Host inventory **(INS)** | Read-only listing via junction `%LOCALAPPDATA%\codeblocks` → `D:\Users\thoma\AppData\Local\codeblocks` **(S)** `AGENTS.md` |
+| Plan vs code | Where **§3** / **§9** text disagrees with tree, **§9.10** follows **(S)** |
+
+#### 9.10.2 Maintainer host filesystem inventory **(INS)** — 2026-12-26
+
+**Root:** `CodeBlocksRoot()` → `%LOCALAPPDATA%\codeblocks` (junction to **`D:\Users\thoma\AppData\Local\codeblocks`**). **CB_ROOT** override not set **(INS)**.
+
+| Leaf | Install | Source | `build-codeblocks` | `CMakeCache.txt` | Class **(INS)** |
+|------|---------|--------|-------------------|------------------|----------------|
+| `sqlite-3.55.0` | **missing** | — | — | — | **B** (no install; no source) |
+| `sqlite-3.55.0-source` | — | **missing** | — | — | **B** |
+| `proj-9.6.2` | **missing** | — | — | — | **B** |
+| `proj-9.6.2-source` | — | **missing** | — | — | **B** |
+| `geos-3.14.2` | **missing** | — | — | — | **B** |
+| `geos-3.14.2-source` | — | **missing** | — | — | **B** |
+| `gdal-3.11.5` | **missing** | — | — | — | **B** |
+| `gdal-3.11.5-source` | — | **missing** | — | — | **B** |
+| `_pkgconfig` | n/a | **present** | — | — | **(I)** leftover W1 isolation stub dir; not an install leaf |
+
+**Other trees under same root **(INS)****: OGRE/FLTK/SDL2/assimp/etc. remain (unrelated to GDAL W4).
+
+**Staging artifacts **(INS)****:
+
+| Artifact | Path | Present |
+|----------|------|---------|
+| GDAL release tarball (prior W1D) | `D:\Users\thoma\AppData\Local\Temp\gdal-3.11.5.tar.gz` | **yes** |
+| SQLite zip staging | `D:\Users\thoma\AppData\Local\Temp\cb-w1a-sqlite3.zip` | **no** |
+
+Maintainer removal cleared **all eight** GDAL-stack install/source leaves; **no** partial install trees and **no** build caches remain **(INS)**. W4 acceptance must still handle **C** (incomplete) and interrupted states **(P)** when W4B runs.
+
+#### 9.10.3 Squirrel bindings vs C++ backends **(S)**
+
+| C++ entry **(S)** `wincmake.h` | Bound in `wiz.cpp`? | W4 use **(P)** |
+|-------------------------------|---------------------|----------------|
+| `ConfigureWinDep` / `BuildWinDep` / `InstallWinDep` | **yes** — `WinDepConfigure`, `WinDepBuild`, `WinDepInstall` | SQLite (**`sqlite3`**), PROJ (**`proj`**), GEOS (**`geos`**) |
+| `ConfigureWinGdal` / `BuildWinGdal` / `InstallWinGdal` | **no** — **not** in `wiz.cpp` **(S)** | GDAL — **must add bindings** (smallest: three methods mirroring `WinOgreConfigure`) **(P)** |
+| `DepInstalled` logic inside `InstallWinDep` / `InstallWinGdal` | indirect via install results | Validation after each install **(S)** |
+
+**Confirmed gap **(S)****: wizard scripts **cannot** call `ConfigureWinGdal` today even though W1D implemented it in **`wincmake.cpp`** (~4031–4320).
+
+**Format note **(S)****: `FormatWinSdkCompiler` emits **`access=works`**, not `works=1` **(S)** `winsdk.cpp` ~1040; W3 already aligned **§9.9.9**.
+
+#### 9.10.4 Source acquisition per pinned dependency **(S)**
+
+| Dep | Pin file **(S)** | Upstream | Mechanism today | Expected `source_leaf` | W4 orchestration **(P)** |
+|-----|------------------|----------|-----------------|------------------------|---------------------------|
+| **SQLite 3.55.0** | `gdal/sqlite-3.55.0-amalgamation.pin.txt` | `sqlite-amalgamation-3550000.zip` + **sha256** **(S)** | Harness: PowerShell `Invoke-WebRequest` + `Expand-Archive` **(S)** `w1a-sqlite3-verify.bat`; IDE: **`WinSdkStage`** supports zip + hash + markers **(S)** `winsdk.cpp` | `sqlite-3.55.0-source` | **Stage** zip → copy inner amalgamation into `source_leaf` → **`WinDepConfigure(sqlite3)`** uses adapter **`templates/wizard/gdal/sqlite3-cmake`** **(S)** `Sqlite3WinCMakeAdapterDirectory` |
+| **PROJ 9.6.2** | `gdal/proj-9.6.2-git.pin.txt` | `https://github.com/OSGeo/PROJ.git` tag **9.6.2** | **`WinGitClone(url, tag, dest, …)`** **(S)** `wingit.cpp` | `proj-9.6.2-source` | Clone into `paths.source` if `CMakeLists.txt` missing; then **`WinDepConfigure(proj)`** |
+| **GEOS 3.14.2** | `gdal/geos-3.14.2-git.pin.txt` | `https://github.com/libgeos/geos.git` tag **3.14.2** | same | `geos-3.14.2-source` | same with **`WinDepConfigure(geos)`** |
+| **GDAL 3.11.5** | `gdal/gdal-3.11.5-release.pin.txt` | **tar.gz** release asset URL **(S)**; **no sha256 in pin today** | Harness: `curl` + `%SystemRoot%\tar.exe -xf` **(S)** `w1d-gdal-verify.bat` `:AcquireGdalSource` | `gdal-3.11.5-source` | **`WinSdkStage`** uses **WinHTTP** download + **`tar.exe -xf`** **(S)** `winsdk.cpp` `StartUnpack` — **not** zip-only **(S)**; requires **sha256** argument — **pin/hash gap** **(P)** |
+
+**`WinSdkPlace` / `PlaceWinSdkSource` constraints **(S)****:
+
+- Destination: `%LOCALAPPDATA%\codeblocks\<sourceLeaf>` **(S)** ~1341–1397 `winsdk.cpp`.
+- Refuses staging outside `%LOCALAPPDATA%\codeblocks\_cb_stage\<libraryId>\…`.
+- **Requires `CMakeLists.txt` in staged prefix** before place — **blocks naive SQLite amalgamation place** **(S)** ~1385–1388.
+
+**Smallest corrections **(P)****:
+
+1. **`PlaceWinSdkAmalgamation`** or extend **`PlaceWinSdkSource`** with amalgamation mode (copy `sqlite3.c/h/shell.c` only; skip `CMakeLists` check) **(P)**.
+2. Add **`sha256=`** to **`gdal-3.11.5-release.pin.txt`** (record at W4B acquisition time) for **`WinSdkStage`** **(P)**.
+3. GDAL **`WinSdkStage` markers** **(P)**: e.g. `CMakeLists.txt;gdal.cmake` or top-level `include/gdal.h` path inside versioned folder — harness expects nested **`gdal-3.11.5/`** after extract **(S)** `w1d` ~178–183; **`FindMarkedRoot`** must resolve inner dir **(S)** `winsdk.cpp` ~734.
+
+**Library ids for `WinSdkStage`:** `LibraryIdOk` allows alnum `._+-@` only **(S)** — use e.g. `gdal3115`, `sqlite3550` (not raw dotted versions) **(P)**.
+
+**PROJ/GEOS:** **`WinGitClone`** destination must be empty target; if `source_leaf` exists without `CMakeLists.txt`, wizard must fail clearly or user removes tree **(P)** — no auto-delete **§10**.
+
+#### 9.10.5 Configure / build / install chain **(S)**
+
+**Fixed wizard order **(P)****: **SQLite → PROJ → GEOS → GDAL**. PROJ requires installed SQLite **(S)** `ConfigureWinDep` `GdalSqliteInstall` for **`proj`** ~3710. GEOS has **no** PROJ prerequisite in backend **(S)**. GDAL requires all three **`GdalSqliteInstall` / `GdalProjInstall` / `GdalGeosInstall`** **(S)** `ConfigureWinGdal` ~4068.
+
+| Step | Squirrel **(P)** | C++ **(S)** | Post-check |
+|------|------------------|-------------|------------|
+| Configure SQLite | `WinDepConfigure("sqlite3", paths.source, paths.build, paths.install, …)` | Adapter cmake source, `SQLITE3_AMALGAMATION_DIR=source` | cache identity **(S)** ~3744–3752 |
+| Build/Install SQLite | `WinDepBuild` / `WinDepInstall` | generic `cmake --build` / `--install` | **`DepInstalled("sqlite3")`** in `InstallWinDep` **(S)** ~4022 |
+| Configure PROJ | `WinDepConfigure("proj", …)` | `ENABLE_TIFF/CURL OFF`, `EXE_SQLITE3` hint **(S)** ~3820–3830 | cache checks **(S)** ~3753–3762 |
+| Build/Install PROJ | `WinDepBuild` / `WinDepInstall` | | **`DepInstalled("proj")`** incl. `proj.db`, `libproj_9.dll` **(S)** ~3434+ |
+| Configure GEOS | `WinDepConfigure("geos", …)` | shared libs, tests off **(S)** ~3833–3839 | cache checks **(S)** ~3753–3757 |
+| Build/Install GEOS | `WinDepBuild` / `WinDepInstall` | | **`DepInstalled("geos")`** **(S)** ~3448+ |
+| Configure GDAL | **`WinGdalConfigure`** **(P)** binding | `LoadGdalWinOptions`, `PrefixList`, `SanitizeGdalToolchainEnv` via `RunCMake(…, gdalIsolateToolchain=true)` **(S)** ~4165–4175 | options file + cache **(S)** ~4107–4117 |
+| Build GDAL | **`WinGdalBuild`** **(P)** | see **§9.10.6** | build-tree `libgdal*` check **(S)** ~4248–4263 |
+| Install GDAL | **`WinGdalInstall`** **(P)** | | **`DepInstalled("gdal")`** **(S)** ~4317+ |
+
+**Cache reuse **(S)****: each configure path short-circuits when `CMakeCache.txt` matches prefix, **Release**, **gcc**, and library-specific options (**`CacheRecordsOptions`** for GDAL **(S)** ~4113). W4 should **REUSE** configure when checks pass **(P)**.
+
+**Progress UI **(S)****: `RunCMake` → `WinCMakeRunDialog` — consent via `ConfirmAction`, log window, **Cancel** sets `m_cancelled` / kills child **(S)** ~734–764, ~860 — reuse for all steps; **no** custom progress framework **(P)**.
+
+#### 9.10.6 GDAL parallel build constraint **(S)** + **(R)**
+
+| Item | Finding **(S)** |
+|------|-----------------|
+| Current `BuildWinGdal` | `BoundedJobCount()` → min(CPU, **8**) **(S)** `kMaxJobs=8`, ~4213–4218 |
+| Current `BuildWinDep` | same **(S)** ~3939–3944 |
+| W1D maintainer success after OOM | **`cmake --build … --parallel 2`** **(R)** §9.7.7 / plan handoff — **not** default in `BuildWinGdal` today **(S)** |
+| Shared mechanism | **All** deps use same `BoundedJobCount` in `BuildWinDep` / `BuildWinGdal` **(S)** |
+
+**Mandatory W4 implementation requirement **(P)****: GDAL build from wizard must use **`--parallel 2`** (or cap GDAL-only jobs at 2), **without** changing global `BuildWinDep` parallelism for unrelated OGRE deps **(P)**. Smallest fix: optional `maxJobs` on `BuildWinGdal` only, or hard-code `2` in `BuildWinGdal` **(P)**.
+
+**Acceptance **(P)****: criterion **I** — build log shows `--parallel 2` (or equivalent) for GDAL only **(R)** evidence at W4D.
+
+**Invalid argument** diagnostics on maintainer host: **deferred** — W4 records bounded parallelism as mitigation; **no** independent root-cause claim **(R)** task §6.
+
+#### 9.10.7 Environment isolation **(S)** vs maintainer harness **(S)**
+
+| Mechanism | W1 harness **(S)** `cb-gdal-isolate.bat` | IDE `ConfigureWinGdal` / `BuildWinGdal` **(S)** | `ConfigureWinDep` **(S)** |
+|-----------|----------------------------------------|-----------------------------------------------|---------------------------|
+| Strip `INCLUDE`/`LIB`/`CPATH`/`CMAKE_PREFIX_PATH`/`PKG_CONFIG_PATH` | **yes** | **`SanitizeGdalToolchainEnv`** when `gdalIsolateToolchain=true` | **no** — only **`PrependCompilerBin`** **(S)** ~776 |
+| `PKG_CONFIG_EXECUTABLE` stub | **yes** | **`EnsureGdalPkgConfigStub`** + `PKG_CONFIG_LIBDIR` **(S)** | sets `PKG_CONFIG_PATH`/`LIBDIR` to `pkgDir` without full sanitize **(S)** ~776–779 |
+| `PATH` | MinGW + System32 only | same in sanitize path | compiler `bin` prepended to copied user PATH |
+
+**Gap **(P)****: stack **PROJ/GEOS/SQLite** configures from a normal CB launch may still see user **MSYS2/vcpkg** env unless W4 applies **`gdalIsolateToolchain`** (or equivalent) to **all** stack `RunCMake` invocations, **or** documents requirement for clean env **(OQ)**. W1D harness explicitly scrubs before GDAL configure **(S)**; **`ConfigureWinDep` does not** **(S)** ~3873–3881.
+
+**TEMP **(INS)****: wizard fetch staging uses **`SdkRoot()`** = `%LOCALAPPDATA%\codeblocks\sdk\_cb_stage\…` **(S)** `winsdk.cpp` ~71–80 — on-disk under **D:** via junction; **not** `C:\…\Temp` **(S)**. Large tar download still uses disk on **D:** **(INS)** `AGENTS.md`.
+
+#### 9.10.8 Installation validation and reuse policy **(S)** + **(P)**
+
+**Authoritative check:** `DepInstalled(libraryId, install, error)` **(S)** `wincmake.cpp` ~3357+.
+
+| Library | Contract highlights **(S)** | W1 filenames **(R)** |
+|---------|---------------------------|----------------------|
+| sqlite3 | `sqlite3.h`, `libsqlite3.dll.a`, `sqlite3.dll`, `bin/sqlite3.exe` | **§9.4** |
+| proj | `proj.h`, `libproj*.dll.a`, `bin/libproj_9.dll`, `share/proj/proj.db`, `bin/proj.exe` | **§9.5** |
+| geos | `geos_c.h`, C++ headers, `libgeos_c.dll.a`, `libgeos*.dll.a`, `libgeos_c.dll` / `libgeos.dll` | **§9.6** |
+| gdal | `gdal.h`, `ogrsf_frmts.h`, `libgdal*.dll.a`, `libgdal*.dll`, `ogrinfo.exe`, `ogr2ogr.exe`, `GDALConfig.cmake` | **§9.7** |
+
+| State | Detection **(P)** | W4 action **(P)** |
+|-------|-------------------|-------------------|
+| **COMPLETE** | `DepInstalled` true for install leaf | **SKIP** acquire/configure/build/install for that lib |
+| **MISSING** install, source absent | no `DepInstalled`; no/amalgamation or no `CMakeLists.txt` | **ACQUIRE** then full pipeline |
+| **MISSING** install, source present | source OK per `Sqlite3AmalgamationSourceOk` or `CMakeLists.txt` | **CONFIGURE** → build → install |
+| **INCOMPLETE** install | partial files; `DepInstalled` false | **STOP** — show `error`; do **not** mark complete; offer retry after user repair **(P)** |
+| Valid **build** cache, wrong compiler | cache gcc path ≠ selected profile | **RECONFIGURE** **(S)** cache checks |
+| Valid cache, options drift (GDAL) | `!CacheRecordsOptions` | **RECONFIGURE** **(S)** ~4113 |
+| Interrupted **build** | build dir exists; install fails `DepInstalled` | **RESUME** `WinDepBuild` / **`WinGdalBuild`** **(P)** |
+| Interrupted **install** | install partial | treat as **INCOMPLETE** until `DepInstalled` passes |
+| User **cancel** mid-step | `cancelled=1` in fetch/cmake reports **(S)** | **STOP**; leave artifacts; predecessors remain **COMPLETE** if installed **(P)** |
+
+**No** new completion manifest unless W4D proves a hole **§5.3** **(P)**.
+
+#### 9.10.9 Wizard UX — extend W3, do not rewrite **(P)**
+
+**Reuse pattern:** OGRE **`OnLeave_OgreWinPrerequisites`** — one missing dependency per forward click, `return false` to stay on page **(S)** `ogre/wizard.script` ~1046–1105.
+
+**W3 unchanged assets **(S)****: `gdal/files/main.cpp`, `regions.geojson`, `SetupProject` link/DLL staging, Debug/Release console targets **§9.9**.
+
+**Smallest page plan **(P)****:
+
+1. Insert **before** `AddProjectPathPage` (or replace diag-only path): **`GdalWinPrerequisites`** info page when `GdalWinBlockReason()` non-empty **(P)** — mirrors OGRE tool/prereq text, not XRC.
+2. **`OnLeave_GdalWinPrerequisites`**: if tools OK (`WinSdkCompiler access=works`, `WinCMakeProbe`, `WinGitProbe`), run **one** missing stack member via acquire/configure/build/install sequence; refresh `GdalWinBlockReason()`; return **false** until stack complete **(P)**.
+3. Existing **project path + compiler** pages and **`SetupProject`** run only when stack complete (current **`GdalWinStackAllowForward`** / **`GdalWinAllowForward`** **(S)** `gdal/wizard.script`).
+4. Update intro copy: first-use provisioning may take **substantial time**; no fixed duration **(P)** **(OQ2)**.
+
+**Tool discovery **(S)****: reuse `Wizard.WinCMakeProbe`, `Wizard.WinGitProbe`, `Wizard.WinSdkCompiler` — same as FLTK/OGRE; optional diag page if `access!=works` **(P)**.
+
+#### 9.10.10 Failure, cancellation, recovery **(P)**
+
+| Phase | On cancel **(S)** | Artifacts left | Report installed? **(P)** |
+|-------|-------------------|----------------|---------------------------|
+| `WinSdkStage` | `cancelled=1` **(S)** `FormatWinSdkFetch` | stage dir under `_cb_stage` | **no** |
+| `WinGitClone` | `cancelled` in `FormatWinGitClone` **(S)** | partial clone possible | **no** until `DepInstalled` |
+| `RunCMake` | user closes dialog; process killed **(S)** | build tree partial | **no** until install + `DepInstalled` |
+| `WinDepInstall` / future `WinGdalInstall` | failed run | prior install prefix unchanged | **only** if `DepInstalled` passes |
+
+**Recovery test **(P)**** (W4D, not W4A): cancel GDAL build after PROJ **COMPLETE**; restart wizard → PROJ **SKIP**, GDAL **RESUME** build.
+
+#### 9.10.11 Implementation substeps **(P)** — not authorized until W4B
+
+##### W4B — First-use provisioning
+
+| Item | Content **(P)** |
+|------|-----------------|
+| **Objective** | Prerequisite page + one-at-a-time stack install from pins |
+| **Files** | `gdal/wizard.script` (pages, `GdalWinAcquire*`, pin constants from `*.pin.txt`); `wiz.cpp` + `wiz` bindings for **`WinGdalConfigure`/`Build`/`Install`**; optional minimal `wincmake.cpp`/`winsdk.cpp` for SQLite place + GDAL sha256 pin + **`BuildWinGdal` parallel 2** |
+| **Reuse** | `WinSdkStage`, `WinGitClone`, `WinDep*`, `WinCMakePaths`, OGRE sequencing |
+| **Tests** | Fresh host (current **INS)** → full stack → W3 project builds/runs |
+| **Accept** | **§9.10.12** A–K, Q, R, U partial |
+| **Stop** | Any dep fails after good-faith retry; no fallback toolchain |
+| **Exclude** | W5 installer zip, kantone, W3 template logic changes |
+
+##### W4C — Reuse and incomplete-install recovery
+
+| Item | Content **(P)** |
+|------|-----------------|
+| **Objective** | Skip complete deps; detect incomplete; resume caches |
+| **Files** | primarily `gdal/wizard.script`; may touch `DepInstalled` messaging only if needed |
+| **Tests** | Second project **T**; delete `bin/libgdal-37.dll` only → **INCOMPLETE** **N**; rebuild cache reuse **L** |
+| **Accept** | **§9.10.12** L–P, M, N, O |
+| **Stop** | Incorrect skip (wrong compiler) |
+
+##### W4D — End-to-end wizard verification
+
+| Item | Content **(P)** |
+|------|-----------------|
+| **Objective** | GUI-only first + second GDAL project; §8 output |
+| **Tests** | Clean PATH **V**; FLTK smoke **W**; GDAL **`--parallel 2`** log **I** |
+| **Accept** | **§9.10.12** full checklist |
+| **Exclude** | **Y** W5 |
+
+#### 9.10.12 W4 acceptance checklist **(P)** — **NOT PASSED** (W4 not implemented)
+
+| ID | Criterion | PASS **(R)** | FAIL | GUI mandatory? |
+|----|-----------|--------------|------|----------------|
+| A | Missing stack detected | Prerequisite page / block before project | Silent broken project | **yes** |
+| B | WinLibs compiler validated | `access=works`, x64 mingw | wrong toolchain | **yes** |
+| C | CMake/Git/acquisition tools | probes `works` | missing git/cmake | **yes** |
+| D | SQLite D–G pipeline | `DepInstalled(sqlite3)` | any step fails | **yes** |
+| E | PROJ | `DepInstalled(proj)` | | **yes** |
+| F | GEOS | `DepInstalled(geos)` | | **yes** |
+| G | GDAL | `DepInstalled(gdal)` | | **yes** |
+| H | Order SQLite→PROJ→GEOS→GDAL | logs sequence | out of order | review log |
+| I | GDAL `--parallel 2` | build log | unbounded parallel | **yes** |
+| J | No forbidden toolchain | no msys/vcpkg in cache paths | contamination | log |
+| K | W1 pins/options preserved | pin files + `gdal-3.11.5-win.options` unchanged | drift | review |
+| L | Reuse valid source/cache | no re-download | redundant full clone | **yes** |
+| M | Skip complete installs | second wizard fast | rebuild | **yes** |
+| N | Incomplete detected | partial prefix → error | false complete | **yes** |
+| O | Cancel ≠ installed | `DepInstalled` false after cancel | false positive | **yes** |
+| P | Resume after interrupt | continue build | dead end | **yes** |
+| Q | First project generated | valid `.cbp` | | **yes** |
+| R | First build CB | 0 errors | | **yes** |
+| S | First run CB | §8 console | | **yes** |
+| T | Second project no rebuild | no compile of deps | | **yes** |
+| U | §8 output unchanged | five points + boundary | | **yes** |
+| V | No global PATH | run without GDAL on PATH | | **yes** |
+| W | Other wizards OK | FLTK/SDL3 open | regression | spot check |
+| X | No new framework | script + existing bindings | new orchestrator class | review |
+| Y | No W5 work | | installer gate started | review |
+
+**W4 milestone:** **NOT IMPLEMENTED** — no **PASS** rows until W4D **(R)**.
+
+#### 9.10.13 W4 open questions **(OQ)**
+
+| ID | Topic |
+|----|--------|
+| **W4-OQ1** | Apply **`gdalIsolateToolchain`** to **all** stack `WinDepConfigure`/`Build` calls vs GDAL-only **§9.10.7** |
+| **W4-OQ2** | Record **GDAL tar.gz sha256** in pin vs compute at first W4B download **(S)** `StageWinSdk` requires hash |
+| **W4-OQ3** | SQLite staging: new C++ place helper vs Squirrel file copy **(S)** `PlaceWinSdkSource` CMake guard |
+| **W4-OQ4** | Reuse left-over **`gdal-3.11.5.tar.gz`** in `%TEMP%` on D: — wizard always stages under `_cb_stage` **(P)** ignore unless user copies |
+| **W4-OQ5** | Whether **`WinCMakeProbe`** must pass before stack (bundled MinGW `cmake.exe` via `AdoptMingwCMake` **(S)**) |
+
+#### 9.10.14 W4A status
+
+| Milestone | Status |
+|-----------|--------|
+| **W4A** investigation + this plan | **COMPLETE 2026-12-26** |
+| **W4B/C/D** | **NOT STARTED** |
+| **W4 implementation** | **NOT IMPLEMENTED** |
 
 ---
 
@@ -1318,7 +1571,7 @@ src/plugins/scriptedwizard/resources/gdal/
 5. **GEOS required** for v4.12.1 (recommended **yes** for demo).
 6. **Whether zlib is built** or taken from MinGW.
 7. **Accept boundary-point** semantics in acceptance tests **§8** — **specified (P)** for W3; W2 used separate Swiss FGDB semantics **§9.8**.
-8. **Milestone authorization** — **W1–W3 ACCEPTED (2026-12-26)** **§9.4–§9.9**; **W4** next (**NOT STARTED** **§9.10** — install prefixes cleared on host); **W5** not started **(P)**.
+8. **Milestone authorization** — **W1–W3 ACCEPTED (2026-12-26)** **§9.4–§9.9**; **W4A COMPLETE** **§9.10** — **W4B–D** await explicit implementation go-ahead; **W5** not started **(P)**.
 
 ---
 
