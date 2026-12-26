@@ -465,14 +465,22 @@ bool ForbiddenLocation(const wxString& path, wxString& error)
 
 wxString CodeBlocksRoot()
 {
+    wxString root;
+
+    if (wxGetEnv(wxT("CB_ROOT"), &root) && !root.empty())
+    {
+        wxFileName path = wxFileName::DirName(root);
+        return StripTrailingSlash(path.GetFullPath());
+    }
+
     wxString local;
 
     if (!wxGetEnv(wxT("LOCALAPPDATA"), &local) || local.empty())
         return wxString();
 
-    wxFileName root = wxFileName::DirName(local);
-    root.AppendDir(wxT("codeblocks"));
-    return StripTrailingSlash(root.GetFullPath());
+    wxFileName rootPath = wxFileName::DirName(local);
+    rootPath.AppendDir(wxT("codeblocks"));
+    return StripTrailingSlash(rootPath.GetFullPath());
 }
 
 bool NormaliseAbsoluteDirectory(const wxString& input, wxString& output)
@@ -566,6 +574,75 @@ bool ConfirmAction(wxWindow* parent,
     return dlg.ShowModal() == wxID_OK;
 }
 
+void SanitizeGdalToolchainEnv(wxExecuteEnv& env, const wxString& compilerBin)
+{
+    static const wxChar* dropKeys[] =
+    {
+        wxT("INCLUDE"),
+        wxT("LIB"),
+        wxT("CPATH"),
+        wxT("LIBRARY_PATH"),
+        wxT("CMAKE_PREFIX_PATH"),
+        wxT("PKG_CONFIG_PATH"),
+        nullptr
+    };
+
+    for (size_t i = 0; dropKeys[i]; ++i)
+        env.env.erase(dropKeys[i]);
+
+    wxString path = compilerBin;
+    wxString systemRoot;
+
+    if (wxGetEnv(wxT("SystemRoot"), &systemRoot) && !systemRoot.empty())
+        path += wxT(";") + JoinUnder(systemRoot, wxT("System32"));
+
+    env.env[wxT("PATH")] = path;
+}
+
+bool EnsureGdalPkgConfigStub(const wxString& pkgDir, wxString& stubPath, wxString& error)
+{
+    if (pkgDir.empty())
+    {
+        error = wxT("isolated pkg-config directory is empty");
+        return false;
+    }
+
+    wxFileName name = wxFileName::DirName(pkgDir);
+
+    if (!wxDirExists(pkgDir) && !name.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
+    {
+        error = wxT("could not create isolated pkg-config directory");
+        return false;
+    }
+
+    stubPath = JoinUnder(pkgDir, wxT("pkg-config.cmd"));
+
+    const wxString expected =
+        wxT("@echo off\r\n")
+        wxT("rem Code::Blocks GDAL stack: pkg-config intentionally disabled so CMake does not\r\n")
+        wxT("rem pick up MSYS2/vcpkg prefixes. Same stub path is passed as PKG_CONFIG_EXECUTABLE.\r\n")
+        wxT("exit /b 1\r\n");
+
+    if (wxFileExists(stubPath))
+    {
+        const wxString existing = ReadFile(stubPath);
+
+        if (existing == expected)
+            return true;
+    }
+
+    wxFile file;
+
+    if (!file.Open(stubPath, wxFile::write))
+    {
+        error = wxT("could not write pkg-config stub: ") + stubPath;
+        return false;
+    }
+
+    file.Write(expected);
+    return true;
+}
+
 void PrependCompilerBin(wxExecuteEnv& env, const wxString& bin)
 {
     bool found = false;
@@ -645,7 +722,8 @@ public:
     bool Start(const wxArrayString& args,
                const wxString& compilerBin,
                const wxString& pkgConfigLibDir = wxEmptyString,
-               bool clearCMakeInstallPrefixFromEnv = false)
+               bool clearCMakeInstallPrefixFromEnv = false,
+               bool gdalIsolateToolchain = false)
     {
         m_args = args;
 
@@ -673,10 +751,17 @@ public:
         if (clearCMakeInstallPrefixFromEnv)
             env.env.erase(wxT("CMAKE_INSTALL_PREFIX"));
 
-        if (!compilerBin.empty())
+        if (gdalIsolateToolchain && !compilerBin.empty())
+        {
+            SanitizeGdalToolchainEnv(env, compilerBin);
+
+            if (!pkgConfigLibDir.empty())
+                env.env[wxT("PKG_CONFIG_LIBDIR")] = pkgConfigLibDir;
+        }
+        else if (!compilerBin.empty())
             PrependCompilerBin(env, compilerBin);
 
-        if (!pkgConfigLibDir.empty())
+        if (!gdalIsolateToolchain && !pkgConfigLibDir.empty())
         {
             env.env[wxT("PKG_CONFIG_PATH")] = pkgConfigLibDir;
             env.env[wxT("PKG_CONFIG_LIBDIR")] = pkgConfigLibDir;
@@ -1066,6 +1151,35 @@ bool CacheVariableIsPath(const wxString& cache, const wxString& name, const wxSt
     return false;
 }
 
+bool CacheVariablePathValue(const wxString& cache, const wxString& name, wxString& value)
+{
+    wxString remaining = cache;
+    const wxString prefix = name + wxT(":");
+
+    while (!remaining.empty())
+    {
+        wxString line = remaining.BeforeFirst(wxT('\n'));
+        remaining = remaining.AfterFirst(wxT('\n'));
+
+        if (line.EndsWith(wxT("\r")))
+            line.RemoveLast();
+
+        if (!line.StartsWith(prefix))
+            continue;
+
+        const int equals = line.Find(wxT('='));
+
+        if (equals == wxNOT_FOUND)
+            continue;
+
+        value = line.Mid(equals + 1);
+        value.Trim(true).Trim(false);
+        return !value.empty();
+    }
+
+    return false;
+}
+
 bool InstalledContract(const wxString& install, wxString& error)
 {
     const wxString header = install + wxT("\\include\\FL\\Fl.H");
@@ -1159,7 +1273,8 @@ WinCMakeRunResult RunCMake(
     const wxString& explanation,
     const wxString& confirmLabel,
     const wxString& pkgConfigLibDir = wxEmptyString,
-    bool clearCMakeInstallPrefixFromEnv = false)
+    bool clearCMakeInstallPrefixFromEnv = false,
+    bool gdalIsolateToolchain = false)
 {
     WinCMakeRunResult result;
     result.operation = operation;
@@ -1187,7 +1302,8 @@ WinCMakeRunResult RunCMake(
             command,
             compilerBin,
             pkgConfigLibDir,
-            clearCMakeInstallPrefixFromEnv))
+            clearCMakeInstallPrefixFromEnv,
+            gdalIsolateToolchain))
     {
         result.output = dlg.OutputTail();
         return result;
@@ -3094,6 +3210,84 @@ bool DepImportLibPresent(const wxString& install, const wxString& pattern, wxStr
     return true;
 }
 
+bool LoadGdalWinOptions(wxArrayString& arguments, wxString& error)
+{
+    arguments.Clear();
+
+    wxFileName file = wxFileName::DirName(ConfigManager::GetFolder(sdDataGlobal));
+    file.AppendDir(wxT("templates"));
+    file.AppendDir(wxT("wizard"));
+    file.AppendDir(wxT("patches"));
+    file.SetFullName(wxT("gdal-3.11.5-win.options"));
+    const wxString path = file.GetFullPath();
+
+    if (!wxFileExists(path))
+    {
+        error = wxT("Windows GDAL options file was not found: ") + path;
+        return false;
+    }
+
+    const wxString text = ReadFile(path);
+
+    if (text.empty())
+    {
+        error = wxT("Windows GDAL options file is empty: ") + path;
+        return false;
+    }
+
+    wxString remaining = text;
+    int lineNo = 0;
+
+    while (!remaining.empty())
+    {
+        wxString line = remaining.BeforeFirst(wxT('\n'));
+        remaining = remaining.AfterFirst(wxT('\n'));
+        ++lineNo;
+
+        if (line.EndsWith(wxT("\r")))
+            line.RemoveLast();
+
+        line.Trim(true).Trim(false);
+
+        if (line.empty() || line.StartsWith(wxT("#")))
+            continue;
+
+        wxString name;
+        wxString value;
+
+        if (!ParseCMakeDefinition(line, name, value))
+        {
+            error = wxString::Format(
+                wxT("Windows GDAL options file %s:%d is not a -DNAME=VALUE option"),
+                path,
+                lineNo);
+            return false;
+        }
+
+        for (size_t i = 0; i < arguments.GetCount(); ++i)
+        {
+            wxString existingName;
+            wxString existingValue;
+
+            if (ParseCMakeDefinition(arguments[i], existingName, existingValue) && existingName == name)
+            {
+                error = wxString::Format(wxT("Windows GDAL options file repeats %s"), name);
+                return false;
+            }
+        }
+
+        arguments.Add(line);
+    }
+
+    if (arguments.empty())
+    {
+        error = wxT("Windows GDAL options file contains no options: ") + path;
+        return false;
+    }
+
+    return true;
+}
+
 bool DepIdOk(const wxString& libraryId)
 {
     return libraryId == wxT("sdl2")
@@ -3101,7 +3295,8 @@ bool DepIdOk(const wxString& libraryId)
         || libraryId == wxT("pugixml")
         || libraryId == wxT("freetype")
         || libraryId == wxT("sqlite3")
-        || libraryId == wxT("proj");
+        || libraryId == wxT("proj")
+        || libraryId == wxT("geos");
 }
 
 wxString DepTitle(const wxString& libraryId)
@@ -3123,6 +3318,12 @@ wxString DepTitle(const wxString& libraryId)
 
     if (libraryId == wxT("proj"))
         return _("PROJ 9.6.2");
+
+    if (libraryId == wxT("geos"))
+        return _("GEOS 3.14.2");
+
+    if (libraryId == wxT("gdal"))
+        return _("GDAL 3.11.5");
 
     return libraryId;
 }
@@ -3173,14 +3374,23 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
         header = wxT("include\\proj.h");
         importLib = wxT("lib\\libproj.dll.a");
     }
+    else if (libraryId == wxT("geos"))
+    {
+        header = wxT("include\\geos_c.h");
+        importLib = wxT("lib\\libgeos_c.dll.a");
+    }
 
-    if (!wxFileExists(JoinUnder(install, header)))
+    if (libraryId != wxT("geos")
+        && libraryId != wxT("gdal")
+        && !wxFileExists(JoinUnder(install, header)))
     {
         error = wxString(header) + wxT(" was not found");
         return false;
     }
 
-    if (!wxFileExists(JoinUnder(install, importLib)))
+    if (libraryId != wxT("geos")
+        && libraryId != wxT("gdal")
+        && !wxFileExists(JoinUnder(install, importLib)))
     {
         error = wxString(importLib) + wxT(" was not found");
         return false;
@@ -3235,6 +3445,112 @@ bool DepInstalled(const wxString& libraryId, const wxString& install, wxString& 
         return true;
     }
 
+    if (libraryId == wxT("geos"))
+    {
+        if (!wxFileExists(JoinUnder(install, wxT("include\\geos_c.h"))))
+        {
+            error = wxT("include/geos_c.h was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("include\\geos\\geom\\Geometry.h")))
+        {
+            error = wxT("include/geos/geom/Geometry.h was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("include\\geos\\geom\\Polygon.h"))))
+        {
+            error = wxT("include/geos/geom/Polygon.h was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("include\\geos\\geom\\Point.h"))))
+        {
+            error = wxT("include/geos/geom/Point.h was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("lib\\libgeos_c.dll.a"))))
+        {
+            error = wxT("lib/libgeos_c.dll.a was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("lib\\libgeos.dll.a"))))
+        {
+            if (!DepImportLibPresent(install, wxT("libgeos*.dll.a"), error))
+                return false;
+        }
+
+        wxString capiDllError;
+
+        if (!DepDllPresent(install, wxT("geos_c.dll"), capiDllError)
+            && !DepDllPresent(install, wxT("libgeos_c.dll"), capiDllError))
+        {
+            error = capiDllError;
+            return false;
+        }
+
+        wxString cxxDllError;
+
+        if (!DepDllPresent(install, wxT("geos.dll"), cxxDllError)
+            && !DepDllPresent(install, wxT("libgeos.dll"), cxxDllError))
+        {
+            error = cxxDllError;
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("lib\\cmake\\GEOS\\geos-config.cmake")))
+        {
+            error = wxT("lib/cmake/GEOS/geos-config.cmake was not found");
+            return false;
+        }
+
+        return true;
+    }
+
+    if (libraryId == wxT("gdal"))
+    {
+        if (!wxFileExists(JoinUnder(install, wxT("include\\gdal.h"))))
+        {
+            error = wxT("include/gdal.h was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("include\\ogrsf_frmts.h"))))
+        {
+            error = wxT("include/ogrsf_frmts.h was not found");
+            return false;
+        }
+
+        if (!DepImportLibPresent(install, wxT("libgdal*.dll.a"), error))
+            return false;
+
+        if (!DepDllPresent(install, wxT("libgdal*.dll"), error))
+            return false;
+
+        if (!wxFileExists(JoinUnder(install, wxT("bin\\ogrinfo.exe"))))
+        {
+            error = wxT("bin/ogrinfo.exe was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("bin\\ogr2ogr.exe"))))
+        {
+            error = wxT("bin/ogr2ogr.exe was not found");
+            return false;
+        }
+
+        if (!wxFileExists(JoinUnder(install, wxT("lib\\cmake\\gdal\\GDALConfig.cmake"))))
+        {
+            error = wxT("lib/cmake/gdal/GDALConfig.cmake was not found");
+            return false;
+        }
+
+        return true;
+    }
+
     return DepDllPresent(install, wxT("libassimp*.dll"), error);
 }
 
@@ -3255,6 +3571,49 @@ bool GdalSqliteInstall(wxString& install, wxString& error)
 
     install = JoinUnder(root, GdalSqliteInstallLeaf());
     return DepInstalled(wxT("sqlite3"), install, error);
+}
+
+wxString GdalProjInstallLeaf()
+{
+    return wxT("proj-9.6.2");
+}
+
+wxString GdalGeosInstallLeaf()
+{
+    return wxT("geos-3.14.2");
+}
+
+wxString GdalInstallLeaf()
+{
+    return wxT("gdal-3.11.5");
+}
+
+bool GdalProjInstall(wxString& install, wxString& error)
+{
+    const wxString root = CodeBlocksRoot();
+
+    if (root.empty())
+    {
+        error = wxT("LOCALAPPDATA is empty");
+        return false;
+    }
+
+    install = JoinUnder(root, GdalProjInstallLeaf());
+    return DepInstalled(wxT("proj"), install, error);
+}
+
+bool GdalGeosInstall(wxString& install, wxString& error)
+{
+    const wxString root = CodeBlocksRoot();
+
+    if (root.empty())
+    {
+        error = wxT("LOCALAPPDATA is empty");
+        return false;
+    }
+
+    install = JoinUnder(root, GdalGeosInstallLeaf());
+    return DepInstalled(wxT("geos"), install, error);
 }
 
 wxString IsolatedPkgConfigDir()
@@ -3342,6 +3701,14 @@ WinCMakeRunResult ConfigureWinDep(
             return result;
         }
     }
+    else if (libraryId == wxT("geos"))
+    {
+        if (!wxFileExists(JoinUnder(source, wxT("CMakeLists.txt"))))
+        {
+            result.output = wxT("GEOS CMakeLists.txt was not found in the source directory");
+            return result;
+        }
+    }
 
     wxString gcc;
     wxString gxx;
@@ -3383,6 +3750,11 @@ WinCMakeRunResult ConfigureWinDep(
                     cache,
                     wxT("SQLite3_LIBRARY"),
                     JoinUnder(sqliteInstall, wxT("lib\\libsqlite3.dll.a")))))
+        && (libraryId != wxT("geos")
+            || (CacheVariableEquals(cache, wxT("BUILD_SHARED_LIBS"), wxT("ON"))
+                && CacheVariableEquals(cache, wxT("BUILD_TESTING"), wxT("OFF"))
+                && CacheVariableEquals(cache, wxT("BUILD_BENCHMARKS"), wxT("OFF"))
+                && CacheVariableEquals(cache, wxT("BUILD_DOCUMENTATION"), wxT("OFF"))))
         && !ListsNewerThanCache(build))
     {
         result.success = true;
@@ -3458,6 +3830,14 @@ WinCMakeRunResult ConfigureWinDep(
         args.Add(wxT("-DBUILD_PROJSYNC=OFF"));
         args.Add(wxT("-DBUILD_TESTING=OFF"));
     }
+    else if (libraryId == wxT("geos"))
+    {
+        args.Add(wxT("-DBUILD_SHARED_LIBS=ON"));
+        args.Add(wxT("-DBUILD_TESTING=OFF"));
+        args.Add(wxT("-DBUILD_BENCHMARKS=OFF"));
+        args.Add(wxT("-DBUILD_DOCUMENTATION=OFF"));
+        args.Add(wxT("-DGEOS_BUILD_DEVELOPER=OFF"));
+    }
     else if (libraryId == wxT("freetype"))
     {
         args.Add(wxT("-DBUILD_SHARED_LIBS=ON"));
@@ -3507,6 +3887,10 @@ WinCMakeRunResult ConfigureWinDep(
                     written,
                     wxT("EXE_SQLITE3"),
                     JoinUnder(sqliteInstall, wxT("bin\\sqlite3.exe"))))))
+        || (libraryId == wxT("geos")
+            && (!CacheVariableEquals(written, wxT("BUILD_SHARED_LIBS"), wxT("ON"))
+                || !CacheVariableEquals(written, wxT("BUILD_TESTING"), wxT("OFF"))
+                || !CacheVariableEquals(written, wxT("BUILD_BENCHMARKS"), wxT("OFF")))))
     {
         result.success = false;
         result.output = wxT("CMake finished, but the cache does not record this install prefix, Release, and gcc");
@@ -3624,6 +4008,313 @@ WinCMakeRunResult InstallWinDep(
         return result;
 
     if (!DepInstalled(libraryId, install, error))
+    {
+        result.success = false;
+        result.output = error;
+    }
+
+    return result;
+}
+
+WinCMakeRunResult ConfigureWinGdal(
+    wxWindow* parent,
+    const wxString& compilerId,
+    const wxString& sourceInput,
+    const wxString& buildInput,
+    const wxString& installInput,
+    const wxString& explanation,
+    const wxString& confirmLabel)
+{
+    WinCMakeRunResult result;
+    result.operation = wxT("configure");
+
+    wxString source;
+    wxString build;
+    wxString install;
+    wxString error;
+
+    if (!ValidateConfigureInputs(
+            sourceInput,
+            buildInput,
+            installInput,
+            wxT("Release"),
+            source,
+            build,
+            install,
+            error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    if (!wxFileExists(JoinUnder(source, wxT("CMakeLists.txt"))))
+    {
+        result.output = wxT("GDAL CMakeLists.txt was not found in the source directory");
+        return result;
+    }
+
+    wxString sqliteInstall;
+    wxString projInstall;
+    wxString geosInstall;
+
+    if (!GdalSqliteInstall(sqliteInstall, error)
+        || !GdalProjInstall(projInstall, error)
+        || !GdalGeosInstall(geosInstall, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    wxString gcc;
+    wxString gxx;
+    wxString make;
+    wxString bin;
+
+    if (!MingwTools(compilerId, gcc, gxx, make, bin, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    if (!AdoptMingwCMake(bin))
+    {
+        result.output = wxT("cmake unavailable");
+        return result;
+    }
+
+    wxArrayString optionArgs;
+
+    if (!LoadGdalWinOptions(optionArgs, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    const wxString cache = ReadFile(build + wxT("\\CMakeCache.txt"));
+
+    if (!cache.empty()
+        && GeneratedMakefile(build)
+        && CacheVariableIsPath(cache, wxT("CMAKE_INSTALL_PREFIX"), install)
+        && CacheVariableIsPath(cache, wxT("CMAKE_C_COMPILER"), gcc)
+        && CacheVariableEquals(cache, wxT("CMAKE_BUILD_TYPE"), wxT("Release"))
+        && !ListsNewerThanCache(build)
+        && CacheRecordsOptions(cache, optionArgs))
+    {
+        result.success = true;
+        result.output = wxT("CMake cache already matches this prefix, Release, gcc, and the Windows GDAL options");
+        return result;
+    }
+
+    const wxString mingwRoot = ParentDirectory(bin);
+    wxString pkgDir = IsolatedPkgConfigDir();
+    wxString pkgConfigStub;
+
+    if (!EnsureGdalPkgConfigStub(pkgDir, pkgConfigStub, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    wxArrayString prefixExtras;
+    prefixExtras.Add(sqliteInstall);
+    prefixExtras.Add(geosInstall);
+    prefixExtras.Add(projInstall);
+
+    wxArrayString args;
+    args.Add(wxT("-S"));
+    args.Add(source);
+    args.Add(wxT("-B"));
+    args.Add(build);
+    args.Add(wxT("-G"));
+    args.Add(wxT("MinGW Makefiles"));
+    args.Add(wxT("-DCMAKE_BUILD_TYPE=Release"));
+    args.Add(wxT("-DCMAKE_INSTALL_PREFIX=") + install);
+    args.Add(wxT("-DCMAKE_C_COMPILER=") + gcc);
+    args.Add(wxT("-DCMAKE_CXX_COMPILER=") + gxx);
+    args.Add(wxT("-DCMAKE_MAKE_PROGRAM=") + make);
+    args.Add(wxT("-DCMAKE_PREFIX_PATH=") + PrefixList(mingwRoot, prefixExtras));
+    args.Add(wxT("-DPROJ_DIR=") + CMakeArgumentPath(JoinUnder(projInstall, wxT("lib\\cmake\\proj"))));
+    args.Add(wxT("-DGEOS_DIR=") + CMakeArgumentPath(JoinUnder(geosInstall, wxT("lib\\cmake\\GEOS"))));
+    args.Add(wxT("-DSQLite3_INCLUDE_DIR=")
+        + CMakeArgumentPath(JoinUnder(sqliteInstall, wxT("include"))));
+    args.Add(wxT("-DSQLite3_LIBRARY=")
+        + CMakeArgumentPath(JoinUnder(sqliteInstall, wxT("lib\\libsqlite3.dll.a"))));
+    args.Add(wxT("-DPKG_CONFIG_EXECUTABLE=") + CMakeArgumentPath(pkgConfigStub));
+
+    for (size_t i = 0; i < optionArgs.GetCount(); ++i)
+        args.Add(optionArgs[i]);
+
+    const wxString summary = wxString::Format(
+        _("CMake is configuring GDAL 3.11.5.\n\nSource:\n%s\n\nBuild:\n%s\n\nInstall:\n%s"),
+        source,
+        build,
+        install);
+
+    result = RunCMake(
+        parent,
+        wxT("configure"),
+        args,
+        bin,
+        summary,
+        explanation,
+        confirmLabel,
+        pkgDir,
+        false,
+        true);
+
+    if (!result.success)
+        return result;
+
+    const wxString written = ReadFile(build + wxT("\\CMakeCache.txt"));
+
+    if (written.empty()
+        || !CacheVariableIsPath(written, wxT("CMAKE_INSTALL_PREFIX"), install)
+        || !CacheVariableIsPath(written, wxT("CMAKE_C_COMPILER"), gcc)
+        || !CacheVariableEquals(written, wxT("CMAKE_BUILD_TYPE"), wxT("Release"))
+        || !CacheRecordsOptions(written, optionArgs))
+    {
+        result.success = false;
+        result.output = wxT("CMake finished, but the cache does not record this install prefix, Release, gcc, and the Windows GDAL options");
+    }
+
+    return result;
+}
+
+WinCMakeRunResult BuildWinGdal(
+    wxWindow* parent,
+    const wxString& buildInput,
+    const wxString& explanation,
+    const wxString& confirmLabel)
+{
+    WinCMakeRunResult result;
+    result.operation = wxT("build");
+
+    wxString build;
+    wxString error;
+
+    if (!ValidateBuildDirectory(buildInput, build, error))
+    {
+        result.output = error;
+        return result;
+    }
+
+    const int jobs = BoundedJobCount();
+    wxArrayString args;
+    args.Add(wxT("--build"));
+    args.Add(build);
+    args.Add(wxT("--parallel"));
+    args.Add(wxString::Format(wxT("%d"), jobs));
+
+    const wxString summary = wxString::Format(
+        _("CMake is building GDAL 3.11.5.\n\nBuild:\n%s\n\nParallel jobs: %d"),
+        build,
+        jobs);
+
+    wxString compilerBin;
+    wxString pkgDir = IsolatedPkgConfigDir();
+    const wxString cache = ReadFile(build + wxT("\\CMakeCache.txt"));
+    wxString gcc;
+
+    if (CacheVariablePathValue(cache, wxT("CMAKE_C_COMPILER"), gcc))
+        compilerBin = ParentDirectory(gcc);
+
+    result = RunCMake(
+        parent,
+        wxT("build"),
+        args,
+        compilerBin,
+        summary,
+        explanation,
+        confirmLabel,
+        pkgDir,
+        false,
+        true);
+
+    if (!result.success)
+        return result;
+
+    bool gdalBuilt = false;
+    wxDir buildDir(build);
+    wxString name;
+
+    if (buildDir.IsOpened())
+    {
+        if (buildDir.GetFirst(&name, wxT("libgdal*.dll"), wxDIR_FILES))
+            gdalBuilt = true;
+        else if (buildDir.GetFirst(&name, wxT("libgdal*.dll.a"), wxDIR_FILES))
+            gdalBuilt = true;
+    }
+
+    if (!gdalBuilt)
+    {
+        result.success = false;
+        result.output = wxT("CMake finished, but libgdal was not found in the build tree");
+    }
+
+    return result;
+}
+
+WinCMakeRunResult InstallWinGdal(
+    wxWindow* parent,
+    const wxString& buildInput,
+    const wxString& installInput,
+    const wxString& explanation,
+    const wxString& confirmLabel)
+{
+    WinCMakeRunResult result;
+    result.operation = wxT("install");
+
+    wxString build;
+    wxString install;
+    wxString error;
+
+    if (!ValidateBuildDirectory(buildInput, build, error)
+        || !NormaliseAbsoluteDirectory(installInput, install))
+    {
+        result.output = error.empty() ? wxString(wxT("install directory is not absolute")) : error;
+        return result;
+    }
+
+    const wxString cache = ReadFile(build + wxT("\\CMakeCache.txt"));
+
+    if (!CacheVariableIsPath(cache, wxT("CMAKE_INSTALL_PREFIX"), install))
+    {
+        result.output = wxT("install directory is not the prefix fixed at configure time");
+        return result;
+    }
+
+    wxArrayString args;
+    args.Add(wxT("--install"));
+    args.Add(build);
+
+    const wxString summary = wxString::Format(
+        _("CMake is installing GDAL 3.11.5.\n\nBuild:\n%s\n\nInstall:\n%s"),
+        build,
+        install);
+
+    wxString compilerBin;
+    wxString pkgDir = IsolatedPkgConfigDir();
+    wxString gcc;
+
+    if (CacheVariablePathValue(cache, wxT("CMAKE_C_COMPILER"), gcc))
+        compilerBin = ParentDirectory(gcc);
+
+    result = RunCMake(
+        parent,
+        wxT("install"),
+        args,
+        compilerBin,
+        summary,
+        explanation,
+        confirmLabel,
+        pkgDir,
+        false,
+        true);
+
+    if (!result.success)
+        return result;
+
+    if (!DepInstalled(wxT("gdal"), install, error))
     {
         result.success = false;
         result.output = error;

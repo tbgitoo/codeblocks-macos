@@ -178,6 +178,29 @@ WinCMakeRunResult InstallWinOgre(
     const wxString& explanation,
     const wxString& confirmLabel);
 
+// GDAL 3.11.5 — stack deps (sqlite, proj, geos) must already be installed.
+WinCMakeRunResult ConfigureWinGdal(
+    wxWindow* parent,
+    const wxString& compilerId,
+    const wxString& source,
+    const wxString& build,
+    const wxString& install,
+    const wxString& explanation,
+    const wxString& confirmLabel);
+
+WinCMakeRunResult BuildWinGdal(
+    wxWindow* parent,
+    const wxString& build,
+    const wxString& explanation,
+    const wxString& confirmLabel);
+
+WinCMakeRunResult InstallWinGdal(
+    wxWindow* parent,
+    const wxString& build,
+    const wxString& install,
+    const wxString& explanation,
+    const wxString& confirmLabel);
+
     WinCMakeRunResult RunWinCMakeOgreNext(
     wxWindow* parent,
     const wxString& compilerId,

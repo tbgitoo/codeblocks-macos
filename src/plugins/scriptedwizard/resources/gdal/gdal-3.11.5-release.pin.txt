@@ -1,0 +1,10 @@
+# GDAL release pin for Code::Blocks stack W1D (Windows).
+# Maintainer-approved 2026-12-25. Use release tarball, not full git clone.
+# https://github.com/OSGeo/gdal/releases/tag/v3.11.5
+version=3.11.5
+url=https://github.com/OSGeo/gdal/releases/download/v3.11.5/gdal-3.11.5.tar.gz
+archive=gdal-3.11.5.tar.gz
+tag=v3.11.5
+commit=b8dacf7b440c946399210d04a60f7ae1aede63f4
+source_leaf=gdal-3.11.5-source
+install_leaf=gdal-3.11.5

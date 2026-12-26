@@ -1,7 +1,9 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 
-rem W1A: native MinGW SQLite 3.55.0 install under %%LOCALAPPDATA%%\codeblocks
+call "%~dp0cb-agent-paths.bat"
+
+rem W1A: native MinGW SQLite 3.55.0 install under CB_ROOT (see cb-agent-paths.bat)
 rem Mirrors ConfigureWinDep(sqlite3) paths and checks from versioning_plan_v4_12_1.md
 
 set "REPO_ROOT=%~dp0..\..\..\..\..\.."
@@ -27,16 +29,10 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%PIN%") do (
   if /I "%%A"=="zip_inner_dir" set "ZIP_INNER=%%B"
 )
 
-if not defined LOCALAPPDATA (
-  echo FAIL: LOCALAPPDATA is empty
-  exit /b 1
-)
-
-set "CB_ROOT=%LOCALAPPDATA%\codeblocks"
 set "SRC=%CB_ROOT%\sqlite-3.55.0-source"
 set "BUILD=%SRC%\build-codeblocks"
 set "INSTALL=%CB_ROOT%\sqlite-3.55.0"
-set "STAGE=%TEMP%\cb-w1a-sqlite3.zip"
+set "STAGE=%CB_AGENT_TEMP%\cb-w1a-sqlite3.zip"
 
 echo === W1A SQLite configure ===
 echo GCC: %GCC%
@@ -50,7 +46,7 @@ if not exist "%SRC%\sqlite3.c" (
   if errorlevel 1 exit /b 1
   if not exist "%SRC%" mkdir "%SRC%"
   powershell -NoProfile -Command ^
-    "$ErrorActionPreference='Stop'; Expand-Archive -Path '%STAGE%' -DestinationPath '%TEMP%\cb-w1a-sqlite3-extract' -Force; Copy-Item -Force '%TEMP%\cb-w1a-sqlite3-extract\%ZIP_INNER%\*' '%SRC%\'"
+    "$ErrorActionPreference='Stop'; Expand-Archive -Path '%STAGE%' -DestinationPath '%CB_AGENT_TEMP%\cb-w1a-sqlite3-extract' -Force; Copy-Item -Force '%CB_AGENT_TEMP%\cb-w1a-sqlite3-extract\%ZIP_INNER%\*' '%SRC%\'"
   if errorlevel 1 exit /b 1
 )
 
@@ -115,14 +111,14 @@ echo === sqlite3.exe -version ===
 "%INSTALL%\bin\sqlite3.exe" -version
 
 echo === DB smoke test ===
-set "DB=%TEMP%\cb-w1a-sqlite3-test.db"
+set "DB=%CB_AGENT_TEMP%\cb-w1a-sqlite3-test.db"
 del /q "%DB%" 2>nul
 "%INSTALL%\bin\sqlite3.exe" "%DB%" "CREATE TABLE t(v INTEGER); INSERT INTO t VALUES(42); SELECT v FROM t;"
 if errorlevel 1 exit /b 1
 
 echo === Link test ===
 set "LINK_SRC=%REPO_ROOT%\src\plugins\scriptedwizard\resources\gdal\maintainer\w1a-sqlite-link.c"
-set "LINK_EXE=%TEMP%\cb-w1a-sqlite-link.exe"
+set "LINK_EXE=%CB_AGENT_TEMP%\cb-w1a-sqlite-link.exe"
 
 "%GCC%" "%LINK_SRC%" -I"%INSTALL%\include" -L"%INSTALL%\lib" -lsqlite3 -o "%LINK_EXE%"
 if errorlevel 1 exit /b 1

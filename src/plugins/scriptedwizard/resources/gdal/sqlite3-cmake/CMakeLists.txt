@@ -22,6 +22,12 @@ add_library(sqlite3 SHARED "${SQLITE3_AMALGAMATION_DIR}/sqlite3.c")
 set_target_properties(sqlite3 PROPERTIES PREFIX "" OUTPUT_NAME sqlite3)
 target_include_directories(sqlite3 PUBLIC "${SQLITE3_AMALGAMATION_DIR}")
 
+target_compile_definitions(sqlite3 PRIVATE
+  SQLITE_ENABLE_RTREE=1
+  SQLITE_ENABLE_COLUMN_METADATA=1
+  SQLITE_THREADSAFE=1
+)
+
 if(WIN32)
   target_compile_definitions(sqlite3 PRIVATE "SQLITE_API=__declspec(dllexport)")
 endif()

@@ -1,6 +1,6 @@
 # Code::Blocks v4.12.1 — GDAL project wizard (Windows)
 
-**Status: W0 INVESTIGATION COMPLETE — 2026-12-24 (planning corrections incorporated).** **No implementation authorized; W1 not authorized.** Investigation host: Windows **10.0.26300**; repo `codeblocks-macos`; toolchain baseline **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)** per product requirements.
+**Status: W0 planning complete (2026-12-24).** **W1 native feasibility in progress** — **W1A SQLite**, **W1B PROJ**, **W1C GEOS** implemented and verified (**§9.4–§9.6**); **W1D GDAL** build **preparation complete** (**§9.7**) — **implementation not started**; await maintainer pin/approval before compile. Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
 
 **Architecture (unchanged):** compose existing **WinGit** / **WinPatch** / **WinCMake** / **WinDep** / **WinOgreConfigure** patterns and OGRE prerequisite sequencing **(S)** — not a new dependency framework.
 
@@ -57,7 +57,7 @@ All listed below are **already bound** on **`__WXMSW__`** **(S)** unless noted.
 | **WinCMakePaths** | `ResolveWinCMakePaths` | `sourceLeaf, installLeaf` | `root, source, build, install` — fixed children of `%LOCALAPPDATA%\codeblocks` **(S)** |
 | **WinCMakeConfigure** | `ConfigureWinCMake` | `source, build, install, buildType, explanation, confirmLabel` | **FLTK-only** argv **(S)** `wincmake.h` |
 | **WinCMakeBuild** / **Install** | `BuildWinCMake` / `InstallWinCMake` | build dir, install prefix | generic CMake `--build` / `install` |
-| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype`, `sqlite3` (**W1A**), `proj` (**W1B**) **(S)** |
+| **WinDepConfigure** | `ConfigureWinDep` | `libraryId, source, build, install, explanation, confirmLabel` | **Fixed** ids: `sdl2`, `assimp`, `pugixml`, `freetype`, `sqlite3` (**W1A**), `proj` (**W1B**), `geos` (**W1C**) **(S)** |
 | **WinDepBuild** / **Install** | `BuildWinDep` / `InstallWinDep` | `libraryId, build, install` | post-install file checks via `DepInstalled` **(S)** |
 | **WinPatchProbe** / **Apply** | `ProbeMacPatch` / `ApplyMacPatch` | `patchId, sourceRoot, …` | known ids only **(S)** `macpatch.h` |
 | **WinOgreTools** | `DescribeWinOgreTools` | `compilerId` | text report + embedded `*_prefix=` paths **(S)** |
@@ -157,7 +157,7 @@ Maintainer must approve **exact** tags/archives before W1. Below: **families**, 
 | **zlib** | 1.3.x | 1.3.1 | Upstream supports CMake; may be skipped if MinGW zlib suffices **(OQ3)** |
 | **SQLite** | 3.11+ required by PROJ **(U)** | **3.55.0** amalgamation (**W1A pin** — **§9.4**) | Official zip + Code::Blocks CMake adapter **§4.6** / **§9.4** |
 | **PROJ** | 9.x **(U)**; CMake **≥ 3.22.1** **(U)** | **9.6.2** git tag (**W1B pin** — **§9.5**) | `EXE_SQLITE3`, `proj.db` build **§4.7** / **§9.5** |
-| **GEOS** | 3.13.x **(U)** | e.g. **3.13.0** | C++14 **(U)**; **no PROJ dependency** **(U)** |
+| **GEOS** | 3.14.x **(U)** | **3.14.2** git tag (**W1C pin** — **§9.6**) | C++17 **(U)**; **no PROJ/SQLite dependency**; upstream CMake |
 | **GDAL** | 3.10+ doc branch used in W0 **(U)**; newer stable exists | **3.10.x** *vs* **3.11+ / 3.12.x** **(OQ)** | **C++17** since 3.9 **(U)**; GISInternals **3.12.1** proves Windows *functionality* only **(INS)** — **not** an implementation pin; prefer newest stack that **W1** proves with **MinGW** |
 
 **Selection criteria **(P)** for maintainer pin approval:**
@@ -282,7 +282,7 @@ Leaf names should embed **maintainer-approved** version strings **§4.3** — ex
 | `zlib-<pin>` | `zlib-1.3.1` |
 | `sqlite-<pin>` | `sqlite-3.55.0` |
 | `proj-<pin>` | `proj-9.6.2` |
-| `geos-<pin>` | `geos-3.13.0` |
+| `geos-<pin>` | `geos-3.14.2` |
 | `gdal-<pin>` | `gdal-3.10.3` |
 | `*-source-*` | sibling source trees + `build-codeblocks` |
 
@@ -430,7 +430,7 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 
 **W1 does not require** the fictional GeoJSON demo executable — that is **W2**.
 
-**W1 milestone status:** **not complete** — **W1A (SQLite)** and **W1B (PROJ)** are recorded below; GEOS, GDAL, and driver checks remain **(R)**.
+**W1 milestone status:** **not complete** — **W1A–W1C** recorded below; **W1D GDAL** and driver checks remain **(R)**.
 
 **Native stack progress (MinGW 14.2.0):**
 
@@ -444,7 +444,10 @@ SQLite 3.55.0   [W1A COMPLETE — §9.4]
 PROJ 9.6.2      [W1B COMPLETE — §9.5]
            |
            v
-GEOS / GDAL     [later W1 stages]
+GEOS 3.14.2     [W1C COMPLETE — §9.6]
+           |
+           v
+GDAL            [W1D NOT STARTED]
 ```
 
 ### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
@@ -658,6 +661,378 @@ Observed: **`projinfo EPSG:4326`** lists WGS 84; **`cs2cs`** WGS84→WebMercator
 
 **W1B overall:** **PASS** — PROJ install ready for chained **GDAL** configure (after GEOS if enabled).
 
+### 9.6 W1C — GEOS native MinGW feasibility **(R)** — 2026-12-25
+
+Bounded implementation: upstream **GEOS** CMake via **`WinDep*`** (`libraryId=geos`). **No** PROJ/SQLite coupling, **no** GDAL, **no** wizard UI, **no** custom CMake adapter. **GDAL compatibility not demonstrated**.
+
+#### Version selection **(R)**
+
+| Family | Notes |
+|--------|--------|
+| **3.13.x** | Older; C++14-era line in W0 notes — superseded for GDAL-stack C++17 alignment **(I)**. |
+| **3.14.2** | **Selected** — stable 3.14 patch; **C++17** (matches GDAL/PROJ toolchain); upstream CMake; no extra deps for minimal shared build. |
+| **3.15.x** | Newest; deferred to reduce churn before **W1D** GDAL pin is fixed **(OQ)**. |
+
+#### Upstream pin
+
+| Field | Value |
+|-------|--------|
+| Version | **3.14.2** |
+| URL | `https://github.com/libgeos/geos.git` |
+| Tag | `3.14.2` |
+| Commit | `d12e0484591a6617029dd0883de5d4a6406e24db` |
+| Pin file | `src/plugins/scriptedwizard/resources/gdal/geos-3.14.2-git.pin.txt` |
+
+#### Toolchain (observed)
+
+Same as **§9.4** (`D:\Program Files\CodeBlocks\MinGW\bin\gcc.exe` **14.2.0**, CMake **3.31.5**, **Release**).
+
+#### Paths
+
+| Role | Path (verified harness) |
+|------|-------------------------|
+| `CB_ROOT` | **`%LOCALAPPDATA%\codeblocks`** (on this host **symlinked** to **`D:\Users\thoma\AppData\Local\codeblocks`** — **`AGENTS.md`**) |
+| Scratch `TEMP`/`TMP` | **`D:\Users\thoma\AppData\Local\Temp`** only (**not** profile `C:\...\Temp` — not symlinked) |
+| Source | `geos-3.14.2-source` |
+| Build | `geos-3.14.2-source\build-codeblocks` |
+| Install | **`geos-3.14.2`** |
+
+#### `ConfigureWinDep` profile (**geos**)
+
+| CMake option | Value |
+|--------------|--------|
+| `BUILD_SHARED_LIBS` | **ON** |
+| `BUILD_TESTING` | **OFF** |
+| `BUILD_BENCHMARKS` | **OFF** |
+| `BUILD_DOCUMENTATION` | **OFF** |
+| `GEOS_BUILD_DEVELOPER` | **OFF** |
+
+No `CMAKE_PREFIX_PATH` beyond MinGW (GEOS has **no** SQLite/PROJ dependency).
+
+#### Installed artifacts (observed, MinGW)
+
+```
+include/geos_c.h
+include/geos/geom/{Geometry,Polygon,Point}.h
+lib/libgeos.dll.a
+lib/libgeos_c.dll.a
+bin/libgeos.dll
+bin/libgeos_c.dll
+lib/cmake/GEOS/geos-config.cmake
+```
+
+#### Files changed
+
+| Path | Change |
+|------|--------|
+| `wincmake.cpp` | **`geos`**: `DepIdOk`, `DepTitle`, `DepInstalled` (both APIs), `ConfigureWinDep` + cache checks |
+| `geos-3.14.2-git.pin.txt` | Git pin |
+| `gdal/Makefile.am` | Dist pin |
+| `maintainer/w1c-geos-*.cpp/c`, `w1c-geos-verify.bat`, `cb-agent-paths.bat` | Verification |
+| `AGENTS.md` | Disk / temp / `CB_ROOT` guidance |
+
+#### Geometry verification (fictional square)
+
+Polygon `(100,100)–(300,300)`; points **P1** `(200,200)` interior, **P2** `(400,200)` exterior, **P3** `(100,200)` on boundary.
+
+| Point | `contains` | `covers` | `intersects` | Intended class |
+|-------|------------|----------|--------------|----------------|
+| **P1** | true | true | true | interior |
+| **P2** | false | false | false | exterior |
+| **P3** | false | true | true | **boundary** (not interior) |
+
+**Boundary semantics (OGC/GEOS):** `contains` is **false** for a point on the polygon boundary; `covers` is **true** (parent covers its boundary); `intersects` is **true**. Same for **C++** and **C API** tests.
+
+#### C++ / C API tests (mandatory)
+
+```bat
+src\plugins\scriptedwizard\resources\gdal\maintainer\w1c-geos-verify.bat
+```
+
+Compile (representative):
+
+```bat
+g++ maintainer\w1c-geos-cpp-test.cpp -I"<install>\include" -L"<install>\lib" -lgeos -o <rundir>\w1c-geos-cpp-test.exe
+gcc maintainer\w1c-geos-c-test.c -I"<install>\include" -L"<install>\lib" -lgeos_c -o <rundir>\w1c-geos-c-test.exe
+```
+
+Runtime: `PATH=<install>\bin;D:\Program Files\CodeBlocks\MinGW\bin` (no global PATH). DLLs loaded: **`libgeos.dll`**, **`libgeos_c.dll`**, plus MinGW **`libgcc_s_seh-1.dll`** / **`libwinpthread-1.dll`** / **`libstdc++-6.dll`** as needed.
+
+**Observed:** both tests **PASS**, exit **0** (2026-12-25).
+
+#### W1C acceptance criteria **(task §14)**
+
+| # | Criterion | Result |
+|---|-----------|--------|
+| 1 | Official GEOS pinned reproducibly | **PASS** |
+| 2 | Selected MinGW compiler | **PASS** |
+| 3 | Configure | **PASS** |
+| 4 | Build | **PASS** |
+| 5 | Install | **PASS** |
+| 6 | C++ headers + import lib | **PASS** |
+| 7 | C API header + import lib | **PASS** |
+| 8 | Both DLLs installed | **PASS** (`libgeos*.dll`) |
+| 9 | C++ geometry test | **PASS** |
+| 10 | C geometry test | **PASS** |
+| 11 | Boundary semantics | **PASS** |
+| 12 | Intended MinGW runtime | **PASS** |
+| 13 | Installation reuse | **PASS** (incremental re-run) |
+| 14 | Incomplete install detected | **PASS** (harness probes) |
+| 15 | No forbidden toolchain | **PASS** |
+| 16 | No unrelated wizard change | **PASS** |
+
+#### Compatibility corrections
+
+- MinGW installs shared libs as **`libgeos.dll`** / **`libgeos_c.dll`**; `DepInstalled` accepts those names (not only `geos.dll` / `geos_c.dll`).
+- CMake package file is **`geos-config.cmake`** under `lib/cmake/GEOS/`.
+
+#### Limitations
+
+- C++ API triggers upstream **instability** `#warning` — expected; **C API** preferred for long-term GDAL-facing code **(U)**.
+- Large GEOS **source/build trees** live under **`%LOCALAPPDATA%\codeblocks`** (symlinked to **`D:`** on this host). Agents must still avoid **`C:\...\Temp`** for scratch (**`AGENTS.md`**).
+
+**W1C overall:** **PASS** — GEOS ready as input to **W1D GDAL** (not demonstrated).
+
+---
+
+### 9.7 W1D — GDAL native MinGW build preparation **(P)** — **not implemented**
+
+**Task mode (2026-12-25):** bounded investigation and planning only. **No** GDAL compile, **no** `wincmake.cpp` / wizard changes, **no** upstream patches. **W1D is not marked complete** until maintainer approves the pin below and a native configure/build/install pass records evidence.
+
+#### 9.7.1 Recommended GDAL version **(P)** — maintainer approval required
+
+| Field | Value |
+|-------|--------|
+| **Proposed pin** | **GDAL 3.11.5** |
+| **Official source** | [https://github.com/OSGeo/gdal](https://github.com/OSGeo/gdal) |
+| **Git tag** | `v3.11.5` → commit **`b8dacf7b440c946399210d04a60f7ae1aede63f4`** **(S)** `git ls-remote` 2026-12-25 |
+| **Archive (preferred on Windows)** | Release asset **`gdal-3.11.5.tar.xz`** / **`gdal-3.11.5.tar.gz`** from [releases/tag/v3.11.5](https://github.com/OSGeo/gdal/releases/tag/v3.11.5) — avoids full-git checkout **long-path** failures on Windows **(INS)** |
+| **SHA256** | **Not recorded** — verify at acquisition time **(P)** |
+| **Upstream build baseline** | CMake **≥** minimum in `cmake/helpers/GdalCMakeMinimumRequired.cmake` on pinned tree; **C++17** default (`cmake/helpers/GdalCAndCXXStandards.cmake`) **(S)** v3.11.5 tree |
+
+**Families considered:** 3.10.x, 3.11.x, 3.12.x (per task §5). **Not** auto-newest (**3.12.4**) or auto-oldest (**3.10.0**).
+
+**Rationale for 3.11.5 (not 3.10.3 / 3.12.4):**
+
+1. **PROJ 9.6.2** — upstream requires **PROJ ≥ 6.3** (`cmake/helpers/CheckDependentLibraries.cmake`) **(S)** v3.10.3 + v3.11.5; W1B install satisfies **9.6.2**.
+2. **GEOS 3.14.2** — upstream recommends **GEOS ≥ 3.8** when `GDAL_USE_GEOS=ON` **(S)** same file; W1C satisfies **3.14.2**.
+3. **SQLite 3.55.0** — upstream recommends **SQLite3 ≥ 3.31** for `GDAL_USE_SQLITE3` **(S)**; W1A satisfies **3.55.0** (RTree/mutex compile checks run at GDAL configure **(R)**).
+4. **MinGW-w64** — shared library naming explicitly handled: `MINGW AND BUILD_SHARED_LIBS` → `SUFFIX "-${GDAL_SOVERSION}"` on target `GDAL` (`gdal.cmake`) **(S)** v3.10.3 / v3.11.5; **SOVERSION 37** on 3.11.5 → expect runtime **`libgdal-37.dll`** + import **`libgdal-37.dll.a`** **(I)** — confirm at W1D install **(R)**.
+5. **Maintenance** — **3.11.5** is a current-patch release in the active 3.11 line; **3.10.3** remains a valid lower-risk fallback (SOVERSION **36**, tag `v3.10.3` → **`7b785b65fa8d299b8539740c65382a951778e44a`**) if W1D hits 3.11-specific regressions **(OQ)**.
+6. **Build complexity** — driver CMake layout for required vector formats matches 3.10.3 (GeoJSON/Shape exceptions, GPKG→SQLite) **(S)** diff `ogr/ogrsf_frmts/CMakeLists.txt` + `gdal.cmake` GPKG block.
+
+**Alternative pins (deferred):** **3.12.4** (`d966a976da0af6cafb9c1b7e44cafbfa6a332d5b`) — newer support horizon, higher first-integration risk on CB MinGW **(OQ)**. **3.10.3** — already partially inspected; use if maintainer prefers alignment with §4 GDAL 3.10 doc URLs.
+
+#### 9.7.2 Stack inputs (fixed — do not rebuild)
+
+| Dep | Install leaf under `%LOCALAPPDATA%\codeblocks\` | CMake discovery **(P)** |
+|-----|--------------------------------------------------|-------------------------|
+| SQLite | `sqlite-3.55.0` | `CMAKE_PREFIX_PATH`; optional explicit `-DSQLite3_INCLUDE_DIR` / `-DSQLite3_LIBRARY` (same pattern as PROJ in `ConfigureWinDep`) **(S)** |
+| PROJ | `proj-9.6.2` | `find_package(PROJ CONFIG)` via `GDAL_FIND_PACKAGE_PROJ_MODE=CUSTOM` default **(S)**; ensure prefix before stray system libs |
+| GEOS | `geos-3.14.2` | `find_package(GEOS CONFIG)` targets **`GEOS::geos_c`** / **`GEOS::GEOS`** **(S)** `CheckDependentLibraries.cmake`; module fallback `FindGEOS.cmake` uses `geos_c` library name **(S)** |
+
+**`CMAKE_PREFIX_PATH` proposal** (semicolon-separated, OGRE `PrefixList` order **(S)**):
+
+```text
+<mingwRoot>;<sqlite-3.55.0>;<geos-3.14.2>;<proj-9.6.2>
+```
+
+Optional explicit hints (if cache shows wrong libs **(R)**):
+
+```text
+-DPROJ_DIR=<proj-9.6.2>/lib/cmake/proj
+-DGEOS_DIR=<geos-3.14.2>/lib/cmake/GEOS
+-DSQLite3_INCLUDE_DIR=<sqlite-3.55.0>/include
+-DSQLite3_LIBRARY=<sqlite-3.55.0>/lib/libsqlite3.dll.a
+```
+
+**CMakeCache.txt identity checks after configure **(P)**:**
+
+| Variable | Must reference |
+|----------|----------------|
+| `PROJ_LIBRARIES` / `PROJ_DIR` | `proj-9.6.2` |
+| `GEOS_LIBRARY` / `GEOS_DIR` | `geos-3.14.2` |
+| `SQLite3_LIBRARY` | `sqlite-3.55.0` |
+| `CMAKE_C_COMPILER` | selected `gcc.exe` under Code::Blocks MinGW |
+| No `msys`, `vcpkg`, `Program Files (x86)\Microsoft` in above lib paths **(P)** |
+
+Set **`PKG_CONFIG_PATH`** to empty or an isolated dir (`IsolatedPkgConfigDir()` **(S)**) so MSYS2 `.pc` files are not picked up **(P)**.
+
+#### 9.7.3 Mandatory vs optional dependencies **(S)** on GDAL 3.11.5 CMake
+
+| Dependency | Upstream role | Minimal W1D stance |
+|------------|---------------|-------------------|
+| **PROJ** | **Required** (`find_package(PROJ … REQUIRED)`) | **ON** — W1B prefix |
+| **ZLIB** | **Required** (`gdal_internal_library(ZLIB REQUIRED)` in `CheckDependentLibrariesZLIB.cmake`) | **Internal** — see §9.7.5 |
+| **libjson / JSONC** | **Required** internal fallback (`gdal_internal_library(JSONC REQUIRED)`) | **Internal** bundled — no separate pin **(S)** |
+| **GEOS** | **Recommended**, `GDAL_USE_GEOS` (`CAN_DISABLE`) | **ON** — W1C prefix |
+| **SQLite3** | **Recommended**, `GDAL_USE_SQLITE3` (`CAN_DISABLE`, VERSION 3.31) | **ON** — W1A prefix |
+| **TIFF / PNG / JPEG / GIF / GeoTIFF** | **CAN_DISABLE** + internal copies | **OFF** external; expect internal builds for core unless cache disables **(R)** |
+| **CURL** | **CAN_DISABLE**, RECOMMENDED | **OFF** — not needed for four vector drivers **(S)** driver CMake |
+| **LibXml2 / Xerces / EXPAT** | **CAN_DISABLE** | **OFF** — GPKG/OpenFileGDB/GeoJSON/Shape do not require them **(S)** `ogr/ogrsf_frmts/CMakeLists.txt` |
+| **FileGDB (ESRI SDK)** | Separate driver `OGR_ENABLE_DRIVER_FILEGDB` | **Exclude** — use **OpenFileGDB** only **(P)** |
+| **Python / SWIG** | Optional bindings | **OFF** — not in product path **(P)** |
+
+#### 9.7.4 Required vector drivers **(S)** — CMake options verified on v3.11.5
+
+| Product driver | CMake | When `OGR_BUILD_OPTIONAL_DRIVERS=OFF` |
+|----------------|-------|--------------------------------------|
+| **GeoJSON** | `OGR_ENABLE_DRIVER_GEOJSON` | **Forced ON** with warning (`ogr/ogrsf_frmts/CMakeLists.txt` L13–21) **(S)** |
+| **ESRI Shapefile** | `OGR_ENABLE_DRIVER_SHAPE` | **Forced ON** with warning (L28–36) **(S)** |
+| **OpenFileGDB** | `OGR_ENABLE_DRIVER_OPENFILEGDB` | **OFF** unless set **ON** — `ogr_optional_driver(openfilegdb …)` L80 **(S)** |
+| **GeoPackage** | `OGR_ENABLE_DRIVER_GPKG` | **OFF** unless **ON**; depends on `GDAL_USE_SQLITE3` + `OGR_ENABLE_DRIVER_SQLITE` (`gdal.cmake` L338–352, `ogr_dependent_driver(gpkg …)` L124) **(S)**; enabling GPKG with optional drivers off auto-enables SQLite (L338–343) **(S)** |
+
+**Proposed driver-related `-D` lines (verified names):**
+
+```text
+-DGDAL_BUILD_OPTIONAL_DRIVERS=OFF
+-DOGR_BUILD_OPTIONAL_DRIVERS=OFF
+-DGDAL_USE_GEOS=ON
+-DGDAL_USE_SQLITE3=ON
+-DOGR_ENABLE_DRIVER_OPENFILEGDB=ON
+-DOGR_ENABLE_DRIVER_GPKG=ON
+```
+
+Optional explicit (redundant for GeoJSON/Shape if global optional OFF) **(I)**:
+
+```text
+-DOGR_ENABLE_DRIVER_GEOJSON=ON
+-DOGR_ENABLE_DRIVER_SHAPE=ON
+```
+
+**Post-install driver verification **(R)** — registration only, not full format QA:
+
+```bat
+set PATH=<gdal-install>\bin;<proj>\bin;<geos>\bin;<sqlite>\bin;<mingw>\bin
+ogrinfo --formats | findstr /I "GeoJSON ESRI Shapefile OpenFileGDB GPKG"
+```
+
+Expect four matching lines (exact spelling per `ogrinfo` output **(R)**). **`ogr2ogr --help`** smoke optional.
+
+#### 9.7.5 zlib decision **(S)+(INS)**
+
+| Option | Evidence | Recommendation |
+|--------|----------|----------------|
+| **A. MinGW toolchain zlib** | `zlib1.dll` present under Code::Blocks MinGW **`bin/`** **(INS)**; **no** `libz.dll.a` / `libz.a` found under `D:\Program Files\CodeBlocks\MinGW` **(INS)** | **Not sufficient** for explicit `-lz` link at configure time |
+| **B. Separate pinned zlib build** | Would mirror stack pattern | **Defer** unless W1D shows external zlib required |
+| **C. GDAL internal zlib** | `gdal_check_package(ZLIB … CAN_DISABLE)` then `gdal_internal_library(ZLIB REQUIRED)` — if external not found, `GDAL_USE_ZLIB_INTERNAL` defaults **ON** **(S)** | **Preferred for W1D** |
+
+**Proposed options (verified):**
+
+```text
+-DGDAL_USE_ZLIB=OFF
+-DGDAL_USE_ZLIB_INTERNAL=ON
+```
+
+If configure errors with “ZLIB or ZLIB_INTERNAL must be ON”, drop `GDAL_USE_ZLIB=OFF` and rely on default internal selection **(R)**.
+
+#### 9.7.6 Proposed minimal CMake profile **(P)** — **unverified until W1D build**
+
+File to add at implementation: `src/plugins/scriptedwizard/resources/patches/gdal-3.11.5-win.options` (OGRE pattern **(S)**).
+
+```text
+# Windows configure options for GDAL 3.11.5 — Code::Blocks MinGW (proposal only).
+
+-DBUILD_SHARED_LIBS=ON
+-DBUILD_APPS=ON
+-DGDAL_BUILD_OPTIONAL_DRIVERS=OFF
+-DOGR_BUILD_OPTIONAL_DRIVERS=OFF
+
+-DGDAL_USE_GEOS=ON
+-DGDAL_USE_SQLITE3=ON
+-DOGR_ENABLE_DRIVER_OPENFILEGDB=ON
+-DOGR_ENABLE_DRIVER_GPKG=ON
+
+-DGDAL_USE_CURL=OFF
+-DGDAL_USE_TIFF=OFF
+-DGDAL_USE_PNG=OFF
+-DGDAL_USE_JPEG=OFF
+-DGDAL_USE_GIF=OFF
+-DGDAL_USE_LIBXML2=OFF
+-DGDAL_USE_EXPAT=OFF
+-DGDAL_USE_OPENSSL=OFF
+-DGDAL_USE_HDF5=OFF
+-DGDAL_USE_NETCDF=OFF
+
+-DGDAL_USE_ZLIB=OFF
+-DGDAL_USE_ZLIB_INTERNAL=ON
+
+-DENABLE_GNM=OFF
+-DBUILD_TESTING=OFF
+```
+
+**Legend:** options above marked **(S)** where copied from upstream `gdal_check_package` / `gdal.cmake` option names; disabling all raster drivers while keeping a linkable `GDAL` shared library **(R)**. **`CMAKE_PREFIX_PATH`** and compiler paths are **not** in the options file — supplied by **`ConfigureWinGdal`** like **`ConfigureWinOgre`** **(P)**.
+
+**Generator / build type (WinCMake convention):** `MinGW Makefiles`, `-DCMAKE_BUILD_TYPE=Release`, install prefix `<root>/gdal-3.11.5` **(P)**.
+
+#### 9.7.7 Installation contract **(P)**
+
+| Item | Expectation |
+|------|-------------|
+| **Install leaf** | `%LOCALAPPDATA%\codeblocks\gdal-3.11.5` |
+| **Headers** | `include/gdal.h`, `include/gdal_version.h`, `include/ogrsf_frmts.h`, `include/cpl_*.h`, `include/ogr_*.h` **(U)** |
+| **Shared library** | MinGW: **`bin/libgdal-37.dll`** (SOVERSION **37** on 3.11.5) **(S)+(I)**; import **`lib/libgdal-37.dll.a`** **(R)** |
+| **Tools** | `bin/ogrinfo.exe`, `bin/ogr2ogr.exe` (`BUILD_APPS=ON`) **(S)** |
+| **CMake package** | `lib/cmake/gdal/GDALConfig.cmake`, `GDALConfigVersion.cmake` **(S)** `gdal.cmake` install rules |
+| **Completeness probe** | Extend `DepInstalled("gdal", …)` **(P)**: headers + import lib + runtime DLL + `ogrinfo.exe` + `GDALConfig.cmake` |
+
+**Runtime DLLs for `ogrinfo` (typical **(I)** — confirm with `ldd` / loader log at W1D):** `libgdal-37.dll`, `libproj_9.dll`, `libgeos_c.dll`, `libgeos.dll`, `sqlite3.dll`, plus MinGW runtime **`libgcc_s_seh-1.dll`**, **`libstdc++-6.dll`**, **`libwinpthread-1.dll`**.
+
+#### 9.7.8 Eventually required backend changes **(P)** — not done in prep task
+
+Prefer **OGRE-style** `ConfigureWinGdal` + `LoadGdalWinOptions` over extending `ConfigureWinDep` (GDAL needs chained prefixes for **sqlite + geos + proj**, options file, and layout checks beyond generic `DepInstalled`) **(P)** §4.5.
+
+| File | Change |
+|------|--------|
+| `src/plugins/scriptedwizard/wincmake.h` | Declare `ConfigureWinGdal`, `BuildWinGdal`, `InstallWinGdal`, `LoadGdalWinOptions`, `DepInstalled` / layout helpers for `gdal` |
+| `src/plugins/scriptedwizard/wincmake.cpp` | Implement above; resolve leaves `sqlite-3.55.0`, `proj-9.6.2`, `geos-3.14.2`, `gdal-3.11.5`; cache skip = compiler + prefix + **all** options-file entries **(S)** `CacheRecordsOptions` |
+| `src/plugins/scriptedwizard/wiz.cpp` | Squirrel exports when wizard phase starts **(P)** |
+| `src/plugins/scriptedwizard/resources/patches/gdal-3.11.5-win.options` | CMake `-D` profile §9.7.6 |
+| `src/plugins/scriptedwizard/resources/gdal/gdal-3.11.5-git.pin.txt` or release pin | Tag + commit **§9.7.1** |
+| `src/plugins/scriptedwizard/resources/gdal/maintainer/w1d-gdal-verify.bat` | Configure/build/install + §9.7.9 checks |
+| `src/plugins/scriptedwizard/resources/gdal/Makefile.am` | Ship pin + options + harness |
+
+**Reuse without new framework:** `RunCMake`, `ValidateConfigureInputs`, `MingwTools`, `PrefixList`, `CodeBlocksRoot`, `GdalSqliteInstall` **(S)**.
+
+#### 9.7.9 W1D acceptance test plan **(R)** — commands not executed in prep
+
+Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** archive or shallow clone with `core.longpaths=true` **(P)**; build tree under `%LOCALAPPDATA%\codeblocks\gdal-3.11.5-source\build-codeblocks` **(P)**.
+
+| Step | Action | Expected evidence |
+|------|--------|-------------------|
+| **A** | CMake configure with §9.7.6 options + §9.7.2 prefixes, CB `gcc` | `CMakeCache.txt` created; `PROJ`/`GEOS`/`SQLite3` paths match §9.7.2 |
+| **B** | `cmake --build … --target …` (Release) | `libgdal-37.dll` (or equivalent) in build tree **(R)** |
+| **C** | `cmake --install …` | Files under `gdal-3.11.5` per §9.7.7 |
+| **D** | Inspect cache / `gdal-config` / linked deps | No MSVC/MSYS2/vcpkg paths **(P)** |
+| **E** | File probes | `include/gdal.h`, import lib, DLL **(R)** |
+| **F** | `ogrinfo --version` with PATH §9.7.4 | Exit 0, GDAL 3.11.5 string **(R)** |
+| **G** | `ogrinfo --formats` filter | Four drivers **§9.7.4** **(R)** |
+| **H** | Re-run configure (no source change) | Cache skip or fast reconfigure **(P)** OGRE/WinDep pattern |
+| **I** | Delete `bin/ogrinfo.exe` and probe | Harness reports incomplete install **(P)** |
+| **J** | Document patches | **None** unless failure proves necessity **(P)** |
+
+**W2 boundary:** independent C++ point-in-polygon app + wizard UI remain **out of scope** for W1D **(P)** task §14.
+
+#### 9.7.10 Open questions
+
+| ID | Topic |
+|----|--------|
+| **W1D-OQ1** | Maintainer approval of **3.11.5** vs fallback **3.10.3** / newer **3.12.4** |
+| **W1D-OQ2** | Windows source acquisition: **tarball vs git** and long-path policy |
+| **W1D-OQ3** | Actual installed DLL names (`libgdal-37.dll` vs unversioned) **(R)** |
+| **W1D-OQ4** | Build time / binary size with `GDAL_BUILD_OPTIONAL_DRIVERS=OFF` — still links internal TIFF/PNG? **(R)** |
+| **W1D-OQ5** | Whether `GDAL_USE_*=OFF` is enough or `CMAKE_DISABLE_FIND_PACKAGE_*` needed on maintainer machine **(R)** |
+| **W1D-OQ6** | SQLite feature probes (`SQLite3_HAS_RTREE`, mutex) on W1A build — fatal vs `ACCEPT_MISSING_*` **(R)** |
+
+#### 9.7.11 Explicit exclusions (this prep task)
+
+- No GDAL compile, no zlib build, no edits to W1A–W1C installs.
+- No `ConfigureWinGdal` implementation, no wizard script/UI, no W2 demo app.
+- No stack completion manifest beyond existing `DepInstalled`-style checks **§5.3**.
+- No macOS plan changes.
+
+**W1D implementation status:** **NOT STARTED** — await maintainer approval of **§9.7.1** pin and CMake profile **§9.7.6**.
+
 ---
 
 ## 10. Risks and open questions
@@ -684,7 +1059,7 @@ Observed: **`projinfo EPSG:4326`** lists WGS 84; **`cs2cs`** WGS84→WebMercator
 5. **GEOS required** for v4.12.1 (recommended **yes** for demo).
 6. **Whether zlib is built** or taken from MinGW.
 7. **Accept boundary-point** semantics in acceptance tests **§8**.
-8. **Authorization to start W1** (native builds) — **not granted** by this document.
+8. **Authorization to start W1** — **granted for W1A–W1C**; **W1D GDAL** requires separate maintainer go-ahead **(P)**.
 
 ---
 
@@ -697,7 +1072,7 @@ Observed: **`projinfo EPSG:4326`** lists WGS 84; **`cs2cs`** WGS84→WebMercator
 | Patches/options | `src/plugins/scriptedwizard/resources/patches/` |
 | OGRE orchestration | `src/plugins/scriptedwizard/resources/ogre/wizard.script` |
 | FLTK orchestration | `src/plugins/scriptedwizard/resources/fltk/wizard.script` |
-| GDAL / SQLite W1A resources | `src/plugins/scriptedwizard/resources/gdal/` (**§9.4**) |
+| GDAL W1 resources / harness | `src/plugins/scriptedwizard/resources/gdal/` (**§9.4–§9.6**), **`AGENTS.md`** |
 | Zip SDK pattern | `src/plugins/scriptedwizard/resources/sdl3/wizard.script` |
 | macOS brew pattern | `src/plugins/scriptedwizard/resources/opencv/wizard.script` |
 | Overview index | `plans/versioning_plan.md` (to be updated when v4.12.x ships) |

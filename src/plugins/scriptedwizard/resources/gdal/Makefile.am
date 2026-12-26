@@ -1,7 +1,9 @@
 pkgdatadir = $(datadir)/@PACKAGE@/templates/wizard/gdal
 
 dist_pkgdata_DATA = sqlite-3.55.0-amalgamation.pin.txt \
-	proj-9.6.2-git.pin.txt
+	proj-9.6.2-git.pin.txt \
+	geos-3.14.2-git.pin.txt \
+	gdal-3.11.5-release.pin.txt
 
 sqlitedir = $(pkgdatadir)/sqlite3-cmake
 

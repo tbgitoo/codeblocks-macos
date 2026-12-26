@@ -1,6 +1,8 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 
+call "%~dp0cb-agent-paths.bat"
+
 rem W1B: native MinGW PROJ 9.6.2 after W1A SQLite 3.55.0
 
 set "REPO_ROOT=%~dp0..\..\..\..\..\.."
@@ -25,12 +27,6 @@ for /f "usebackq tokens=1,* delims==" %%A in ("%PIN%") do (
   if /I "%%A"=="commit" set "PIN_COMMIT=%%B"
 )
 
-if not defined LOCALAPPDATA (
-  echo FAIL: LOCALAPPDATA is empty
-  exit /b 1
-)
-
-set "CB_ROOT=%LOCALAPPDATA%\codeblocks"
 set "SQLITE_INST=%CB_ROOT%\sqlite-3.55.0"
 set "SRC=%CB_ROOT%\proj-9.6.2-source"
 set "BUILD=%SRC%\build-codeblocks"
