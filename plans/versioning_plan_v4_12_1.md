@@ -1,6 +1,6 @@
 # Code::Blocks v4.12.1 — GDAL project wizard (Windows)
 
-**Status: W0 planning complete (2026-12-24).** **W1 native feasibility complete (2026-12-26)** — **W1A SQLite**, **W1B PROJ**, **W1C GEOS**, **W1D GDAL 3.11.5** implemented, built, installed, runtime-verified, and **ACCEPTED** (**§9.3**, **§9.7**). **W2 not started.** Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
+**Status: W0 planning complete (2026-12-24).** **W1 ACCEPTED (2026-12-26)** — native GDAL stack **§9.4–§9.7**. **W2 ACCEPTED (2026-12-26)** — canton integration reference **§9.8** (distinct from **§8** GeoJSON product demo). **W3 PLANNED — NOT IMPLEMENTED** **§9.9**. **W4–W5 not started.** Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
 
 **Architecture (unchanged):** compose existing **WinGit** / **WinPatch** / **WinCMake** / **WinDep** / **WinOgreConfigure** patterns and OGRE prerequisite sequencing **(S)** — not a new dependency framework.
 
@@ -340,12 +340,12 @@ Do **not** rebuild when **install artifacts + cache** already match **(S)** — 
 | Topic | Approach **(P)** |
 |-------|------------------|
 | **DLL search** | Post-build **`copy /Y`** of dependent DLLs into `$(TARGET_OUTPUT_DIR)` — **SFML/OGRE pattern** **(S)** |
-| **Expected DLL set** | `gdal.dll`, `proj_*.dll`, `geos_c.dll`, `sqlite3.dll`, `zlib1.dll`, possibly `libwinpthread-1.dll` from compiler **(OQ)** |
-| **PROJ_DATA** | Copy `share/proj/proj.db` (+ minimal support files) to `$(TARGET_OUTPUT_DIR)\proj\` or project `data\`; set target **execution env** `PROJ_DATA=$(PROJECT_DIR)\proj` **(P)** — verify CB Run sets env **(R)** |
-| **GDAL_DATA** | May be optional for GeoJSON-only **(OQ)**; if required, same bundle pattern **(R)** |
-| **Working directory** | CB Run typically project dir **(I)**; sample uses relative `regions.geojson` |
+| **Expected DLL set **(R) W2**** | Beside exe: `libgdal-37.dll`, `libproj_9.dll`, `libgeos_c.dll`, `libgeos.dll`, `sqlite3.dll`, plus selected compiler profile: `libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll` **§9.8** — **not** GDAL internal zlib as separate DLL |
+| **PROJ_DATA** | **Not required** for W2 Swiss LV95 demo or W3 fictional GeoJSON **(R)** W2; do **not** set unconditionally in W3 **(P)** |
+| **GDAL_DATA** | **Not required** for bundled GeoJSON-only demo **(P)**; add only if **(R)** shows otherwise at W3 |
+| **Working directory** | CB Run uses project directory **(R)** W2; W3 sample loads `$(PROJECT_DIR)\regions.geojson` |
 
-**W2 gate:** Run **without** manual PATH edits **(R)**.
+**W2 gate:** Run **without** manual PATH edits — **satisfied (2026-12-26)** **§9.8**.
 
 ---
 
@@ -354,7 +354,7 @@ Do **not** rebuild when **install artifacts + cache** already match **(S)** — 
 | Item | Mechanism **(S)** reference |
 |------|------------------------------|
 | Include / lib | Absolute paths into `gdal-*` install **(FLTK)** |
-| Link | `-lgdal` + transitive `-lproj` … as needed **(OQ)** |
+| Link | `-lgdal` only for app **(R)** W2; transitive DLLs staged, not link **§9.8** |
 | C++ standard | **-std=gnu++17** or later **(U)** GDAL 3.9+ |
 | DLL copy steps | `AddCommandsAfterBuild` **(OGRE/SFML)** |
 | Templates | `gdal/files/main.cpp`, bundled `regions.geojson` |
@@ -362,21 +362,49 @@ Do **not** rebuild when **install artifacts + cache** already match **(S)** — 
 
 ---
 
-## 8. Example application specification **(P)**
+## 8. Example application specification **(P)** — W3 product demo (not W2)
 
-(Same as [versioning_plan_v4_12.md §3](versioning_plan_v4_12.md).)
+Shared with [versioning_plan_v4_12.md §3](versioning_plan_v4_12.md). **W2** used the **kantone** Swiss FGDB reference app **§9.8**; **W3** wizard ships this **fictional GeoJSON** console sample only.
 
-**Planned test points **(P)** (fictional CRS, integers):
+### 8.1 Dataset `regions.geojson` **(P)**
 
-| Point | Expected **(P)** |
-|-------|------------------|
-| (200, 200) | `ALPHA` |
-| (600, 200) | `BRAVO` |
-| (200, 700) | `CHARLIE` |
-| (50, 50) | `NONE` |
-| (500, 400) | boundary case — document **(R)** |
+| Field | Specification |
+|-------|----------------|
+| **Path** | Copied beside `main.cpp` into generated project root; opened as `regions.geojson` (working directory = project dir on CB Run) **(P)** |
+| **CRS** | Unspecified / default geographic axes — **planar test coordinates** in **0–1000** integer range; **no** `PROJ` transform **(P)** |
+| **Layer** | Single layer; W3 code uses `GetLayer(0)` after open **(P)** |
+| **Feature count** | **3** polygons |
+| **Property `region_id`** | `ALPHA`, `BRAVO`, `CHARLIE` (string, match output) |
+| **Property `display_name`** | Human-readable labels (optional in output) **(P)** |
 
-Console sample line format: `Point (x, y) -> region_id`.
+**Polygon geometry **(P)** — axis-aligned rectangles, interiors **non-overlapping**, 100-unit gap between ALPHA and BRAVO:
+
+| `region_id` | Exterior ring (x,y) — closed loop |
+|-------------|-----------------------------------|
+| **ALPHA** | (100,100)→(400,100)→(400,400)→(100,400)→(100,100) |
+| **BRAVO** | (500,100)→(800,100)→(800,400)→(500,400)→(500,100) |
+| **CHARLIE** | (100,500)→(400,500)→(400,800)→(100,800)→(100,500) |
+
+### 8.2 Program behavior **(P)**
+
+- C++ **GDAL C++ API** (`GDALAllRegister`, `GDALOpenEx`, `OGRLayer`, `OGRFeature`, `OGRPoint`, `OGRGeometry::Intersects`).
+- Fixed **in-code** test point table (same points as acceptance); **no** CLI args **(P)**.
+- For each point: print one line per matching region: `Point (x, y) -> REGION_ID` **(P)**; if none: `Point (x, y) -> NONE`.
+- **Intersection rule:** `OGRGeometry::Intersects` — **boundary points count as inside** **(U)** GEOS/OGR semantics **(P)**.
+- **Multiple hits:** if a point intersects more than one polygon, print **all** matches sorted ascending by `region_id` **(P)** (stable, deterministic).
+- **Errors:** missing `regions.geojson` or `GDALOpenEx` failure → message on `stderr`, exit **1** **(P)**.
+
+### 8.3 Acceptance test points **(P)** — expected console output
+
+| Point | Expected matches (sorted) | Notes |
+|-------|---------------------------|--------|
+| (200, 200) | `ALPHA` | Interior ALPHA |
+| (600, 200) | `BRAVO` | Interior BRAVO |
+| (200, 700) | `CHARLIE` | Interior CHARLIE |
+| (50, 50) | `NONE` | Exterior all |
+| (500, 400) | `BRAVO` | On BRAVO vertex / boundary; **not** ALPHA (ALPHA `x` ≤ 400) **(P)** |
+
+W3 acceptance **§9.9.5** uses these exact expectations **(R)** at implementation time.
 
 ---
 
@@ -391,18 +419,18 @@ W0 Architecture + this document
   → W5 E2E on installed distribution + README.windows.md
 ```
 
-**W2 is a hard gate:** no wizard UX until a **non-wizard** test program links **`gdal.dll`** and runs point-in-polygon **(P)**.
+**W2 gate (historical):** no wizard UX until a **non-wizard** app links native GDAL and runs point-in-polygon — **passed 2026-12-26** **§9.8** (Swiss FGDB reference; **§8** GeoJSON remains **W3** scope).
 
 ### 9.1 Milestone table
 
 | Milestone | Objective | Implementation scope **when authorized** | Verification | Stop condition |
 |-----------|-----------|---------------------------------------------|--------------|----------------|
-| **W0** | Planning | Docs only | This file + v4.12 outline | — **DONE (plan)** |
-| **W1** | Native **build feasibility** (deps + GDAL) | **Extend** `WinDep*` / `ConfigureWinGdal`; optional maintainer harness **(P)** using same C++ backends | **§9.3** — four acceptance buckets; **no** wizard UX | Any stage fails after **observed** patch attempt |
-| **W2** | **Runtime gate** (separate from W1) | Console test `.cpp` + CB project against **W1 install prefix** | GeoJSON point-in-polygon **§8**; DLLs co-located; Run without PATH surgery | Cannot Run from plain CB launch |
-| **W3** | Wizard integration | `gdal/wizard.script`, `xrc`, register | New project builds | — |
-| **W4** | Provisioning UX | Prerequisite pages, reuse, repair | Second project skips clone | — |
-| **W5** | Ship readiness | README index | **INS-A** class installer **(P)** | — |
+| **W0** | Planning | Docs only | This file + v4.12 outline | — **DONE** |
+| **W1** | Native **build feasibility** (deps + GDAL) | **Extend** `WinDep*` / `ConfigureWinGdal`; maintainer harness **(S)** | **§9.3–§9.7** | Any stage fails after **observed** patch attempt — **ACCEPTED** |
+| **W2** | **Runtime gate** (separate from W1) | Adapt **existing** kantone CB project (temp copy); not **§8** GeoJSON | **§9.8** | Cannot Run from plain CB launch — **ACCEPTED** |
+| **W3** | Wizard integration | `gdal/wizard.script` + templates + registration **§9.9** | **§9.9.5** checklist | — **PLANNED, NOT IMPLEMENTED** |
+| **W4** | Provisioning UX | First-use download/build/reuse in wizard | Second project skips rebuild | — **NOT STARTED** |
+| **W5** | Ship readiness | README + installed-distribution gate | **INS-A** class installer **(P)** | — **NOT STARTED** |
 
 ### 9.2 W0 acceptance criteria **(P)**
 
@@ -430,7 +458,9 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 
 **W1 does not require** the fictional GeoJSON demo executable — that is **W2**.
 
-**W1 milestone status:** **COMPLETE (ACCEPTED 2026-12-26)** — buckets **A–D** **§9.3** satisfied via **§9.4–§9.7** (W1D evidence **§9.7.9**). **W2** remains **not started**.
+**W1 milestone status:** **COMPLETE (ACCEPTED 2026-12-26)** — buckets **A–D** **§9.3** via **§9.4–§9.7**.
+
+**W2 milestone status:** **ACCEPTED 2026-12-26** — **§9.8** (runtime application gate; **not** W3 wizard or **§8** GeoJSON bundle).
 
 **Native stack progress (MinGW 14.2.0):**
 
@@ -448,6 +478,12 @@ GEOS 3.14.2     [W1C COMPLETE — §9.6]
            |
            v
 GDAL 3.11.5     [W1D ACCEPTED — §9.7]
+           |
+           v
+W2 runtime      [ACCEPTED — §9.8, kantone FGDB]
+           |
+           v
+W3 wizard       [PLANNED — §9.9, NOT IMPLEMENTED]
 ```
 
 ### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
@@ -797,7 +833,7 @@ Runtime: `PATH=<install>\bin;D:\Program Files\CodeBlocks\MinGW\bin` (no global P
 
 ### 9.7 W1D — GDAL 3.11.5 native MinGW stack **(R)** — **ACCEPTED 2026-12-26**
 
-**Milestone record:** pin approved **2026-12-25**; **implemented** (repo backends + maintainer harness **§9.7.8**); **configured**; **built**; **installed**; **runtime verified**; **accepted** per **§9.7.9** mandatory steps. **No** upstream GDAL source patches. **W2** / wizard UI **not started**.
+**Milestone record:** pin approved **2026-12-25**; **implemented** (repo backends + maintainer harness **§9.7.8**); **configured**; **built**; **installed**; **runtime verified**; **accepted** per **§9.7.9** mandatory steps. **No** upstream GDAL source patches. **W2** **§9.8** and **W3** **§9.9** are separate milestones.
 
 **Distinction:** *Accepted* = mandatory §9.7.9 **(R)** steps **PASS** on maintainer host; optional probes **H** / **I** remain **NOT TESTED**; supplementary OpenFileGDB dataset read **PASS** (**§9.7.9** note).
 
@@ -1017,7 +1053,7 @@ Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** release 
 
 **Supplementary (not a separate §9.7.9 step)** — **OpenFileGDB dataset read **(R)**:** `ogrinfo` on `D:\Users\thoma\Documents\git\kantone\data\swissBOUNDARIES3D.gdb`, layer **`TLM_KANTONSGEBIET`**: driver **OpenFileGDB**, **26** features, **3D Multi Polygon**; at least one feature geometry + attributes read (exit **0**). Proves installed stack beyond driver list; **not** a substitute for **W2**.
 
-**W2 boundary:** independent C++ point-in-polygon app + wizard UI remain **out of scope** for W1D **(P)** — **W2 NOT STARTED**.
+**W1D / W2 boundary:** W1D does **not** include the W2 runtime app or wizard — see **§9.8** (**W2 ACCEPTED**).
 
 #### 9.7.10 Open questions
 
@@ -1037,6 +1073,207 @@ Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** release 
 - **Operational note (maintainer only):** default unbounded parallel build unreliable on investigator host; use **`--parallel 2`** for GDAL **§9.7.7** (harness may still default to full parallelism until separately updated).
 
 **W1D milestone status:** **ACCEPTED 2026-12-26** — mandatory **§9.7.9** **(R)** steps **A–G**, **J** **PASS**; **H**, **I** **NOT TESTED**.
+
+---
+
+### 9.8 W2 — GDAL C++ runtime gate **(R)** — **ACCEPTED 2026-12-26**
+
+**Scope:** Prove an ordinary Code::Blocks C++ project can **compile, link, and Run** against the **W1** native GDAL **3.11.5** install **without** wizard UI, global PATH edits, or W1 stack changes. **Not** the **§8** GeoJSON wizard demo (that is **W3**).
+
+#### 9.8.1 Reference application and temporary copy **(R)**
+
+| Item | Path / note |
+|------|-------------|
+| **Original macOS project** | `D:\Users\thoma\Documents\git\kantone\src\Gdal\Gdal.cbp` — **unchanged** |
+| **Temp Windows tree** | `D:\Users\thoma\AppData\Local\Temp\w2-gdal-kantone-win\` (`Gdal.cbp`, `main.cpp`) |
+| **Dataset (external)** | `D:\Users\thoma\Documents\git\kantone\data\swissBOUNDARIES3D.gdb` — not copied |
+| **Layer** | `TLM_KANTONSGEBIET` (3D Multi Polygon, 26 features) — OpenFileGDB **(R)** W1D + W2 |
+| **Logic** | Swiss LV95 Bern test point; `OGRGeometry::Intersects` — **unchanged** vs macOS source |
+| **Temp-only edits** | WinLibs project settings; post-build DLL copy; GDB path string |
+
+#### 9.8.2 Build configuration **(R)**
+
+| Setting | Value |
+|---------|--------|
+| **CB compiler profile** | **GNU GCC Compiler** → `D:\Program Files\CodeBlocks\MinGW` (GCC **14.2.0**) |
+| **C++** | `-std=gnu++17`, `-fexceptions` |
+| **GDAL include** | `%LOCALAPPDATA%\codeblocks\gdal-3.11.5\include` |
+| **GDAL lib** | `%LOCALAPPDATA%\codeblocks\gdal-3.11.5\lib`, link **`gdal`** (`libgdal.dll.a`) |
+| **Extra link libs** | None required (no explicit PROJ/GEOS/SQLite link lines) **(R)** |
+| **Targets** | Debug and Release both **PASS** |
+
+#### 9.8.3 Runtime DLL staging **(R)**
+
+Post-build `cmd /c copy /Y` → `$(TARGET_OUTPUT_DIR)` **(S)** OGRE/SDL pattern:
+
+| DLL | Source prefix **(R)** |
+|-----|------------------------|
+| `libgdal-37.dll` | `gdal-3.11.5\bin` |
+| `libproj_9.dll` | `proj-9.6.2\bin` |
+| `libgeos_c.dll`, `libgeos.dll` | `geos-3.14.2\bin` |
+| `sqlite3.dll` | `sqlite-3.55.0\bin` |
+| `libgcc_s_seh-1.dll`, `libstdc++-6.dll`, `libwinpthread-1.dll` | Selected compiler `MASTER_PATH\bin` via CB profile |
+
+**PROJ_DATA:** not configured — not required for LV95 polygons without reprojection **(R)**.
+
+#### 9.8.4 Runtime verification **(R)**
+
+| Step | Evidence |
+|------|----------|
+| Launch Code::Blocks normally | GUI opened with temp project |
+| **Build** and **Run** (F9, Debug) | Build log **0 errors**; Program Console output below |
+| **OpenFileGDB** | Opens `swissBOUNDARIES3D.gdb` |
+| **Canton lookup** | `Canton: Bern` / `Canton number: 2` |
+| **Exit code** | **0** (CB-reported execution ~**1.544 s** — not a performance benchmark) |
+
+#### 9.8.5 W2 acceptance checklist **(R)** — criteria A–P
+
+| ID | Criterion | Status |
+|----|-----------|--------|
+| A | Original kantone repo/project unchanged | **PASS** |
+| B | Temp Windows project created | **PASS** |
+| C | Native WinLibs GCC 14.2.0 (CB GNU GCC profile) | **PASS** |
+| D | GDAL 3.11.5 headers + `libgdal.dll.a` | **PASS** |
+| E–F | Compile + link | **PASS** |
+| G | DLLs beside exe; no global PATH | **PASS** |
+| H–I | FGDB open + `TLM_KANTONSGEBIET` | **PASS** |
+| J | Bern canton result | **PASS** |
+| K–L | CB GUI Build + Run | **PASS** |
+| M–N | No forbidden toolchains; no new framework/bindings | **PASS** |
+| O | W1 stack untouched | **PASS** |
+| P | No W3–W5 work | **PASS** |
+
+**W2 status:** **ACCEPTED** — authorizes **W3 planning**; **does not** authorize W3 implementation until maintainer go-ahead **§9.9**.
+
+---
+
+### 9.9 W3 — GDAL project wizard **(P)** — **PLANNED, NOT IMPLEMENTED**
+
+**Authorization:** This section records the **implementation-ready** W3 design only. **No** wizard script, registration, or template work is authorized by the 2026-12-26 documentation task.
+
+#### 9.9.1 Purpose and boundaries **(P)**
+
+| In scope (future W3) | Out of scope (defer) |
+|----------------------|----------------------|
+| Register **Windows-only** GDAL project wizard | W1-style download/compile/install/repair (**W4**) |
+| Generate `.cbp` + `main.cpp` + `regions.geojson` **§8** | Swiss FGDB / kantone template (**W2** reference only) |
+| Project-local MinGW + GDAL link + DLL staging **§9.8.2–9.8.3 pattern** | `ConfigureWinGdal` / provisioning pages |
+| Pre-flight **installed-stack** probe (fail with clear message) | New dependency framework or stack manifest **§5.3** |
+| Resource install via existing `Makefile.am` / `scriptedwizard.zip` | W5 installed-distribution sign-off |
+
+**W5** remains the gate for “works from shipped installer,” not merely from repo tree **(P)**.
+
+#### 9.9.2 Reusable Code::Blocks mechanisms **(S)**
+
+| Mechanism | GDAL W3 use **(P)** |
+|-----------|---------------------|
+| `RegisterWizards()` in `resources/config.script` **(S)** | `RegisterWizard(wizProject, "gdal", …)` under `PLATFORM == PLATFORM_MSW` only |
+| `BeginWizard` pages **(S)** SDL3/OpenCV | Intro → `AddProjectPathPage` → `AddCompilerPage` — **no** custom XRC **(S)** fltk/sdl3 ship `wizard.script` + png only |
+| `GetFilesDir()` → `gdal/files` **(S)** | Template `main.cpp`, `regions.geojson` |
+| `SetupProject(project)` **(S)** | Includes, lib dir, `-lgdal`, `-std=gnu++17`, Debug/Release targets, post-build copies |
+| `project.AddCommandsAfterBuild` / `target.AddCommandsAfterBuild` **(S)** | `OgreWinQueueDll` pattern **(S)** `ogre/wizard.script` ~1966 |
+| `Wizard.WinSdkCompiler(compilerId)` **(S)** | Resolve `master` + `executable` for MinGW runtime DLL dir **(S)** `wiz.cpp` |
+| `Wizard.WinCMakePaths(sourceLeaf, installLeaf)` **(S)** | Resolve `%LOCALAPPDATA%\codeblocks\<installLeaf>` — same as OGRE **(S)** uses `CodeBlocksRoot()` **(S)** `wincmake.cpp` |
+| `Wizard.GetDebugName` / `GetReleaseName`, `DebugSymbolsOn`, `OptimizationsOn` **(S)** | SDL3 `SetupProject` **(S)** |
+| `IO.FileExists`, `VerifyDirectory`, `ShowError` **(S)** | Squirrel-side layout probe (mirror `DepInstalled("gdal")` rules) |
+| `DepInstalled` / `ConfigureWinGdal` **(S)** `wincmake.cpp` | **W1/W4 backends** — **not** exposed to Squirrel today **(S)** `wiz.cpp` has **no** `WinGdal*` bindings |
+
+**Platform gating:** macOS GDAL wizard remains **v4.12** / Homebrew track **(P)** — Windows wizard must not alter `PLATFORM_MAC` branches of other scripts.
+
+#### 9.9.3 W2 → W3 project settings mapping **(P)**
+
+Reproduce **§9.8.2–9.8.3** without maintainer-specific absolute paths:
+
+| W2 temp setting | W3 generation **(P)** |
+|-----------------|------------------------|
+| `Option compiler="gcc"` | Use `Wizard.GetCompilerID()` from compiler page; user-selected profile |
+| GDAL include/lib | `GdalWinInstall = Wizard.WinCMakePaths("gdal-3.11.5-source", "gdal-3.11.5").install` + `\include` / `\lib` **(P)** leaves from `gdal-3.11.5-release.pin.txt` **(S)** |
+| `-lgdal` | `project.AddLinkLib("gdal")` |
+| No `D:\Users\thoma` / `D:\Program Files\CodeBlocks` in `.cbp` | Absolute paths only under resolved `CodeBlocksRoot()` install prefixes + `WinSdkCompiler.master` |
+| Post-build DLLs | `GdalWinQueueDll(project, <prefix>\\bin, name)` for stack DLLs **§9.8.3**; compiler DLLs from `compilerReport.master + "\\bin"` |
+| Debug + Release | Both targets get identical post-build commands **(P)** |
+| Working directory | Default CB project dir; `regions.geojson` at project root **§8** |
+
+**Optional global variables **(OQ)****: allow advanced users to override with `$(#gdal)`-style globals **(P)** only if an existing wizard already documents that pattern for deps — not required for minimal W3.
+
+#### 9.9.4 Dependency presence check **(P)** — no provisioning
+
+Before `SetupProject` completes (e.g. `OnLeave_CompilerPage` or start of `SetupProject`):
+
+1. `paths = Wizard.WinCMakePaths("gdal-3.11.5-source", "gdal-3.11.5")`; abort if `paths.install` empty.
+2. Squirrel file probes aligned with **`DepInstalled("gdal", …)`** **(S)** `wincmake.cpp` ~3513: `include/gdal.h`, `include/ogrsf_frmts.h`, `lib/libgdal*.dll.a`, `bin/libgdal*.dll`, `bin/ogrinfo.exe`, `lib/cmake/gdal/GDALConfig.cmake`.
+3. Probe **runtime donor** prefixes for **§9.8.3** DLLs: `proj-9.6.2`, `geos-3.14.2`, `sqlite-3.55.0` bins (same leaves as W1 pins **(S)**).
+4. On failure: `ShowError` with missing path leaf; **do not** create project **(P)**.
+
+**W4** will add configure/build/install UX; W3 only **detects** absence.
+
+**Capability gap **(P)****: exposing `DepInstalled("gdal")` directly to Squirrel would duplicate less logic. **Smallest extension (maintainer approval):** one binding e.g. `Wizard.WinDepInstalled(libraryId)` → `(ok, error)` wrapping existing C++ **(S)**. **Preferred for minimal W3:** Squirrel probes only **(P)** — no new `wiz.cpp` export unless duplication proves error-prone **(OQ)**.
+
+#### 9.9.5 W3 acceptance criteria **(P)** — evidence types
+
+| ID | Criterion | PASS evidence **(R)** when implemented |
+|----|-----------|----------------------------------------|
+| A | Wizard in **File → New → Project** | GUI or scripted wizard list shows GDAL (Windows) |
+| B | Generates valid `.cbp` | Open + parse in CB |
+| C | Selected WinLibs GCC used | Build log shows user’s `g++.exe` under chosen `MASTER_PATH` |
+| D | GDAL 3.11.5 headers | Compile of generated `main.cpp` |
+| E | Links `libgdal.dll.a` | Link line **(R)** |
+| F–G | Debug + Release build | **0 errors** each |
+| H | DLLs staged for **both** targets | Directory listing beside each exe **(R)** |
+| I | CB **Run** from normal GUI launch | Program Console **(R)** — not external shell with GDAL on PATH |
+| J | `regions.geojson` present | File in project dir **(R)** |
+| K–N | Points **§8.3** | Console matches expected lines **(R)** |
+| O | Boundary **(500,400)** → `BRAVO` only | **(R)** |
+| P | Missing stack → clear error, no broken project | Remove/rename install prefix test **(R)** |
+| Q | No global PATH change | Run with clean user PATH **(R)** |
+| R | No MSYS2/MSVC/vcpkg/GISInternals | Build log + link **(R)** |
+| S | No new dependency framework | Source review |
+| T | Other wizards unchanged | Smoke open FLTK/SDL3 **(R)** |
+| U | Resources in `Makefile.am` | Installed tree under `share/codeblocks/templates/wizard/gdal/` **(R)** W5 |
+| V | No W4 provisioning | Source review — no `WinGdalConfigure` pages |
+
+**W3 is NOT ACCEPTED** until **A–V** **(R)** evidence exists; planning task does **not** mark any **PASS**.
+
+#### 9.9.6 Implementation plan **(P)** — sub-steps (not separate milestones)
+
+| Step | Deliverables **(P)** | Touch **(S)** |
+|------|----------------------|---------------|
+| **W3A** Registration + skeleton | `config.script` GDAL entry (**MSW**); `gdal/wizard.script` with `BeginWizard`, `GetFilesDir`, stub `SetupProject` | `config.script`, new `gdal/wizard.script`, `gdal/Makefile.am` |
+| **W3B** Toolchain + GDAL link | `SetupProject`: include/lib, `-std=gnu++17`, `-lgdal`, Debug/Release outputs; `WinSdkCompiler` sanity | `wizard.script` only |
+| **W3C** Runtime DLL staging | `GdalWinQueueDll` helpers; per-target `AddCommandsAfterBuild` **§9.9.3** | `wizard.script` only |
+| **W3D** Example app **§8** | `gdal/files/main.cpp`, `gdal/files/regions.geojson`; pre-gen stack probe | `files/*`, `wizard.script` |
+| **W3E** Packaging + regression | `gdal/Makefile.am` `dist_pkgdata_DATA` + `dist_files_DATA`; optional `wizard.png`; maintainer checklist **§9.9.5** | `gdal/Makefile.am`, `resources/Makefile.am` (already lists `gdal` **(S)**) |
+
+**Files not modified in W3 **(P)**:** `wincmake.cpp` (unless maintainer approves **§9.9.4** binding); W1 pins/harnesses; kantone repo.
+
+#### 9.9.7 Resource tree **(P)**
+
+```text
+src/plugins/scriptedwizard/resources/gdal/
+  wizard.script          # new
+  wizard.png             # optional, same role as sdl3/fltk (OQ)
+  files/main.cpp         # §8 GeoJSON demo
+  files/regions.geojson  # §8.1
+  Makefile.am            # extend: dist_pkgdata_DATA wizard.script (+ png)
+  gdal-3.11.5-release.pin.txt  # existing — leaf names for WinCMakePaths
+```
+
+**No** `config.script` under `gdal/` — registration stays in top-level **`resources/config.script`** **(S)**.
+
+**XRC:** none required for console wizard **(S)** sdl3/fltk pattern.
+
+#### 9.9.8 Open questions **(OQ)** — W3 only
+
+| ID | Topic |
+|----|--------|
+| **W3-OQ1** | Squirrel-only `DepInstalled` probes vs **`Wizard.WinDepInstalled`** binding **§9.9.4** |
+| **W3-OQ2** | Wizard branding (`wizard.png` / category **Console** vs **GIS**) |
+| **W3-OQ3** | Whether CB **Run** needs explicit execution parameters for GeoJSON path (default project dir assumed **(P)**) |
+| **W3-OQ4** | Release target `ttExecutable` vs `ttConsoleOnly` — W2 used console-capable defaults; W3 should match SDL3 console pattern **(S)** |
+
+#### 9.9.9 W3 status
+
+**PLANNED — NOT IMPLEMENTED.** Awaiting explicit maintainer authorization to execute **§9.9.6**.
 
 ---
 
@@ -1063,8 +1300,8 @@ Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** release 
 4. **Stack completion manifest** — adopt or defer **§5.3**.
 5. **GEOS required** for v4.12.1 (recommended **yes** for demo).
 6. **Whether zlib is built** or taken from MinGW.
-7. **Accept boundary-point** semantics in acceptance tests **§8**.
-8. **Authorization to start W1** — **W1 complete (2026-12-26)** including **W1D** **§9.7**; **W2** not authorized by this milestone **(P)**.
+7. **Accept boundary-point** semantics in acceptance tests **§8** — **specified (P)** for W3; W2 used separate Swiss FGDB semantics **§9.8**.
+8. **Milestone authorization** — **W1 ACCEPTED**, **W2 ACCEPTED (2026-12-26)** **§9.8**; **W3 implementation** requires separate go-ahead **§9.9**; **W4–W5** not started **(P)**.
 
 ---
 
@@ -1077,7 +1314,9 @@ Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** release 
 | Patches/options | `src/plugins/scriptedwizard/resources/patches/` |
 | OGRE orchestration | `src/plugins/scriptedwizard/resources/ogre/wizard.script` |
 | FLTK orchestration | `src/plugins/scriptedwizard/resources/fltk/wizard.script` |
-| GDAL W1 resources / harness | `src/plugins/scriptedwizard/resources/gdal/` (**§9.4–§9.6**), **`AGENTS.md`** |
+| GDAL W1 resources / harness | `src/plugins/scriptedwizard/resources/gdal/` (**§9.4–§9.7**), **`AGENTS.md`** |
+| GDAL W3 wizard (planned) | `resources/gdal/wizard.script`, `resources/config.script` registration **§9.9** |
+| W2 reference (external) | kantone `src/Gdal/` — temp copy **§9.8** only |
 | Zip SDK pattern | `src/plugins/scriptedwizard/resources/sdl3/wizard.script` |
 | macOS brew pattern | `src/plugins/scriptedwizard/resources/opencv/wizard.script` |
 | Overview index | `plans/versioning_plan.md` (to be updated when v4.12.x ships) |
