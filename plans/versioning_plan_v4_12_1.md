@@ -8,7 +8,7 @@
 
 **Evidence tags:** **(S)** repository source read in tree; **(U)** GDAL/PROJ/GEOS upstream docs; **(INS)** investigator machine context; **(I)** technical inference; **(P)** proposed architecture; **(OQ)** open — needs **W1/W2 (R)**; **(R)** runtime milestone.
 
-**macOS sibling:** [versioning_plan_v4_12.md](versioning_plan_v4_12.md) (outline only).
+**macOS sibling:** [versioning_plan_v4_12.md](versioning_plan_v4_12.md) — **Homebrew `gdal`** (**2026-12-26**); **M2** same **kantone** reference (`/Users/thomasbraschler/git/kantone/src/Gdal`); wizard **§4.1** GeoJSON like **§8**.
 
 **Example spec:** shared **§8** (same as v4.12 §3).
 

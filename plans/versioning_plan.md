@@ -40,8 +40,8 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
   → v4.11.1 (Windows plugin project wizard — COMPLETE 2026-12-24; W0–W5)
   → v4.11.2 (Linux plugin project wizard — investigation and distribution acceptance)
-  → v4.12 (macOS GDAL project wizard — Homebrew; W0 planning only)
-  → v4.12.1 (Windows GDAL project wizard — native MinGW stack; W0 planning complete)
+  → v4.12 (macOS GDAL project wizard — Homebrew gdal; M1–M5 planned)
+  → v4.12.1 (Windows GDAL project wizard — native MinGW stack; W1–W3 done, W4–W5 open)
 ```
 
 Upstream baseline: Code::Blocks trunk **r14050** / IDE **25.03**. Companion Darwin GDB lives in the sister repo **`binutils-gdb`** (sibling checkout, e.g. `../binutils-gdb`) — never hardcode a developer home path.
@@ -105,8 +105,8 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.11** | **COMPLETE (Apple Silicon macOS)** **2026-12-22** — **M0–M5**; release acceptance **§15.1.1 A** **(U)**. Optional follow-up QA **§15.1.1 B** (not gates). Win/Linux **not** in scope. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 | **v4.11.1** | **COMPLETE (Windows) 2026-12-24** — **W0–W5**; wizard **`sdk\`**, verify bat, **Run** **`PluginWinInstallRunner`**, docs **§14**; release workflow **§13.1.1 A** **(U)** PASS. Follow-up **§13.1.1 B** / INS-A installer not gates. Publication tag pending. | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
 | **v4.11.2** | **Planning.** Linux plugin wizard: same product principle on installed distribution; independent of macOS mechanics. | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
-| **v4.12** | **W0 planning only (2026-12-24).** macOS Apple Silicon GDAL wizard via **Homebrew**; shared fictional GeoJSON demo spec; detailed investigation **deferred** to Mac hardware. | [versioning_plan_v4_12.md](versioning_plan_v4_12.md) |
-| **v4.12.1** | **W0 investigation complete (planning, 2026-12-24).** Windows **MinGW-w64** native GDAL/PROJ/GEOS/SQLite stack under existing **WinGit/WinCMake/WinDep** composition; **W1–W5 not started**. | [versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md) |
+| **v4.12** | **Planning refined (2026-12-26).** macOS **Homebrew `gdal`** wizard; **M2** kantone `Gdal` reference; wizard ships GeoJSON **§4.1**; **M1–M5**; no impl. until **M2** **(R)**. | [versioning_plan_v4_12.md](versioning_plan_v4_12.md) |
+| **v4.12.1** | **Windows in progress** — **W1–W3 ACCEPTED**, **W4A** planning complete **(2026-12-26)**; MinGW stack + wizard script; **W4B/W5** open. Independent of macOS **v4.12**. | [versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md) |
 
 
 ### One-line outcomes
