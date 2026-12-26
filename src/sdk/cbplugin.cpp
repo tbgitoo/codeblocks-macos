@@ -897,7 +897,7 @@ ConsoleInfo GetConsoleTty(int consolePID)
     const wxString uniqueHoldToken =
 #if defined(__linux__)
         g_activeConsoleHoldToken == 0
-            ? wxEmptyString
+            ? wxString()
             : wxString::Format("%lu", g_activeConsoleHoldToken);
 #else
         wxString::Format("%lu", MakeConsoleHoldToken());
