@@ -531,6 +531,7 @@ AC_CONFIG_FILES([Makefile
 	src/plugins/scriptedwizard/resources/empty_file/Makefile
 	src/plugins/scriptedwizard/resources/fltk/Makefile
 	src/plugins/scriptedwizard/resources/fortran/Makefile
+	src/plugins/scriptedwizard/resources/gdal/Makefile
 	src/plugins/scriptedwizard/resources/glfw/Makefile
 	src/plugins/scriptedwizard/resources/glut/Makefile
 	src/plugins/scriptedwizard/resources/gtk/Makefile
