@@ -989,7 +989,8 @@ bool ValidateConfigureInputs(
     wxString& source,
     wxString& build,
     wxString& install,
-    wxString& error)
+    wxString& error,
+    const wxString& libraryId = wxString())
 {
     if (!BuildTypeOk(buildType))
     {
@@ -1039,10 +1040,14 @@ bool ValidateConfigureInputs(
         return false;
     }
 
-    if (!wxFileExists(source + wxT("\\CMakeLists.txt")))
+    // SQLite uses the official amalgamation (no CMakeLists.txt) plus sqlite3-cmake adapter.
+    if (libraryId != wxT("sqlite3"))
     {
-        error = wxT("source/CMakeLists.txt was not found");
-        return false;
+        if (!wxFileExists(source + wxT("\\CMakeLists.txt")))
+        {
+            error = wxT("source/CMakeLists.txt was not found");
+            return false;
+        }
     }
 
     if (wxFileExists(build) || wxFileExists(install))
@@ -3676,7 +3681,8 @@ WinCMakeRunResult ConfigureWinDep(
             source,
             build,
             install,
-            error))
+            error,
+            libraryId))
     {
         result.output = error;
         return result;
@@ -4210,7 +4216,7 @@ WinCMakeRunResult BuildWinGdal(
         return result;
     }
 
-    const int jobs = BoundedJobCount();
+    const int jobs = 2;
     wxArrayString args;
     args.Add(wxT("--build"));
     args.Add(build);

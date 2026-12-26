@@ -27,3 +27,7 @@ Under `src/plugins/scriptedwizard/resources/gdal/maintainer/`:
 | `w1c-geos-verify.bat` | W1C GEOS |
 
 Each calls **`cb-agent-paths.bat`**: **`CB_ROOT=%LOCALAPPDATA%\codeblocks`** (symlinked data on `D:`), **`TEMP`/`TMP` on `D:\Users\thoma\AppData\Local\Temp`**.
+
+## Local wx3.3 64-bit dev tree (`output33_64`)
+
+The **Scripted wizard** target builds **`src/devel33_64/share/CodeBlocks/plugins/scriptedwizard.dll`** only. **`src/output33_64/`** is refreshed by **`src/update33_64.bat`** (and strips plugin symbols). If you launch **`%REPO%\src\output33_64\codeblocks.exe`**, rebuild the plugin then either run **`update33_64.bat`** or copy **`devel33_64\share\CodeBlocks\plugins\scriptedwizard.dll`** (and GDAL wizard resources under **`share\CodeBlocks\templates\wizard\gdal\`**) into **`output33_64`** before retesting wizards.

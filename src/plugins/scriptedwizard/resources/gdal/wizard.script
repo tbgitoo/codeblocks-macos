@@ -13,24 +13,49 @@ GdalWinGeosBin      <- _T("");
 GdalWinSqliteBin    <- _T("");
 GdalWinCompilerBin  <- _T("");
 GdalWinGdalDll      <- _T("libgdal-37.dll");
+GdalWinNeedsProvisioning <- false;
+
+// Pinned W1 acquisition (see gdal/*.pin.txt)
+GdalPinSqliteUrl    <- _T("https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip");
+GdalPinSqliteSha256 <- _T("C3408626159420E3096FF78825648787EB92E3E1250ECBAE1EA096CFEB1FD782");
+GdalPinSqliteMarkers <- _T("sqlite3.c;sqlite3.h;shell.c");
+GdalPinSqliteSourceLeaf <- _T("sqlite-3.55.0-source");
+GdalPinSqliteInstallLeaf <- _T("sqlite-3.55.0");
+
+GdalPinProjUrl      <- _T("https://github.com/OSGeo/PROJ.git");
+GdalPinProjTag      <- _T("9.6.2");
+GdalPinProjSourceLeaf <- _T("proj-9.6.2-source");
+GdalPinProjInstallLeaf <- _T("proj-9.6.2");
+
+GdalPinGeosUrl      <- _T("https://github.com/libgeos/geos.git");
+GdalPinGeosTag      <- _T("3.14.2");
+GdalPinGeosSourceLeaf <- _T("geos-3.14.2-source");
+GdalPinGeosInstallLeaf <- _T("geos-3.14.2");
+
+GdalPinGdalUrl      <- _T("https://github.com/OSGeo/gdal/releases/download/v3.11.5/gdal-3.11.5.tar.gz");
+GdalPinGdalSha256   <- _T("34BE6252DB27C3317D1A9C61791F5A576DF6821CBC5B58F6C1DE46C352D3F8CF");
+GdalPinGdalMarkers  <- _T("CMakeLists.txt;include/gdal.h");
+GdalPinGdalSourceLeaf <- _T("gdal-3.11.5-source");
+GdalPinGdalInstallLeaf <- _T("gdal-3.11.5");
 
 function BeginWizard()
 {
     local intro_msg = _("Welcome to the new GDAL project wizard!\n\n") +
                       _("This wizard creates a console application that reads a GeoJSON map\n") +
                       _("and reports which named regions contain each test point.\n\n") +
-                      _("It uses the GDAL library installed under your Code::Blocks dependency\n") +
-                      _("folder (the same W1 stack as the maintainer harnesses). Nothing is downloaded.\n\n") +
+                      _("The native GDAL stack (SQLite, PROJ, GEOS, GDAL) is installed under\n") +
+                      _("your Code::Blocks dependency folder on first use. That can take a long time.\n\n") +
                       _("When you're ready to proceed, please click \"Next\"...");
 
     Wizard.AddInfoPage(_T("GdalIntro"), intro_msg);
+    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
 
-    local reason = GdalWinBlockReason();
-    if (!reason.IsEmpty())
-        Wizard.AddInfoPage(_T("GdalWinDiag"), GdalWinDiagText(reason));
+    GdalWinNeedsProvisioning = !GdalWinBlockReason().IsEmpty();
+
+    if (GdalWinNeedsProvisioning)
+        Wizard.AddInfoPage(_T("GdalWinPrerequisites"), GdalWinPrerequisitesPageText());
 
     Wizard.AddProjectPathPage();
-    Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
 }
 
 function GdalReportField(report, key)
@@ -189,9 +214,393 @@ function GdalWinBlockReason()
 
 function GdalWinDiagText(reason)
 {
-    return _("The GDAL dependency stack is not ready.\n\n") + reason + _T("\n\n") +
-           _("Install or repair the W1 stack under your Code::Blocks dependency folder,\n") +
-           _("then run this wizard again. This wizard will not download or build libraries.");
+    return _("The GDAL dependency stack is not ready.\n\n") + reason;
+}
+
+function GdalWinRunFailed(report, title)
+{
+    if (GdalReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("That step was stopped. Files already written are left in place."));
+        return false;
+    }
+
+    local output = GdalReportField(report, _T("output"));
+
+    if (GdalReportField(report, _T("launched")).Matches(_T("1")) || !output.IsEmpty())
+        ShowError(title + _T("\n\n") + output);
+    else
+        ShowMessage(_("That step was stopped before it started."));
+
+    return false;
+}
+
+function GdalWinPrerequisitesPageText()
+{
+    local text = _("Some GDAL project templates install native libraries on first use.\n") +
+                 _("Code::Blocks will download or clone official sources only after you approve each step.\n\n") +
+                 _("First-use provisioning can take a long time.\n\n") +
+                 _("Press Next to install one missing dependency at a time.\n");
+
+    local reason = GdalWinBlockReason();
+
+    if (!reason.IsEmpty())
+        text = text + _T("\n") + GdalWinDiagText(reason);
+
+    return text;
+}
+
+function GdalWinToolchainOk()
+{
+    local cmake = Wizard.WinCMakeProbe();
+
+    if (!GdalReportField(cmake, _T("access")).Matches(_T("works")))
+    {
+        ShowError(_("CMake was not found for the selected compiler profile."));
+        return false;
+    }
+
+    local git = Wizard.WinGitProbe();
+
+    if (!GdalReportField(git, _T("access")).Matches(_T("works")))
+    {
+        ShowError(_("Git was not found. PROJ and GEOS require a shallow clone of their pinned tags."));
+        return false;
+    }
+
+    return true;
+}
+
+function GdalWinSqliteInstallOk(install)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    if (install.IsEmpty())
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("include") + sep + _T("sqlite3.h")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("libsqlite3.dll.a")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("bin") + sep + _T("sqlite3.dll")))
+        return false;
+
+    return IO.FileExists(install + sep + _T("bin") + sep + _T("sqlite3.exe"));
+}
+
+function GdalWinSqliteSourceOk(source)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    return IO.FileExists(source + sep + _T("sqlite3.c"))
+        && IO.FileExists(source + sep + _T("sqlite3.h"))
+        && IO.FileExists(source + sep + _T("shell.c"));
+}
+
+function GdalWinProjInstallOk(install)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    if (!IO.FileExists(install + sep + _T("include") + sep + _T("proj.h")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("libproj.dll.a")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("bin") + sep + _T("libproj_9.dll")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("share") + sep + _T("proj") + sep + _T("proj.db")))
+        return false;
+
+    return IO.FileExists(install + sep + _T("bin") + sep + _T("proj.exe"));
+}
+
+function GdalWinGeosInstallOk(install)
+{
+    local sep = wxFILE_SEP_PATH;
+
+    if (!IO.FileExists(install + sep + _T("include") + sep + _T("geos_c.h")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("libgeos_c.dll.a")))
+        return false;
+
+    if (!IO.FileExists(install + sep + _T("lib") + sep + _T("libgeos.dll.a")))
+        return false;
+
+    local geosBin = install + sep + _T("bin");
+    local hasC = IO.FileExists(geosBin + sep + _T("libgeos_c.dll")) || IO.FileExists(geosBin + sep + _T("geos_c.dll"));
+    local hasCpp = IO.FileExists(geosBin + sep + _T("libgeos.dll")) || IO.FileExists(geosBin + sep + _T("geos.dll"));
+
+    return hasC && hasCpp;
+}
+
+function GdalWinGdalInstallOk(install)
+{
+    return GdalWinProbeGdalInstall(install).IsEmpty();
+}
+
+function GdalWinFirstMissingDependency()
+{
+    local sqlitePaths = Wizard.WinCMakePaths(GdalPinSqliteSourceLeaf, GdalPinSqliteInstallLeaf);
+
+    if (!GdalReportField(sqlitePaths, _T("valid")).Matches(_T("1")))
+        return _T("sqlite");
+
+    if (!GdalWinSqliteInstallOk(GdalReportField(sqlitePaths, _T("install"))))
+        return _T("sqlite");
+
+    local projPaths = Wizard.WinCMakePaths(GdalPinProjSourceLeaf, GdalPinProjInstallLeaf);
+
+    if (!GdalReportField(projPaths, _T("valid")).Matches(_T("1")))
+        return _T("proj");
+
+    if (!GdalWinProjInstallOk(GdalReportField(projPaths, _T("install"))))
+        return _T("proj");
+
+    local geosPaths = Wizard.WinCMakePaths(GdalPinGeosSourceLeaf, GdalPinGeosInstallLeaf);
+
+    if (!GdalReportField(geosPaths, _T("valid")).Matches(_T("1")))
+        return _T("geos");
+
+    if (!GdalWinGeosInstallOk(GdalReportField(geosPaths, _T("install"))))
+        return _T("geos");
+
+    local gdalPaths = Wizard.WinCMakePaths(GdalPinGdalSourceLeaf, GdalPinGdalInstallLeaf);
+
+    if (!GdalReportField(gdalPaths, _T("valid")).Matches(_T("1")))
+        return _T("gdal");
+
+    if (!GdalWinGdalInstallOk(GdalReportField(gdalPaths, _T("install"))))
+        return _T("gdal");
+
+    return _T("");
+}
+
+function GdalWinProvisionSqlite()
+{
+    local paths = Wizard.WinCMakePaths(GdalPinSqliteSourceLeaf, GdalPinSqliteInstallLeaf);
+
+    if (!GdalReportField(paths, _T("valid")).Matches(_T("1")))
+    {
+        ShowError(GdalReportField(paths, _T("error")));
+        return false;
+    }
+
+    local source = GdalReportField(paths, _T("source"));
+    local build = GdalReportField(paths, _T("build"));
+    local install = GdalReportField(paths, _T("install"));
+    local sep = wxFILE_SEP_PATH;
+
+    if (!GdalWinSqliteSourceOk(source))
+    {
+        local explanation = _("Code::Blocks will download the official SQLite amalgamation.\n\nNothing is downloaded until you approve it.\nThe selected MinGW GCC will build it.");
+
+        local staged = Wizard.WinSdkStage(
+            GdalPinSqliteUrl,
+            GdalPinSqliteSha256,
+            _T("sqlite3"),
+            GdalPinSqliteMarkers,
+            explanation,
+            _("Download SQLite 3.55.0"));
+
+        if (!GdalReportField(staged, _T("success")).Matches(_T("1")))
+            return GdalWinRunFailed(staged, _("SQLite was not downloaded."));
+
+        local placed = Wizard.WinSdkPlace(_T("sqlite3"), GdalReportField(staged, _T("prefix")), GdalPinSqliteSourceLeaf);
+
+        if (!GdalReportField(placed, _T("success")).Matches(_T("1")))
+        {
+            ShowError(GdalReportField(placed, _T("output")));
+            return false;
+        }
+    }
+
+    if (GdalWinSqliteInstallOk(install))
+        return true;
+
+    local explanation = _("Code::Blocks will configure SQLite 3.55.0 with CMake.\n\nInstall:\n") + install + _T("\n\nBuild type:\nRelease");
+    local configured = Wizard.WinDepConfigure(_T("sqlite3"), source, build, install, explanation, _("Configure SQLite 3.55.0"));
+
+    if (!GdalReportField(configured, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(configured, _("SQLite did not configure."));
+
+    if (GdalWinSqliteInstallOk(install))
+        return true;
+
+    local built = Wizard.WinDepBuild(_T("sqlite3"), build, _T(""), _T(""));
+
+    if (!GdalReportField(built, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(built, _("SQLite did not build."));
+
+    local installed = Wizard.WinDepInstall(_T("sqlite3"), build, install, _T(""), _T(""));
+
+    if (!GdalReportField(installed, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(installed, _("SQLite did not install."));
+
+    if (!GdalWinSqliteInstallOk(install))
+    {
+        ShowError(_("CMake finished, but the SQLite install layout was not found."));
+        return false;
+    }
+
+    return true;
+}
+
+function GdalWinProvisionGitDep(libraryId, sourceLeaf, installLeaf, url, tag, headerFile, downloadLabel, configureLabel)
+{
+    local paths = Wizard.WinCMakePaths(sourceLeaf, installLeaf);
+
+    if (!GdalReportField(paths, _T("valid")).Matches(_T("1")))
+    {
+        ShowError(GdalReportField(paths, _T("error")));
+        return false;
+    }
+
+    local source = GdalReportField(paths, _T("source"));
+    local build = GdalReportField(paths, _T("build"));
+    local install = GdalReportField(paths, _T("install"));
+    local sep = wxFILE_SEP_PATH;
+
+    if (!IO.FileExists(source + sep + headerFile))
+    {
+        local explanation = _("Code::Blocks will clone the pinned tag with Git.\n\nNothing is cloned until you approve it.\nAn existing source tree is left untouched.");
+
+        local cloned = Wizard.WinGitClone(url, tag, source, explanation, downloadLabel);
+
+        if (!GdalReportField(cloned, _T("success")).Matches(_T("1")))
+            return GdalWinRunFailed(cloned, downloadLabel + _(" did not finish."));
+
+        if (!IO.FileExists(source + sep + headerFile))
+        {
+            ShowError(_("Git finished, but the expected source file was not found."));
+            return false;
+        }
+    }
+
+    if (libraryId.Matches(_T("proj")) && !GdalWinSqliteInstallOk(
+            GdalReportField(Wizard.WinCMakePaths(GdalPinSqliteSourceLeaf, GdalPinSqliteInstallLeaf), _T("install"))))
+    {
+        ShowError(_("SQLite must be installed before PROJ can configure."));
+        return false;
+    }
+
+    local explanation = _("Code::Blocks will configure this library with CMake.\n\nInstall:\n") + install + _T("\n\nBuild type:\nRelease");
+    local configured = Wizard.WinDepConfigure(libraryId, source, build, install, explanation, configureLabel);
+
+    if (!GdalReportField(configured, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(configured, configureLabel + _(" did not configure."));
+
+    if (libraryId.Matches(_T("proj")) && GdalWinProjInstallOk(install))
+        return true;
+
+    if (libraryId.Matches(_T("geos")) && GdalWinGeosInstallOk(install))
+        return true;
+
+    local built = Wizard.WinDepBuild(libraryId, build, _T(""), _T(""));
+
+    if (!GdalReportField(built, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(built, configureLabel + _(" did not build."));
+
+    local installed = Wizard.WinDepInstall(libraryId, build, install, _T(""), _T(""));
+
+    if (!GdalReportField(installed, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(installed, configureLabel + _(" did not install."));
+
+    if (libraryId.Matches(_T("proj")) && !GdalWinProjInstallOk(install))
+    {
+        ShowError(_("CMake finished, but the PROJ install layout was not found."));
+        return false;
+    }
+
+    if (libraryId.Matches(_T("geos")) && !GdalWinGeosInstallOk(install))
+    {
+        ShowError(_("CMake finished, but the GEOS install layout was not found."));
+        return false;
+    }
+
+    return true;
+}
+
+function GdalWinProvisionGdal()
+{
+    local paths = Wizard.WinCMakePaths(GdalPinGdalSourceLeaf, GdalPinGdalInstallLeaf);
+
+    if (!GdalReportField(paths, _T("valid")).Matches(_T("1")))
+    {
+        ShowError(GdalReportField(paths, _T("error")));
+        return false;
+    }
+
+    local source = GdalReportField(paths, _T("source"));
+    local build = GdalReportField(paths, _T("build"));
+    local install = GdalReportField(paths, _T("install"));
+    local sep = wxFILE_SEP_PATH;
+
+    if (!GdalWinSqliteInstallOk(GdalReportField(Wizard.WinCMakePaths(GdalPinSqliteSourceLeaf, GdalPinSqliteInstallLeaf), _T("install")))
+        || !GdalWinProjInstallOk(GdalReportField(Wizard.WinCMakePaths(GdalPinProjSourceLeaf, GdalPinProjInstallLeaf), _T("install")))
+        || !GdalWinGeosInstallOk(GdalReportField(Wizard.WinCMakePaths(GdalPinGeosSourceLeaf, GdalPinGeosInstallLeaf), _T("install"))))
+    {
+        ShowError(_("SQLite, PROJ, and GEOS must be installed before GDAL."));
+        return false;
+    }
+
+    if (!IO.FileExists(source + sep + _T("CMakeLists.txt")))
+    {
+        local explanation = _("Code::Blocks will download the official GDAL release archive.\n\nNothing is downloaded until you approve it.\nThe selected MinGW GCC will build it.");
+
+        local staged = Wizard.WinSdkStage(
+            GdalPinGdalUrl,
+            GdalPinGdalSha256,
+            _T("gdal"),
+            GdalPinGdalMarkers,
+            explanation,
+            _("Download GDAL 3.11.5"));
+
+        if (!GdalReportField(staged, _T("success")).Matches(_T("1")))
+            return GdalWinRunFailed(staged, _("GDAL was not downloaded."));
+
+        local placed = Wizard.WinSdkPlace(_T("gdal"), GdalReportField(staged, _T("prefix")), GdalPinGdalSourceLeaf);
+
+        if (!GdalReportField(placed, _T("success")).Matches(_T("1")))
+        {
+            ShowError(GdalReportField(placed, _T("output")));
+            return false;
+        }
+    }
+
+    if (GdalWinGdalInstallOk(install))
+        return true;
+
+    local explanation = _("Code::Blocks will configure GDAL 3.11.5 with CMake.\n\nInstall:\n") + install + _T("\n\nBuild type:\nRelease");
+    local configured = Wizard.WinGdalConfigure(source, build, install, explanation, _("Configure GDAL 3.11.5"));
+
+    if (!GdalReportField(configured, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(configured, _("GDAL did not configure."));
+
+    if (GdalWinGdalInstallOk(install))
+        return true;
+
+    local built = Wizard.WinGdalBuild(build, _T(""), _T(""));
+
+    if (!GdalReportField(built, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(built, _("GDAL did not build."));
+
+    local installed = Wizard.WinGdalInstall(build, install, _T(""), _T(""));
+
+    if (!GdalReportField(installed, _T("success")).Matches(_T("1")))
+        return GdalWinRunFailed(installed, _("GDAL did not install."));
+
+    if (!GdalWinGdalInstallOk(install))
+    {
+        ShowError(_("CMake finished, but the GDAL install layout was not found."));
+        return false;
+    }
+
+    return true;
 }
 
 function GdalWinCompilerReason()
@@ -244,24 +653,104 @@ function GdalWinAllowForward()
     return true;
 }
 
-function OnLeave_GdalWinDiag(fwd)
+function OnLeave_GdalWinPrerequisites(fwd)
 {
-    if (fwd && !GdalWinBlockReason().IsEmpty())
+    if (!fwd)
+        return true;
+
+    if (GdalWinBlockReason().IsEmpty())
+        return true;
+
+    local cr = GdalWinCompilerReason();
+
+    if (!cr.IsEmpty())
+    {
+        ShowError(cr);
         return false;
-    return true;
+    }
+
+    if (!GdalWinToolchainOk())
+        return false;
+
+    local missing = GdalWinFirstMissingDependency();
+
+    if (missing.IsEmpty())
+        return true;
+
+    if (missing.Matches(_T("sqlite")))
+    {
+        if (!GdalWinProvisionSqlite())
+            return false;
+
+        ShowMessage(_("SQLite is ready.\n\nPress Next to continue with the next dependency."));
+        return false;
+    }
+
+    if (missing.Matches(_T("proj")))
+    {
+        if (!GdalWinProvisionGitDep(
+                _T("proj"),
+                GdalPinProjSourceLeaf,
+                GdalPinProjInstallLeaf,
+                GdalPinProjUrl,
+                GdalPinProjTag,
+                _T("CMakeLists.txt"),
+                _("Clone PROJ 9.6.2"),
+                _("Configure PROJ 9.6.2")))
+            return false;
+
+        ShowMessage(_("PROJ is ready.\n\nPress Next to continue with the next dependency."));
+        return false;
+    }
+
+    if (missing.Matches(_T("geos")))
+    {
+        if (!GdalWinProvisionGitDep(
+                _T("geos"),
+                GdalPinGeosSourceLeaf,
+                GdalPinGeosInstallLeaf,
+                GdalPinGeosUrl,
+                GdalPinGeosTag,
+                _T("CMakeLists.txt"),
+                _("Clone GEOS 3.14.2"),
+                _("Configure GEOS 3.14.2")))
+            return false;
+
+        ShowMessage(_("GEOS is ready.\n\nPress Next to continue with the next dependency."));
+        return false;
+    }
+
+    if (missing.Matches(_T("gdal")))
+    {
+        if (!GdalWinProvisionGdal())
+            return false;
+
+        return true;
+    }
+
+    return false;
 }
 
 function OnLeave_ProjectPathPage(fwd)
 {
     if (fwd)
-        return GdalWinStackAllowForward();
+        return GdalWinAllowForward();
     return true;
 }
 
 function OnLeave_CompilerPage(fwd)
 {
-    if (fwd)
-        return GdalWinAllowForward();
+    if (!fwd)
+        return true;
+
+    local cr = GdalWinCompilerReason();
+
+    if (!cr.IsEmpty())
+    {
+        ShowError(cr);
+        return false;
+    }
+
     return true;
 }
 

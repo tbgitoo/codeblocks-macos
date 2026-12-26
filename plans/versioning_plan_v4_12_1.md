@@ -429,7 +429,7 @@ W0 Architecture + this document
 | **W1** | Native **build feasibility** (deps + GDAL) | **Extend** `WinDep*` / `ConfigureWinGdal`; maintainer harness **(S)** | **§9.3–§9.7** | Any stage fails after **observed** patch attempt — **ACCEPTED** |
 | **W2** | **Runtime gate** (separate from W1) | Adapt **existing** kantone CB project (temp copy); not **§8** GeoJSON | **§9.8** | Cannot Run from plain CB launch — **ACCEPTED** |
 | **W3** | Wizard integration | `gdal/wizard.script` + templates + registration **§9.9** | **§9.9.5** checklist | — **ACCEPTED** |
-| **W4** | Provisioning UX | First-use download/build/reuse in wizard **§9.10** | **§9.10.12** checklist | **W4A COMPLETE** — **W4B–D NOT STARTED** |
+| **W4** | Provisioning UX | First-use download/build/reuse in wizard **§9.10** | **§9.10.12** checklist | **W4A COMPLETE** — **W4B INCOMPLETE** (impl. **§9.10.15**; **W4C–D NOT STARTED**) |
 | **W5** | Ship readiness | README + installed-distribution gate | **INS-A** class installer **(P)** | — **NOT STARTED** |
 
 ### 9.2 W0 acceptance criteria **(P)**
@@ -1542,8 +1542,54 @@ Maintainer removal cleared **all eight** GDAL-stack install/source leaves; **no*
 | Milestone | Status |
 |-----------|--------|
 | **W4A** investigation + this plan | **COMPLETE 2026-12-26** |
-| **W4B/C/D** | **NOT STARTED** |
-| **W4 implementation** | **NOT IMPLEMENTED** |
+| **W4B** first-use provisioning | **INCOMPLETE 2026-12-26** — code landed **§9.10.15**; GUI stack run **not demonstrated (R)** |
+| **W4C/D** | **NOT STARTED** |
+| **W4 milestone acceptance** | **NOT ACCEPTED** |
+
+#### 9.10.15 W4B implementation record **(2026-12-26)**
+
+**Scope:** First-use GDAL stack provisioning in the Windows GDAL project wizard (W4B only; no W4C recovery, no W4D E2E gate, no W5).
+
+**Source changes (S):**
+
+| File | Change |
+|------|--------|
+| `wiz.cpp` | Squirrel bindings `Wizard.WinGdalConfigure`, `WinGdalBuild`, `WinGdalInstall` → `ConfigureWinGdal` / `BuildWinGdal` / `InstallWinGdal` |
+| `wincmake.cpp` | `BuildWinGdal` uses fixed **`--parallel 2`** (not `BoundedJobCount()`) **(S)** |
+| `winsdk.cpp` | `PlaceWinSdkSource`: **`libraryId == sqlite3`** accepts amalgamation (`sqlite3.c`, `sqlite3.h`, `shell.c`) without `CMakeLists.txt` in stage/dest **(S)** |
+| `gdal-3.11.5-release.pin.txt` | `sha256=34BE6252DB27C3317D1A9C61791F5A576DF6821CBC5B58F6C1DE46C352D3F8CF` **(R)** from approved URL download to `D:\Users\thoma\AppData\Local\Temp\gdal-3.11.5-w4b-verify.tar.gz` |
+| `gdal/wizard.script` | Intro + **compiler page** + **GdalWinPrerequisites** (OGRE-style one-dep-per-forward): SQLite → PROJ → GEOS → GDAL via `WinSdkStage`/`WinSdkPlace`, `WinGitClone`, `WinDep*`, `WinGdal*`; install probes before next dep **(S)** |
+
+**Capability gaps closed (S):** W4A **W4-OQ2** (GDAL pin hash), **W4-OQ3** (SQLite placement), missing `WinGdal*` Squirrel exports, wizard orchestration skeleton.
+
+**Build evidence (R):**
+
+- `CodeBlocks_wx33_64.cbp` target **Scripted wizard** rebuilt `devel33_64/share/CodeBlocks/plugins/scriptedwizard.dll` (2026-12-26); `strings` shows `WinGdalConfigure` / `Wiz_WinGdalConfigure` registered.
+- `wizard.script` copied to `devel33_64/share/CodeBlocks/templates/wizard/gdal/wizard.script` for devel-tree runs **(R)**.
+
+**First-use provisioning test (R):** **Not run.** Full sequential SQLite→GDAL through the GDAL wizard GUI was **not** exercised in this session (hours-long builds + GUI consent dialogs). Maintainer `w1a-sqlite3-verify.bat` was attempted but aborted: batch invokes `powershell` which was not on `PATH` in the agent shell **(R)** — does **not** validate wizard `WinSdkStage`.
+
+**W4B checklist (task §17 mapping):**
+
+| ID | Criterion | Result |
+|----|-----------|--------|
+| A | GDAL prerequisite page | **NOT TESTED** |
+| B | Native WinLibs compiler validated | **NOT TESTED** (logic: `OnLeave_CompilerPage` → `GdalWinCompilerReason` only) **(S)** |
+| C | Missing stack detected | **NOT TESTED** (`GdalWinNeedsProvisioning` / `GdalWinFirstMissingDependency`) **(S)** |
+| D–F | SQLite acquire/configure/build/install/validate | **NOT TESTED** |
+| G–L | PROJ / GEOS pipelines | **NOT TESTED** |
+| M | GDAL archive hash verified | **PASS (R)** |
+| N–Q | GDAL acquire/build/install/validate / order / parallelism | **P**: **P** parallel 2 **(S)**; rest **NOT TESTED** |
+| R | Dependency order preserved | **NOT TESTED** **(S)** script order SQLite→PROJ→GEOS→GDAL |
+| S | No forbidden toolchain contamination | **NOT TESTED** |
+| T | W3 project generation preserved | **NOT TESTED** (`SetupProject` unchanged) **(S)** |
+| U | No W4C/W4D/W5 work | **PASS (S)** |
+
+**Unpack fix (2026-12-26):** SQLite stages had a valid zip but empty `unpack\` **(R)**. `System32\tar.exe` unpack from the IDE process still left `unpack\` empty **(R)** while manual `tar` worked **(R)**. **`.zip` archives** (SQLite amalgamation, GLFW, SDL3, Raylib, …) now unpack with **`wxZipInputStream`** in-process; **`.tar.gz`** still uses `tar` **(S)**. Ensure **`scriptedwizard.dll`** is the devel build (installed copy was stale 2025-12-24 vs devel 2025-12-26) **(R)**.
+
+**Remaining W4B blockers:** Re-test SQLite **Next** after rebuilding `scriptedwizard.dll`; then continue stack through PROJ/GEOS/GDAL **(R)**.
+
+**Remaining W4C/D:** Recovery, reuse/skip rules, second-project fast path, §8 console run — **not started**.
 
 ---
 

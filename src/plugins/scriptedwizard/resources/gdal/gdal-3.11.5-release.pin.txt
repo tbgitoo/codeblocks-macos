@@ -3,6 +3,7 @@
 # https://github.com/OSGeo/gdal/releases/tag/v3.11.5
 version=3.11.5
 url=https://github.com/OSGeo/gdal/releases/download/v3.11.5/gdal-3.11.5.tar.gz
+sha256=34BE6252DB27C3317D1A9C61791F5A576DF6821CBC5B58F6C1DE46C352D3F8CF
 archive=gdal-3.11.5.tar.gz
 tag=v3.11.5
 commit=b8dacf7b440c946399210d04a60f7ae1aede63f4

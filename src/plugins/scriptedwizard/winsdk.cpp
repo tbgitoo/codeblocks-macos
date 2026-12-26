@@ -23,6 +23,8 @@
 #include <wx/stattext.h>
 #include <wx/timer.h>
 #include <wx/utils.h>
+#include <wx/wfstream.h>
+#include <wx/zipstrm.h>
 
 #include <stdio.h>
 
@@ -33,6 +35,7 @@
 #include <compilerfactory.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -376,6 +379,49 @@ bool DownloadHttps(FetchJob& job)
 
 bool ArchiveEntriesSafe(const wxString& tar, const wxString& zip, std::string& error);
 bool VerifyDownload(FetchJob& job);
+bool RunTarExtract(const wxString& tar,
+                   const wxString& zip,
+                   const wxString& destDir,
+                   FetchJob& job,
+                   wxWindow* pumpWindow);
+bool EntryNameSafe(const wxString& raw);
+bool ArchiveLooksLikeZip(const wxString& path);
+bool UnpackZipArchive(const wxString& zipPath, const wxString& destDir, FetchJob& job);
+
+bool UnpackDownloadedArchive(FetchJob& job)
+{
+    job.percent.store(-1);
+    job.SetStatus("Unpacking.");
+
+    if (ArchiveLooksLikeZip(job.zipPath) && UnpackZipArchive(job.zipPath, job.destDir, job))
+    {
+        job.success = true;
+        return true;
+    }
+
+    wxString sys;
+    if (!wxGetEnv(wxT("SystemRoot"), &sys) || sys.empty())
+    {
+        job.error = "the archive could not be unpacked";
+        return false;
+    }
+    const wxString tar = sys + wxT("\\System32\\tar.exe");
+    if (!wxFileExists(tar))
+    {
+        job.error = "the archive could not be unpacked";
+        return false;
+    }
+
+    if (RunTarExtract(tar, job.zipPath, job.destDir, job, nullptr))
+    {
+        job.success = true;
+        return true;
+    }
+
+    if (job.error.empty())
+        job.error = "the archive could not be unpacked";
+    return false;
+}
 
 void RunFetch(FetchJob* job)
 {
@@ -386,6 +432,8 @@ void RunFetch(FetchJob* job)
             job->SetStatus("Checking the download.");
             VerifyDownload(*job);
         }
+        if (job->error.empty() && !job->cancelled)
+            UnpackDownloadedArchive(*job);
     }
     job->finished.store(true);
 }
@@ -441,6 +489,87 @@ bool Sha256Hex(const wxString& path, wxString& hex)
     hex.clear();
     for (size_t i = 0; i < sizeof(digest); ++i)
         hex += wxString::Format(wxT("%02x"), digest[i]);
+    return true;
+}
+
+bool ArchiveLooksLikeZip(const wxString& path)
+{
+    if (path.Lower().EndsWith(wxT(".zip")))
+        return true;
+
+    FILE* file = _wfopen(path.wc_str(), L"rb");
+    if (!file)
+        return false;
+
+    unsigned char sig[2] = {0, 0};
+    const size_t got = fread(sig, 1, 2, file);
+    fclose(file);
+    return got == 2 && sig[0] == 'P' && sig[1] == 'K';
+}
+
+bool UnpackZipArchive(const wxString& zipPath, const wxString& destDir, FetchJob& job)
+{
+    if (!wxDirExists(destDir))
+        return false;
+
+    wxFFileInputStream raw(zipPath);
+    if (!raw.IsOk())
+        return false;
+
+    wxZipInputStream zip(raw);
+    if (!zip.IsOk())
+        return false;
+
+    for (std::unique_ptr<wxZipEntry> entry(zip.GetNextEntry()); entry; entry.reset(zip.GetNextEntry()))
+    {
+        if (job.cancel.load())
+        {
+            job.cancelled = true;
+            job.error = "cancelled";
+            return false;
+        }
+
+        wxString name = entry->GetName();
+        name.Replace(wxT("\\"), wxT("/"));
+        while (name.StartsWith(wxT("/")))
+            name = name.Mid(1);
+        if (name.empty() || !EntryNameSafe(name))
+            continue;
+
+        wxString target = destDir;
+        wxString rest = name;
+        while (!rest.empty())
+        {
+            const int slash = rest.Find(wxT('/'));
+            const wxString part = slash == wxNOT_FOUND ? rest : rest.Mid(0, slash);
+            if (!part.empty())
+                target += wxT("\\") + part;
+            if (slash == wxNOT_FOUND)
+                break;
+            rest = rest.Mid(slash + 1);
+        }
+
+        if (entry->IsDir() || name.EndsWith(wxT("/")))
+        {
+            wxFileName dirName;
+            dirName.AssignDir(target);
+            if (!dirName.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
+                return false;
+            continue;
+        }
+
+        {
+            wxFileName outName = wxFileName::FileName(target);
+            if (!outName.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
+                return false;
+        }
+
+        wxFFileOutputStream out(target);
+        if (!out.IsOk())
+            return false;
+        zip.Read(out);
+    }
+
     return true;
 }
 
@@ -607,6 +736,59 @@ bool ListArchive(const wxString& tar, const wxString& flag, const wxString& zip,
         }
     }
     return true;
+}
+
+// wxExecute from the modal fetch dialog can fail to start tar even when the
+// same command works via CreateProcessW (see ListArchive).
+bool RunTarExtract(const wxString& tar,
+                   const wxString& zip,
+                   const wxString& destDir,
+                   FetchJob& job,
+                   wxWindow* pumpWindow)
+{
+    if (!wxDirExists(destDir))
+        return false;
+
+    wxString command = wxT("\"") + tar + wxT("\" -xf \"") + zip + wxT("\"");
+    std::wstring mutableCmd(command.wc_str());
+
+    STARTUPINFOW si;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_HIDE;
+
+    PROCESS_INFORMATION pi;
+    memset(&pi, 0, sizeof(pi));
+    const BOOL started = CreateProcessW(nullptr, &mutableCmd[0], nullptr, nullptr, FALSE,
+                                        CREATE_NO_WINDOW, nullptr, destDir.wc_str(), &si, &pi);
+    if (!started)
+        return false;
+
+    const HANDLE process = pi.hProcess;
+    CloseHandle(pi.hThread);
+
+    for (;;)
+    {
+        const DWORD wait = WaitForSingleObject(process, 200);
+        if (wait == WAIT_OBJECT_0)
+            break;
+        if (job.cancel.load())
+        {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+            job.cancelled = true;
+            job.error = "cancelled";
+            return false;
+        }
+        if (pumpWindow)
+            wxSafeYield(pumpWindow, true);
+    }
+
+    DWORD code = 1;
+    GetExitCodeProcess(process, &code);
+    CloseHandle(process);
+    return code == 0;
 }
 
 bool VerifyDownload(FetchJob& job)
@@ -793,6 +975,80 @@ bool Hex64(const wxString& text)
     return true;
 }
 
+bool StagedZipMatchesPin(const wxString& stageDir, const wxString& sha256)
+{
+    if (!Hex64(sha256))
+        return true;
+
+    const wxString zip = stageDir + wxT("\\_cb_download.zip");
+    if (!wxFileExists(zip))
+        return false;
+
+    wxString got;
+    return Sha256Hex(zip, got) && got.CmpNoCase(sha256) == 0;
+}
+
+bool LocateStagedMarkersOrExtract(const wxString& root,
+                                  const wxString& libraryId,
+                                  const wxArrayString& markers,
+                                  const wxString& sha256,
+                                  wxString& markedOut)
+{
+    const wxString libStage = root + wxT("\\_cb_stage\\") + libraryId;
+    if (!wxDirExists(libStage))
+        return false;
+
+    wxArrayString candidates;
+    wxDir dir(libStage);
+    wxString name;
+    bool more = dir.GetFirst(&name, wxEmptyString, wxDIR_DIRS);
+    while (more)
+    {
+        candidates.Add(name);
+        more = dir.GetNext(&name);
+    }
+
+    if (candidates.IsEmpty())
+        return false;
+
+    candidates.Sort();
+
+    for (int i = static_cast<int>(candidates.GetCount()) - 1; i >= 0; --i)
+    {
+        const wxString stageDir = libStage + wxT("\\") + candidates[i];
+        if (!StagedZipMatchesPin(stageDir, sha256))
+            continue;
+
+        const wxString unpack = stageDir + wxT("\\unpack");
+        wxString marked = FindMarkedRoot(unpack, markers);
+        if (!marked.empty())
+        {
+            markedOut = marked;
+            return true;
+        }
+
+        wxFileName unpackName;
+        unpackName.AssignDir(unpack);
+        if (!wxDirExists(unpack) && !unpackName.Mkdir(wxS_DIR_DEFAULT, wxPATH_MKDIR_FULL))
+            continue;
+
+        FetchJob job;
+        job.zipPath = stageDir + wxT("\\_cb_download.zip");
+        job.destDir = unpack;
+        if (UnpackDownloadedArchive(job) && job.error.empty())
+        {
+            marked = FindMarkedRoot(unpack, markers);
+            if (!marked.empty())
+            {
+                markedOut = marked;
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 wxString NormalizedDir(const wxString& path)
 {
     wxFileName name;
@@ -833,9 +1089,6 @@ public:
                    wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
           m_job(job),
           m_label(nullptr),
-          m_process(nullptr),
-          m_pid(0),
-          m_unpacking(false),
           m_timer(this)
     {
         wxBoxSizer* outer = new wxBoxSizer(wxVERTICAL);
@@ -846,7 +1099,6 @@ public:
         SetInitialSize(wxSize(420, 140));
         CentreOnParent();
         Bind(wxEVT_TIMER, &FetchDialog::OnTimer, this);
-        Bind(wxEVT_END_PROCESS, &FetchDialog::OnProcessEnd, this);
         Bind(wxEVT_BUTTON, &FetchDialog::OnCancel, this, wxID_CANCEL);
         Bind(wxEVT_CLOSE_WINDOW, &FetchDialog::OnCloseWindow, this);
         m_timer.Start(200);
@@ -857,54 +1109,11 @@ public:
     {
         m_timer.Stop();
         m_job->cancel.store(true);
-        if (m_pid > 0)
-            wxKill(m_pid, wxSIGTERM, nullptr, wxKILL_CHILDREN);
         if (m_worker.joinable())
             m_worker.join();
-        delete m_process;
     }
 
 private:
-    bool StartUnpack()
-    {
-        wxString sys;
-        if (!wxGetEnv(wxT("SystemRoot"), &sys) || sys.empty())
-        {
-            m_job->error = "the archive could not be unpacked";
-            return false;
-        }
-        m_tar = sys + wxT("\\System32\\tar.exe");
-        if (!wxFileExists(m_tar))
-        {
-            m_job->error = "the archive could not be unpacked";
-            return false;
-        }
-
-        m_job->percent.store(-1);
-        m_job->SetStatus("Unpacking.");
-        m_process = new wxProcess(this);
-        m_process->Redirect();
-        // wxWidgets 3.0 declares wxExecute(wchar_t**). The strings are not modified.
-        wxChar* argv[6];
-        argv[0] = const_cast<wxChar*>(m_tar.wx_str());
-        argv[1] = const_cast<wxChar*>(wxT("-xf"));
-        argv[2] = const_cast<wxChar*>(m_job->zipPath.wx_str());
-        argv[3] = const_cast<wxChar*>(wxT("-C"));
-        argv[4] = const_cast<wxChar*>(m_job->destDir.wx_str());
-        argv[5] = nullptr;
-        m_pid = wxExecute(argv, wxEXEC_ASYNC, m_process);
-        if (m_pid <= 0)
-        {
-            delete m_process;
-            m_process = nullptr;
-            m_pid = 0;
-            m_job->error = "the archive could not be unpacked";
-            return false;
-        }
-        m_unpacking = true;
-        return true;
-    }
-
     void Finish()
     {
         if (m_worker.joinable())
@@ -918,56 +1127,25 @@ private:
         const std::string status = m_job->Status();
         if (m_label && !status.empty())
             m_label->SetLabel(wxString::FromUTF8(status.c_str()));
-        if (!m_job->finished.load() || m_unpacking)
+        if (!m_job->finished.load())
             return;
         if (m_worker.joinable())
             m_worker.join();
-        // DownloadHttps returns false on failure and leaves error set.
-        // success is still false until tar exits 0.
-        if (m_job->cancelled || !m_job->error.empty())
-        {
-            Finish();
-            return;
-        }
-        if (!StartUnpack())
-            Finish();
-    }
-
-    void OnProcessEnd(wxProcessEvent& event)
-    {
-        const long code = event.GetExitCode();
-        m_pid = 0;
-        if (m_job->cancelled)
-            m_job->error = "cancelled";
-        else if (code != 0)
-            m_job->error = "the archive could not be unpacked";
-        else
-            m_job->success = true;
         Finish();
     }
 
     void OnCancel(wxCommandEvent&)
     {
         m_job->cancel.store(true);
-        // During download the worker records cancelled. During unpack the
-        // worker has already finished, so this thread records it.
-        if (m_unpacking)
-            m_job->cancelled = true;
         m_job->SetStatus("Stopping the download. Files already written are left in place.");
-        if (m_pid > 0)
-            wxKill(m_pid, wxSIGTERM, nullptr, wxKILL_CHILDREN);
     }
 
     void OnCloseWindow(wxCloseEvent& event)
     {
-        if (!m_job->finished.load() || m_pid > 0)
+        if (!m_job->finished.load())
         {
             m_job->cancel.store(true);
-            if (m_unpacking)
-                m_job->cancelled = true;
             m_job->SetStatus("Stopping the download. Files already written are left in place.");
-            if (m_pid > 0)
-                wxKill(m_pid, wxSIGTERM, nullptr, wxKILL_CHILDREN);
             event.Veto();
             return;
         }
@@ -976,10 +1154,6 @@ private:
 
     FetchJob* m_job;
     wxStaticText* m_label;
-    wxProcess* m_process;
-    wxString m_tar;
-    long m_pid;
-    bool m_unpacking;
     wxTimer m_timer;
     std::thread m_worker;
 };
@@ -1211,6 +1385,16 @@ WinSdkFetch StageWinSdk(const wxString& url,
         result.output = wxT("refusing the Code::Blocks install directory");
         return result;
     }
+
+    wxString reusedMarkers;
+    if (LocateStagedMarkersOrExtract(root, libraryId, markers, sha256, reusedMarkers))
+    {
+        result.launched = true;
+        result.success = true;
+        result.prefix = reusedMarkers;
+        return result;
+    }
+
     if (!ConfirmFetch(explanation, confirmLabel))
         return result;
 
@@ -1263,7 +1447,16 @@ WinSdkFetch StageWinSdk(const wxString& url,
     }
 
     if (!result.success)
+    {
+        wxString salvage;
+        if (LocateStagedMarkersOrExtract(root, libraryId, markers, sha256, salvage))
+        {
+            result.success = true;
+            result.prefix = salvage;
+            result.output.clear();
+        }
         return result;
+    }
 
     result.success = false;
     result.prefix.Clear();
@@ -1382,7 +1575,19 @@ WinSdkFetch PlaceWinSdkSource(const wxString& libraryId,
         return result;
     }
 
-    if (!wxFileExists(stagingPrefix + wxT("\\CMakeLists.txt")))
+    const bool sqliteAmalgamation = libraryId == wxT("sqlite3");
+
+    if (sqliteAmalgamation)
+    {
+        if (!wxFileExists(stagingPrefix + wxT("\\sqlite3.c"))
+            || !wxFileExists(stagingPrefix + wxT("\\sqlite3.h"))
+            || !wxFileExists(stagingPrefix + wxT("\\shell.c")))
+        {
+            result.output = wxT("the staged SQLite amalgamation is incomplete");
+            return result;
+        }
+    }
+    else if (!wxFileExists(stagingPrefix + wxT("\\CMakeLists.txt")))
     {
         result.output = wxT("the staged source has no CMakeLists.txt");
         return result;
@@ -1390,7 +1595,19 @@ WinSdkFetch PlaceWinSdkSource(const wxString& libraryId,
 
     const wxString dest = root + wxT("\\") + leaf;
 
-    if (wxFileExists(dest + wxT("\\CMakeLists.txt")))
+    if (sqliteAmalgamation)
+    {
+        if (wxFileExists(dest + wxT("\\sqlite3.c"))
+            && wxFileExists(dest + wxT("\\sqlite3.h"))
+            && wxFileExists(dest + wxT("\\shell.c")))
+        {
+            result.success = true;
+            result.prefix = dest;
+            result.output = wxT("source already present");
+            return result;
+        }
+    }
+    else if (wxFileExists(dest + wxT("\\CMakeLists.txt")))
     {
         result.success = true;
         result.prefix = dest;
@@ -1418,7 +1635,18 @@ WinSdkFetch PlaceWinSdkSource(const wxString& libraryId,
         return result;
     }
 
-    if (!wxFileExists(dest + wxT("\\CMakeLists.txt")))
+    if (sqliteAmalgamation)
+    {
+        if (!wxFileExists(dest + wxT("\\sqlite3.c"))
+            || !wxFileExists(dest + wxT("\\sqlite3.h"))
+            || !wxFileExists(dest + wxT("\\shell.c")))
+        {
+            wxFileName::Rmdir(dest, wxPATH_RMDIR_RECURSIVE);
+            result.output = wxT("the copied SQLite amalgamation is incomplete");
+            return result;
+        }
+    }
+    else if (!wxFileExists(dest + wxT("\\CMakeLists.txt")))
     {
         wxFileName::Rmdir(dest, wxPATH_RMDIR_RECURSIVE);
         result.output = wxT("the copied source has no CMakeLists.txt");

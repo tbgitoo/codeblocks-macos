@@ -2956,6 +2956,49 @@ SQInteger Wiz_WinDepInstall(HSQUIRRELVM v)
     return ConstructAndReturnInstance(v, FormatWinCMakeRun(result));
 }
 
+SQInteger Wiz_WinGdalConfigure(HSQUIRRELVM v)
+{
+    ExtractParams6<Wiz*, const wxString *, const wxString *, const wxString *, const wxString *, const wxString *> extractor(v);
+    if (!extractor.Process("Wiz::WinGdalConfigure"))
+        return extractor.ErrorMessage();
+    const WinCMakeRunResult result = ConfigureWinGdal(
+        extractor.p0->GetWizardWindow(),
+        extractor.p0->GetCompilerID(),
+        *extractor.p1,
+        *extractor.p2,
+        *extractor.p3,
+        *extractor.p4,
+        *extractor.p5);
+    return ConstructAndReturnInstance(v, FormatWinCMakeRun(result));
+}
+
+SQInteger Wiz_WinGdalBuild(HSQUIRRELVM v)
+{
+    ExtractParams4<Wiz*, const wxString *, const wxString *, const wxString *> extractor(v);
+    if (!extractor.Process("Wiz::WinGdalBuild"))
+        return extractor.ErrorMessage();
+    const WinCMakeRunResult result = BuildWinGdal(
+        extractor.p0->GetWizardWindow(),
+        *extractor.p1,
+        *extractor.p2,
+        *extractor.p3);
+    return ConstructAndReturnInstance(v, FormatWinCMakeRun(result));
+}
+
+SQInteger Wiz_WinGdalInstall(HSQUIRRELVM v)
+{
+    ExtractParams5<Wiz*, const wxString *, const wxString *, const wxString *, const wxString *> extractor(v);
+    if (!extractor.Process("Wiz::WinGdalInstall"))
+        return extractor.ErrorMessage();
+    const WinCMakeRunResult result = InstallWinGdal(
+        extractor.p0->GetWizardWindow(),
+        *extractor.p1,
+        *extractor.p2,
+        *extractor.p3,
+        *extractor.p4);
+    return ConstructAndReturnInstance(v, FormatWinCMakeRun(result));
+}
+
 SQInteger Wiz_WinPatchApply(HSQUIRRELVM v)
 {
     ExtractParams5<Wiz*, const wxString *, const wxString *, const wxString *, const wxString *> extractor(v);
@@ -3344,6 +3387,9 @@ void Wiz::RegisterWizard()
         BindMethod(v, _SC("WinDepConfigure"), Wiz_WinDepConfigure, _SC("Wiz::WinDepConfigure"));
         BindMethod(v, _SC("WinDepBuild"), Wiz_WinDepBuild, _SC("Wiz::WinDepBuild"));
         BindMethod(v, _SC("WinDepInstall"), Wiz_WinDepInstall, _SC("Wiz::WinDepInstall"));
+        BindMethod(v, _SC("WinGdalConfigure"), Wiz_WinGdalConfigure, _SC("Wiz::WinGdalConfigure"));
+        BindMethod(v, _SC("WinGdalBuild"), Wiz_WinGdalBuild, _SC("Wiz::WinGdalBuild"));
+        BindMethod(v, _SC("WinGdalInstall"), Wiz_WinGdalInstall, _SC("Wiz::WinGdalInstall"));
         BindMethod(v, _SC("WinCMakeOgreNext"), Wiz_WinCMakeOgreNext, _SC("Wiz::WinCMakeOgreNext"));
 #endif
 
