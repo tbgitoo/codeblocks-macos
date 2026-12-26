@@ -1,6 +1,6 @@
 # Code::Blocks v4.12.1 — GDAL project wizard (Windows)
 
-**Status: W0 planning complete (2026-12-24).** **W1 native feasibility in progress** — **W1A SQLite**, **W1B PROJ**, **W1C GEOS** implemented and verified (**§9.4–§9.6**); **W1D GDAL** build **preparation complete** (**§9.7**) — **implementation not started**; await maintainer pin/approval before compile. Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
+**Status: W0 planning complete (2026-12-24).** **W1 native feasibility complete (2026-12-26)** — **W1A SQLite**, **W1B PROJ**, **W1C GEOS**, **W1D GDAL 3.11.5** implemented, built, installed, runtime-verified, and **ACCEPTED** (**§9.3**, **§9.7**). **W2 not started.** Investigation host: Windows **10.0.26300**; toolchain **WinLibs GCC 14.2.0**, `x86_64-w64-mingw32`, **UCRT POSIX SEH** **(P)**. Maintainer/agent disk notes: repo root **`AGENTS.md`**.
 
 **Architecture (unchanged):** compose existing **WinGit** / **WinPatch** / **WinCMake** / **WinDep** / **WinOgreConfigure** patterns and OGRE prerequisite sequencing **(S)** — not a new dependency framework.
 
@@ -430,7 +430,7 @@ W1 establishes that the **MinGW stack can be built and installed in sequence**. 
 
 **W1 does not require** the fictional GeoJSON demo executable — that is **W2**.
 
-**W1 milestone status:** **not complete** — **W1A–W1C** recorded below; **W1D GDAL** and driver checks remain **(R)**.
+**W1 milestone status:** **COMPLETE (ACCEPTED 2026-12-26)** — buckets **A–D** **§9.3** satisfied via **§9.4–§9.7** (W1D evidence **§9.7.9**). **W2** remains **not started**.
 
 **Native stack progress (MinGW 14.2.0):**
 
@@ -447,7 +447,7 @@ PROJ 9.6.2      [W1B COMPLETE — §9.5]
 GEOS 3.14.2     [W1C COMPLETE — §9.6]
            |
            v
-GDAL            [W1D NOT STARTED]
+GDAL 3.11.5     [W1D ACCEPTED — §9.7]
 ```
 
 ### 9.4 W1A — SQLite3 native MinGW feasibility **(R)** — 2026-12-25
@@ -657,7 +657,7 @@ Observed: **`projinfo EPSG:4326`** lists WGS 84; **`cs2cs`** WGS84→WebMercator
 
 - **TIFF/CURL/projsync** disabled — some grid/network workflows unavailable **(OQ1)**.
 - Runtime DLL is **`libproj_9.dll`** (upstream `PROJ_OUTPUT_NAME`); stage beside GDAL apps in **W2/W3**.
-- **GEOS** and **GDAL** not started; **W1** bucket **A** still open for those components.
+- At **W1B** time, **GEOS** / **GDAL** were outstanding; completed **§9.6–§9.7** (**2026-12-26**).
 
 **W1B overall:** **PASS** — PROJ install ready for chained **GDAL** configure (after GEOS if enabled).
 
@@ -791,15 +791,17 @@ Runtime: `PATH=<install>\bin;D:\Program Files\CodeBlocks\MinGW\bin` (no global P
 - C++ API triggers upstream **instability** `#warning` — expected; **C API** preferred for long-term GDAL-facing code **(U)**.
 - Large GEOS **source/build trees** live under **`%LOCALAPPDATA%\codeblocks`** (symlinked to **`D:`** on this host). Agents must still avoid **`C:\...\Temp`** for scratch (**`AGENTS.md`**).
 
-**W1C overall:** **PASS** — GEOS ready as input to **W1D GDAL** (not demonstrated).
+**W1C overall:** **PASS** — GEOS ready as input to **W1D GDAL** (consumed in **§9.7** acceptance **2026-12-26**).
 
 ---
 
-### 9.7 W1D — GDAL native MinGW build preparation **(P)** — **not implemented**
+### 9.7 W1D — GDAL 3.11.5 native MinGW stack **(R)** — **ACCEPTED 2026-12-26**
 
-**Task mode (2026-12-25):** bounded investigation and planning only. **No** GDAL compile, **no** `wincmake.cpp` / wizard changes, **no** upstream patches. **W1D is not marked complete** until maintainer approves the pin below and a native configure/build/install pass records evidence.
+**Milestone record:** pin approved **2026-12-25**; **implemented** (repo backends + maintainer harness **§9.7.8**); **configured**; **built**; **installed**; **runtime verified**; **accepted** per **§9.7.9** mandatory steps. **No** upstream GDAL source patches. **W2** / wizard UI **not started**.
 
-#### 9.7.1 Recommended GDAL version **(P)** — maintainer approval required
+**Distinction:** *Accepted* = mandatory §9.7.9 **(R)** steps **PASS** on maintainer host; optional probes **H** / **I** remain **NOT TESTED**; supplementary OpenFileGDB dataset read **PASS** (**§9.7.9** note).
+
+#### 9.7.1 Recommended GDAL version **(P)** — **approved: 3.11.5**
 
 | Field | Value |
 |-------|--------|
@@ -817,8 +819,8 @@ Runtime: `PATH=<install>\bin;D:\Program Files\CodeBlocks\MinGW\bin` (no global P
 1. **PROJ 9.6.2** — upstream requires **PROJ ≥ 6.3** (`cmake/helpers/CheckDependentLibraries.cmake`) **(S)** v3.10.3 + v3.11.5; W1B install satisfies **9.6.2**.
 2. **GEOS 3.14.2** — upstream recommends **GEOS ≥ 3.8** when `GDAL_USE_GEOS=ON` **(S)** same file; W1C satisfies **3.14.2**.
 3. **SQLite 3.55.0** — upstream recommends **SQLite3 ≥ 3.31** for `GDAL_USE_SQLITE3` **(S)**; W1A satisfies **3.55.0** (RTree/mutex compile checks run at GDAL configure **(R)**).
-4. **MinGW-w64** — shared library naming explicitly handled: `MINGW AND BUILD_SHARED_LIBS` → `SUFFIX "-${GDAL_SOVERSION}"` on target `GDAL` (`gdal.cmake`) **(S)** v3.10.3 / v3.11.5; **SOVERSION 37** on 3.11.5 → expect runtime **`libgdal-37.dll`** + import **`libgdal-37.dll.a`** **(I)** — confirm at W1D install **(R)**.
-5. **Maintenance** — **3.11.5** is a current-patch release in the active 3.11 line; **3.10.3** remains a valid lower-risk fallback (SOVERSION **36**, tag `v3.10.3` → **`7b785b65fa8d299b8539740c65382a951778e44a`**) if W1D hits 3.11-specific regressions **(OQ)**.
+4. **MinGW-w64** — shared library naming explicitly handled: `MINGW AND BUILD_SHARED_LIBS` → `SUFFIX "-${GDAL_SOVERSION}"` on target `GDAL` (`gdal.cmake`) **(S)**; **SOVERSION 37** on 3.11.5 → installed runtime **`bin/libgdal-37.dll`** **(R)**; import library **`lib/libgdal.dll.a`** (unversioned `.a` name; **not** `libgdal-37.dll.a`) **(R)** **§9.7.10 W1D-OQ3**.
+5. **Maintenance** — **3.11.5** is a current-patch release in the active 3.11 line; **3.10.3** remains a documented fallback pin if a future regression forces downgrade **(OQ)**.
 6. **Build complexity** — driver CMake layout for required vector formats matches 3.10.3 (GeoJSON/Shape exceptions, GPKG→SQLite) **(S)** diff `ogr/ogrsf_frmts/CMakeLists.txt` + `gdal.cmake` GPKG block.
 
 **Alternative pins (deferred):** **3.12.4** (`d966a976da0af6cafb9c1b7e44cafbfa6a332d5b`) — newer support horizon, higher first-integration risk on CB MinGW **(OQ)**. **3.10.3** — already partially inspected; use if maintainer prefers alignment with §4 GDAL 3.10 doc URLs.
@@ -926,7 +928,7 @@ Expect four matching lines (exact spelling per `ogrinfo` output **(R)**). **`ogr
 
 If configure errors with “ZLIB or ZLIB_INTERNAL must be ON”, drop `GDAL_USE_ZLIB=OFF` and rely on default internal selection **(R)**.
 
-#### 9.7.6 Proposed minimal CMake profile **(P)** — **unverified until W1D build**
+#### 9.7.6 Minimal CMake profile **(P)** — **verified W1D configure 2026-12-26**
 
 File to add at implementation: `src/plugins/scriptedwizard/resources/patches/gdal-3.11.5-win.options` (OGRE pattern **(S)**).
 
@@ -971,14 +973,16 @@ File to add at implementation: `src/plugins/scriptedwizard/resources/patches/gda
 |------|-------------|
 | **Install leaf** | `%LOCALAPPDATA%\codeblocks\gdal-3.11.5` |
 | **Headers** | `include/gdal.h`, `include/gdal_version.h`, `include/ogrsf_frmts.h`, `include/cpl_*.h`, `include/ogr_*.h` **(U)** |
-| **Shared library** | MinGW: **`bin/libgdal-37.dll`** (SOVERSION **37** on 3.11.5) **(S)+(I)**; import **`lib/libgdal-37.dll.a`** **(R)** |
+| **Shared library** | MinGW: **`bin/libgdal-37.dll`** (SOVERSION **37**) **(R)**; import **`lib/libgdal.dll.a`** **(R)** — upstream may illustrate versioned names **(S)**; **observed install uses unversioned import lib** |
 | **Tools** | `bin/ogrinfo.exe`, `bin/ogr2ogr.exe` (`BUILD_APPS=ON`) **(S)** |
 | **CMake package** | `lib/cmake/gdal/GDALConfig.cmake`, `GDALConfigVersion.cmake` **(S)** `gdal.cmake` install rules |
 | **Completeness probe** | Extend `DepInstalled("gdal", …)` **(P)**: headers + import lib + runtime DLL + `ogrinfo.exe` + `GDALConfig.cmake` |
 
-**Runtime DLLs for `ogrinfo` (typical **(I)** — confirm with `ldd` / loader log at W1D):** `libgdal-37.dll`, `libproj_9.dll`, `libgeos_c.dll`, `libgeos.dll`, `sqlite3.dll`, plus MinGW runtime **`libgcc_s_seh-1.dll`**, **`libstdc++-6.dll`**, **`libwinpthread-1.dll`**.
+**Runtime DLLs for `ogrinfo` **(R) maintainer host 2026-12-26** — with harness PATH (`gdal` + `proj` + `geos` + `sqlite` + MinGW `bin`): `libgdal-37.dll` → `libproj_9.dll`, `libgeos_c.dll`, `sqlite3.dll`, plus **`libgcc_s_seh-1.dll`**, **`libstdc++-6.dll`**, **`libwinpthread-1.dll`** (PE import / successful `ogrinfo` runs). `libgeos.dll` present in GEOS prefix; not a direct import of `libgdal-37.dll` on this build.
 
-#### 9.7.8 Eventually required backend changes **(P)** — not done in prep task
+**Maintainer build constraint **(R)**:** initial `cmake --build` at default parallelism failed ~**89%** with `cc1plus` **out-of-memory** and interleaved standard-header **`Invalid argument`** diagnostics; **unchanged** cache, paths, junctions, and sources; **reliable retry:** `cmake --build <build-codeblocks> --parallel 2` → exit **0**. Do **not** treat every earlier `Invalid argument` as fully root-caused; record **`--parallel 2`** as verified on this host.
+
+#### 9.7.8 Backend / harness changes **(P)** — **implemented for W1D (2026-12-26)**
 
 Prefer **OGRE-style** `ConfigureWinGdal` + `LoadGdalWinOptions` over extending `ConfigureWinDep` (GDAL needs chained prefixes for **sqlite + geos + proj**, options file, and layout checks beyond generic `DepInstalled`) **(P)** §4.5.
 
@@ -994,44 +998,45 @@ Prefer **OGRE-style** `ConfigureWinGdal` + `LoadGdalWinOptions` over extending `
 
 **Reuse without new framework:** `RunCMake`, `ValidateConfigureInputs`, `MingwTools`, `PrefixList`, `CodeBlocksRoot`, `GdalSqliteInstall` **(S)**.
 
-#### 9.7.9 W1D acceptance test plan **(R)** — commands not executed in prep
+#### 9.7.9 W1D acceptance test plan **(R)** — **executed 2026-12-26 (maintainer host)**
 
-Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** archive or shallow clone with `core.longpaths=true` **(P)**; build tree under `%LOCALAPPDATA%\codeblocks\gdal-3.11.5-source\build-codeblocks` **(P)**.
+Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** release tarball (`gdal-3.11.5-release.pin.txt`); build tree `%LOCALAPPDATA%\codeblocks\gdal-3.11.5-source\build-codeblocks`; install leaf `%LOCALAPPDATA%\codeblocks\gdal-3.11.5`; toolchain `D:\Program Files\CodeBlocks\MinGW\bin` (GCC **14.2.0**).
 
-| Step | Action | Expected evidence |
-|------|--------|-------------------|
-| **A** | CMake configure with §9.7.6 options + §9.7.2 prefixes, CB `gcc` | `CMakeCache.txt` created; `PROJ`/`GEOS`/`SQLite3` paths match §9.7.2 |
-| **B** | `cmake --build … --target …` (Release) | `libgdal-37.dll` (or equivalent) in build tree **(R)** |
-| **C** | `cmake --install …` | Files under `gdal-3.11.5` per §9.7.7 |
-| **D** | Inspect cache / `gdal-config` / linked deps | No MSVC/MSYS2/vcpkg paths **(P)** |
-| **E** | File probes | `include/gdal.h`, import lib, DLL **(R)** |
-| **F** | `ogrinfo --version` with PATH §9.7.4 | Exit 0, GDAL 3.11.5 string **(R)** |
-| **G** | `ogrinfo --formats` filter | Four drivers **§9.7.4** **(R)** |
-| **H** | Re-run configure (no source change) | Cache skip or fast reconfigure **(P)** OGRE/WinDep pattern |
-| **I** | Delete `bin/ogrinfo.exe` and probe | Harness reports incomplete install **(P)** |
-| **J** | Document patches | **None** unless failure proves necessity **(P)** |
+| Step | Action | Expected evidence | Status **2026-12-26** |
+|------|--------|-------------------|------------------------|
+| **A** | CMake configure with §9.7.6 options + §9.7.2 prefixes, CB `gcc` | `CMakeCache.txt`; `PROJ`/`GEOS`/`SQLite3` paths match §9.7.2 | **PASS** |
+| **B** | `cmake --build …` (Release) | `libgdal-37.dll` in build tree | **PASS** with `--parallel 2` (see §9.7.7 build note) |
+| **C** | `cmake --install …` | Files under `gdal-3.11.5` per §9.7.7 | **PASS** (exit 0) |
+| **D** | Inspect cache / linked deps | No MSVC/MSYS2/vcpkg paths | **PASS** (no `msys64`/`vcpkg` in cache) |
+| **E** | File probes | `include/gdal.h`, `ogrsf_frmts.h`, `bin/libgdal-37.dll`, `lib/libgdal.dll.a`, `bin/ogrinfo.exe`, `GDALConfig.cmake` | **PASS** |
+| **F** | `ogrinfo --version` with PATH §9.7.4 | Exit 0, GDAL **3.11.5** | **PASS** |
+| **G** | `ogrinfo --formats` filter | GeoJSON, ESRI Shapefile, OpenFileGDB, GPKG registered | **PASS** (registration only) |
+| **H** | Re-run configure (no source change) | Cache skip or fast reconfigure | **NOT TESTED** |
+| **I** | Delete `bin/ogrinfo.exe` and probe | Harness reports incomplete install | **NOT TESTED** |
+| **J** | Document patches | None unless failure proves necessity | **PASS** (no GDAL upstream patches) |
 
-**W2 boundary:** independent C++ point-in-polygon app + wizard UI remain **out of scope** for W1D **(P)** task §14.
+**Supplementary (not a separate §9.7.9 step)** — **OpenFileGDB dataset read **(R)**:** `ogrinfo` on `D:\Users\thoma\Documents\git\kantone\data\swissBOUNDARIES3D.gdb`, layer **`TLM_KANTONSGEBIET`**: driver **OpenFileGDB**, **26** features, **3D Multi Polygon**; at least one feature geometry + attributes read (exit **0**). Proves installed stack beyond driver list; **not** a substitute for **W2**.
+
+**W2 boundary:** independent C++ point-in-polygon app + wizard UI remain **out of scope** for W1D **(P)** — **W2 NOT STARTED**.
 
 #### 9.7.10 Open questions
 
-| ID | Topic |
-|----|--------|
-| **W1D-OQ1** | Maintainer approval of **3.11.5** vs fallback **3.10.3** / newer **3.12.4** |
-| **W1D-OQ2** | Windows source acquisition: **tarball vs git** and long-path policy |
-| **W1D-OQ3** | Actual installed DLL names (`libgdal-37.dll` vs unversioned) **(R)** |
-| **W1D-OQ4** | Build time / binary size with `GDAL_BUILD_OPTIONAL_DRIVERS=OFF` — still links internal TIFF/PNG? **(R)** |
-| **W1D-OQ5** | Whether `GDAL_USE_*=OFF` is enough or `CMAKE_DISABLE_FIND_PACKAGE_*` needed on maintainer machine **(R)** |
-| **W1D-OQ6** | SQLite feature probes (`SQLite3_HAS_RTREE`, mutex) on W1A build — fatal vs `ACCEPT_MISSING_*` **(R)** |
+| ID | Topic | Resolution **2026-12-26** |
+|----|--------|---------------------------|
+| **W1D-OQ1** | Maintainer approval of **3.11.5** vs fallback **3.10.3** / newer **3.12.4** | **Resolved** — **3.11.5** pinned and **ACCEPTED** |
+| **W1D-OQ2** | Windows source acquisition: **tarball vs git** and long-path policy | **Resolved** — release **tar.gz** via `gdal-3.11.5-release.pin.txt`; extract staging on `D:` temp per maintainer harness **(INS)** |
+| **W1D-OQ3** | Actual installed library names | **Resolved** — runtime **`bin/libgdal-37.dll`**; import **`lib/libgdal.dll.a`** |
+| **W1D-OQ4** | Build time / binary size with optional drivers OFF — internal TIFF/PNG? | **Deferred** — full **Release** build **PASS**; internal format objects still built in tree; no recorded size/time budget |
+| **W1D-OQ5** | `GDAL_USE_*=OFF` vs `CMAKE_DISABLE_FIND_PACKAGE_*` | **Resolved** — §9.7.6 options + MSYS2 isolation sufficient; configure **PASS** |
+| **W1D-OQ6** | SQLite `SQLite3_HAS_RTREE` / mutex probes | **Resolved** — W1A adapter + rebuild; GDAL configure **PASS** |
 
-#### 9.7.11 Explicit exclusions (this prep task)
+#### 9.7.11 Explicit exclusions (W1D scope)
 
-- No GDAL compile, no zlib build, no edits to W1A–W1C installs.
-- No `ConfigureWinGdal` implementation, no wizard script/UI, no W2 demo app.
-- No stack completion manifest beyond existing `DepInstalled`-style checks **§5.3**.
-- No macOS plan changes.
+- **Out of W1D:** wizard script/UI (**W3**), GeoJSON demo executable (**W2**), macOS plan changes.
+- **Deferred verification (optional):** §9.7.9 steps **H**, **I** — **NOT TESTED** at acceptance.
+- **Operational note (maintainer only):** default unbounded parallel build unreliable on investigator host; use **`--parallel 2`** for GDAL **§9.7.7** (harness may still default to full parallelism until separately updated).
 
-**W1D implementation status:** **NOT STARTED** — await maintainer approval of **§9.7.1** pin and CMake profile **§9.7.6**.
+**W1D milestone status:** **ACCEPTED 2026-12-26** — mandatory **§9.7.9** **(R)** steps **A–G**, **J** **PASS**; **H**, **I** **NOT TESTED**.
 
 ---
 
@@ -1059,7 +1064,7 @@ Prerequisites: W1A–W1C installs present; GDAL source from **§9.7.1** archive 
 5. **GEOS required** for v4.12.1 (recommended **yes** for demo).
 6. **Whether zlib is built** or taken from MinGW.
 7. **Accept boundary-point** semantics in acceptance tests **§8**.
-8. **Authorization to start W1** — **granted for W1A–W1C**; **W1D GDAL** requires separate maintainer go-ahead **(P)**.
+8. **Authorization to start W1** — **W1 complete (2026-12-26)** including **W1D** **§9.7**; **W2** not authorized by this milestone **(P)**.
 
 ---
 
