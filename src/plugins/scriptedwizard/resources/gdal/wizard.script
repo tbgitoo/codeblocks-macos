@@ -7,13 +7,23 @@
 GdalWinInstall      <- _T("");
 GdalWinInclude      <- _T("");
 GdalWinLib          <- _T("");
+GdalWinProjInstall  <- _T("");
+GdalWinGeosInstall  <- _T("");
+GdalWinSqliteInstall <- _T("");
 GdalWinGdalBin      <- _T("");
 GdalWinProjBin      <- _T("");
 GdalWinGeosBin      <- _T("");
 GdalWinSqliteBin    <- _T("");
 GdalWinCompilerBin  <- _T("");
 GdalWinGdalDll      <- _T("libgdal-37.dll");
+GdalWinGeosCApiDll  <- _T("libgeos_c.dll");
+GdalWinGeosCppDll   <- _T("libgeos.dll");
 GdalWinNeedsProvisioning <- false;
+
+GdalPathInclude     <- _T("$(#gdal.include)");
+GdalPathLib         <- _T("$(#gdal.lib)");
+GdalGcvRepairedNotes <- [];
+GdalGcvDirty          <- false;
 
 // macOS Homebrew gdal (opt/gdal prefix)
 GdalMacPrefix     <- _T("");
@@ -107,10 +117,8 @@ function GdalMacClear()
     GdalMacLib = _T("");
 }
 
-// Empty string: this prefix may be written into the project.
-function GdalMacPrefixDecision(prefix)
+function GdalMacValidatePrefix(prefix)
 {
-    GdalMacClear();
     if (prefix.IsEmpty() || (prefix.Find(_T("/")) != 0))
         return _("GDAL's prefix is not a directory. No project was created.");
 
@@ -125,9 +133,20 @@ function GdalMacPrefixDecision(prefix)
     if (!IO.FileExists(libDir + wxFILE_SEP_PATH + _T("libgdal.dylib")))
         return _("GDAL was found, but libgdal.dylib is not under ") + prefix + _("/lib. No project was created.");
 
+    return _T("");
+}
+
+// Empty string: this prefix may be written into the project.
+function GdalMacPrefixDecision(prefix)
+{
+    GdalMacClear();
+    local reason = GdalMacValidatePrefix(prefix);
+    if (!reason.IsEmpty())
+        return reason;
+
     GdalMacPrefix = prefix;
-    GdalMacInclude = includeDir;
-    GdalMacLib = libDir;
+    GdalMacInclude = prefix + _T("/include");
+    GdalMacLib = prefix + _T("/lib");
     return _T("");
 }
 
@@ -283,11 +302,16 @@ function GdalWinClear()
     GdalWinInstall = _T("");
     GdalWinInclude = _T("");
     GdalWinLib = _T("");
+    GdalWinProjInstall = _T("");
+    GdalWinGeosInstall = _T("");
+    GdalWinSqliteInstall = _T("");
     GdalWinGdalBin = _T("");
     GdalWinProjBin = _T("");
     GdalWinGeosBin = _T("");
     GdalWinSqliteBin = _T("");
     GdalWinCompilerBin = _T("");
+    GdalWinGeosCApiDll = _T("libgeos_c.dll");
+    GdalWinGeosCppDll = _T("libgeos.dll");
 }
 
 function GdalWinMissing(install, relative, label)
@@ -392,6 +416,16 @@ function GdalWinBlockReason()
     if (!reason.IsEmpty())
         return reason;
 
+    if (IO.FileExists(geosBin + wxFILE_SEP_PATH + _T("libgeos_c.dll")))
+        GdalWinGeosCApiDll = _T("libgeos_c.dll");
+    else
+        GdalWinGeosCApiDll = _T("geos_c.dll");
+
+    if (IO.FileExists(geosBin + wxFILE_SEP_PATH + _T("libgeos.dll")))
+        GdalWinGeosCppDll = _T("libgeos.dll");
+    else
+        GdalWinGeosCppDll = _T("geos.dll");
+
     local sqlitePaths = Wizard.WinCMakePaths(_T("sqlite-3.55.0-source"), _T("sqlite-3.55.0"));
 
     if (!GdalReportField(sqlitePaths, _T("valid")).Matches(_T("1")))
@@ -410,6 +444,9 @@ function GdalWinBlockReason()
     GdalWinInstall = gdalInstall;
     GdalWinInclude = gdalInstall + sep + _T("include");
     GdalWinLib = gdalInstall + sep + _T("lib");
+    GdalWinProjInstall = projInstall;
+    GdalWinGeosInstall = geosInstall;
+    GdalWinSqliteInstall = sqliteInstall;
     GdalWinGdalBin = gdalInstall + sep + _T("bin");
     GdalWinProjBin = projBin;
     GdalWinGeosBin = geosBin;
@@ -967,43 +1004,160 @@ function OnLeave_CompilerPage(fwd)
     return true;
 }
 
-function GdalWinQueueDll(project, dir, name)
+function GdalUserVarManager()
 {
-    if (dir.IsEmpty() || name.IsEmpty())
-        return;
-
-    local path = dir + wxFILE_SEP_PATH + name;
-
-    if (!IO.FileExists(path))
-        return;
-
-    project.AddCommandsAfterBuild(_T("cmd /c copy /Y \"") + path + _T("\" \"$(TARGET_OUTPUT_DIR)\""));
+    return GetUserVariableManager();
 }
 
-function GdalWinQueueGeosDlls(project)
+function GdalGcvNoteRepair(varName)
 {
-    local sep = wxFILE_SEP_PATH;
-
-    if (IO.FileExists(GdalWinGeosBin + sep + _T("libgeos_c.dll")))
-        GdalWinQueueDll(project, GdalWinGeosBin, _T("libgeos_c.dll"));
-    else
-        GdalWinQueueDll(project, GdalWinGeosBin, _T("geos_c.dll"));
-
-    if (IO.FileExists(GdalWinGeosBin + sep + _T("libgeos.dll")))
-        GdalWinQueueDll(project, GdalWinGeosBin, _T("libgeos.dll"));
-    else
-        GdalWinQueueDll(project, GdalWinGeosBin, _T("geos.dll"));
+    local note = varName + _T(".base");
+    local i = null;
+    foreach (i, existing in GdalGcvRepairedNotes)
+    {
+        if (existing.Matches(note))
+            return;
+    }
+    GdalGcvRepairedNotes.append(note);
 }
 
-function GdalWinStageRuntime(project)
+// Empty: success. Otherwise an error string for the wizard.
+function GdalGcvEnsureBase(varName, candidateBase, validateInstall)
 {
-    GdalWinQueueDll(project, GdalWinGdalBin, GdalWinGdalDll);
-    GdalWinQueueDll(project, GdalWinProjBin, _T("libproj_9.dll"));
-    GdalWinQueueGeosDlls(project);
-    GdalWinQueueDll(project, GdalWinSqliteBin, _T("sqlite3.dll"));
-    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libgcc_s_seh-1.dll"));
-    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libstdc++-6.dll"));
-    GdalWinQueueDll(project, GdalWinCompilerBin, _T("libwinpthread-1.dll"));
+    local uvm = GdalUserVarManager();
+    local current = uvm.GetMember(varName, _T("base"));
+
+    if (!current.IsEmpty() && validateInstall(current))
+        return _T("");
+
+    if (!candidateBase.IsEmpty() && validateInstall(candidateBase))
+    {
+        if (!current.IsEmpty() && !validateInstall(current))
+            GdalGcvNoteRepair(varName);
+
+        if (current.IsEmpty() || !current.Matches(candidateBase))
+        {
+            uvm.SetMember(varName, _T("base"), candidateBase);
+            GdalGcvDirty = true;
+        }
+        return _T("");
+    }
+
+    if (!current.IsEmpty())
+        return _("The global compiler variable ") + varName +
+               _(" has a base path that does not match a usable GDAL stack install.\n\n") +
+               _("Open Settings → Configure → Global variables and fix ") + varName + _(".base,\n") +
+               _("or reinstall the dependency stack with this wizard.");
+
+    return _("The global compiler variable ") + varName +
+           _(" could not be initialized because no valid install was found.");
+}
+
+function GdalMacGcvInstallOk(prefix)
+{
+    return GdalMacValidatePrefix(prefix).IsEmpty();
+}
+
+function GdalEnsureGlobalCompilerVars()
+{
+    local err = _T("");
+    local uvm = GdalUserVarManager();
+    GdalGcvRepairedNotes.clear();
+    GdalGcvDirty = false;
+
+    if (PLATFORM == PLATFORM_MSW)
+    {
+        err = GdalGcvEnsureBase(_T("gdal"), GdalWinInstall, GdalWinGdalInstallOk);
+        if (!err.IsEmpty())
+            return _T("ok=0\nerror=") + err;
+
+        err = GdalGcvEnsureBase(_T("proj"), GdalWinProjInstall, GdalWinProjInstallOk);
+        if (!err.IsEmpty())
+            return _T("ok=0\nerror=") + err;
+
+        err = GdalGcvEnsureBase(_T("geos"), GdalWinGeosInstall, GdalWinGeosInstallOk);
+        if (!err.IsEmpty())
+            return _T("ok=0\nerror=") + err;
+
+        err = GdalGcvEnsureBase(_T("sqlite"), GdalWinSqliteInstall, GdalWinSqliteInstallOk);
+        if (!err.IsEmpty())
+            return _T("ok=0\nerror=") + err;
+    }
+    else if (PLATFORM == PLATFORM_MAC)
+    {
+        err = GdalGcvEnsureBase(_T("gdal"), GdalMacPrefix, GdalMacGcvInstallOk);
+        if (!err.IsEmpty())
+            return _T("ok=0\nerror=") + err;
+    }
+    else
+        return _T("ok=0\nerror=") + _("This platform is not supported by the GDAL wizard.");
+
+    local repaired = _T("");
+    local i = null;
+    foreach (i, note in GdalGcvRepairedNotes)
+    {
+        if (!repaired.IsEmpty())
+            repaired = repaired + _T(", ");
+        repaired = repaired + note;
+    }
+
+    if (GdalGcvDirty)
+        uvm.Save();
+
+    return _T("ok=1\nrepaired=") + repaired;
+}
+
+function GdalPortableMswCopy(project, binMacro, fileName)
+{
+    if (fileName.IsEmpty())
+        return;
+
+    project.AddCommandsAfterBuild(_T("$if(${PLATFORM} == msw){cmd /c copy /Y \"") +
+                                  binMacro + _T("\\") + fileName +
+                                  _T("\" \"$(TARGET_OUTPUT_DIR)\"}{}"));
+}
+
+function GdalPortableStageRuntime(project)
+{
+    GdalPortableMswCopy(project, _T("$(#gdal.bin)"), GdalWinGdalDll);
+    GdalPortableMswCopy(project, _T("$(#proj.bin)"), _T("libproj_9.dll"));
+    GdalPortableMswCopy(project, _T("$(#geos.bin)"), GdalWinGeosCApiDll);
+    GdalPortableMswCopy(project, _T("$(#geos.bin)"), GdalWinGeosCppDll);
+    GdalPortableMswCopy(project, _T("$(#sqlite.bin)"), _T("sqlite3.dll"));
+    local mingwBin = _T("$(TARGET_COMPILER_DIR)bin");
+    GdalPortableMswCopy(project, mingwBin, _T("libgcc_s_seh-1.dll"));
+    GdalPortableMswCopy(project, mingwBin, _T("libstdc++-6.dll"));
+    GdalPortableMswCopy(project, mingwBin, _T("libwinpthread-1.dll"));
+}
+
+function GdalSetupCommonProject(project, compilerId)
+{
+    project.AddIncludeDir(GdalPathInclude);
+    project.AddLibDir(GdalPathLib);
+    project.AddLinkLib(_T("gdal"));
+    project.AddCompilerOption(_T("-std=gnu++17"));
+    project.AddCompilerOption(_T("-fexceptions"));
+
+    WarningsOn(project, compilerId);
+    GdalPortableStageRuntime(project);
+
+    local target = project.GetBuildTarget(Wizard.GetDebugName());
+
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttConsoleOnly);
+        target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        DebugSymbolsOn(target, compilerId);
+    }
+
+    target = project.GetBuildTarget(Wizard.GetReleaseName());
+
+    if (!IsNull(target))
+    {
+        target.SetTargetType(ttConsoleOnly);
+        target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+        OptimizationsOn(target, compilerId);
+    }
 }
 
 function GetFilesDir()
@@ -1013,80 +1167,42 @@ function GetFilesDir()
 
 function SetupProject(project)
 {
+    local compilerId = Wizard.GetCompilerID();
+
     if (PLATFORM == PLATFORM_MAC)
     {
-        if (GdalMacPrefix.IsEmpty() || GdalMacInclude.IsEmpty() || GdalMacLib.IsEmpty())
-            return false;
         if (!GdalMacBlockReason().IsEmpty())
             return false;
-
-        project.AddIncludeDir(GdalMacInclude);
-        project.AddLibDir(GdalMacLib);
-        project.AddLinkLib(_T("gdal"));
-        project.AddCompilerOption(_T("-std=gnu++17"));
-        project.AddCompilerOption(_T("-fexceptions"));
-
-        WarningsOn(project, Wizard.GetCompilerID());
-
-        local target = project.GetBuildTarget(Wizard.GetDebugName());
-
-        if (!IsNull(target))
-        {
-            target.SetTargetType(ttConsoleOnly);
-            target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
-            DebugSymbolsOn(target, Wizard.GetCompilerID());
-        }
-
-        target = project.GetBuildTarget(Wizard.GetReleaseName());
-
-        if (!IsNull(target))
-        {
-            target.SetTargetType(ttConsoleOnly);
-            target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
-            OptimizationsOn(target, Wizard.GetCompilerID());
-        }
-
-        return true;
     }
-
-    if (PLATFORM != PLATFORM_MSW)
-        return false;
-
-    if (!GdalWinBlockReason().IsEmpty())
-        return false;
-
-    if (!GdalWinCompilerReason().IsEmpty())
-        return false;
-
-    if (GdalWinInclude.IsEmpty() || GdalWinLib.IsEmpty())
-        return false;
-
-    project.AddIncludeDir(GdalWinInclude);
-    project.AddLibDir(GdalWinLib);
-    project.AddLinkLib(_T("gdal"));
-    project.AddCompilerOption(_T("-std=gnu++17"));
-    project.AddCompilerOption(_T("-fexceptions"));
-
-    WarningsOn(project, Wizard.GetCompilerID());
-    GdalWinStageRuntime(project);
-
-    local target = project.GetBuildTarget(Wizard.GetDebugName());
-
-    if (!IsNull(target))
+    else if (PLATFORM == PLATFORM_MSW)
     {
-        target.SetTargetType(ttConsoleOnly);
-        target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
-        DebugSymbolsOn(target, Wizard.GetCompilerID());
+        if (!GdalWinBlockReason().IsEmpty())
+            return false;
+
+        if (!GdalWinCompilerReason().IsEmpty())
+            return false;
+
+        if (GdalWinInstall.IsEmpty())
+            return false;
     }
+    else
+        return false;
 
-    target = project.GetBuildTarget(Wizard.GetReleaseName());
+    local sync = GdalEnsureGlobalCompilerVars();
 
-    if (!IsNull(target))
+    if (!GdalReportField(sync, _T("ok")).Matches(_T("1")))
     {
-        target.SetTargetType(ttConsoleOnly);
-        target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
-        OptimizationsOn(target, Wizard.GetCompilerID());
+        ShowError(GdalReportField(sync, _T("error")));
+        return false;
     }
 
+    local repaired = GdalReportField(sync, _T("repaired"));
+
+    if (!repaired.IsEmpty())
+    {
+        ShowMessage(_("Updated global compiler variables for this GDAL project:\n") + repaired);
+    }
+
+    GdalSetupCommonProject(project, compilerId);
     return true;
 }

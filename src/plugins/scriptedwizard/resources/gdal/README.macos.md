@@ -18,7 +18,7 @@ On macOS the wizard uses **Homebrew** (formula **`gdal`**). Code::Blocks does **
 
 - If **GDAL** is already installed, the wizard continues without an install step.
 - If **GDAL** is missing, the wizard offers **Install GDAL using Homebrew**. That download can take a long time and needs network access; nothing is installed until you confirm.
-- The generated project links against GDAL from **`$(brew --prefix gdal)`** (headers and **`libgdal`**). You do not configure paths manually.
+- The wizard stores the Homebrew GDAL prefix in the global compiler variable **`gdal.base`**. The generated project uses **`$(#gdal.include)`** and **`$(#gdal.lib)`**, so the same `.cbp` can be copied from Windows without hand-editing paths. See **`README.portability.md`**.
 
 
 You need **Homebrew** on your Mac and a compiler profile that can link C++ against Homebrew libraries (for example **LLVM Clang Compiler**).

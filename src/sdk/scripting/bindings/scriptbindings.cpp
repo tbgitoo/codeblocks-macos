@@ -2069,6 +2069,50 @@ namespace ScriptBindings
         return 1;
     }
 
+    SQInteger UserVariableManager_GetMember(HSQUIRRELVM v)
+    {
+        // this, varName, memberName
+        ExtractParams3<UserVariableManager*, const wxString *, const wxString *> extractor(v);
+        if (!extractor.Process("UserVariableManager::GetMember"))
+            return extractor.ErrorMessage();
+        const wxString value = extractor.p0->GetMemberValue(extractor.p0->GetActiveSetName(),
+                                                          *extractor.p1, *extractor.p2);
+        return ConstructAndReturnInstance(v, value);
+    }
+
+    SQInteger UserVariableManager_SetMember(HSQUIRRELVM v)
+    {
+        // this, varName, memberName, value [, create]
+        const int numArgs = sq_gettop(v);
+        if (numArgs == 4)
+        {
+            ExtractParams4<UserVariableManager*, const wxString *, const wxString *, const wxString *> extractor(v);
+            if (!extractor.Process("UserVariableManager::SetMember"))
+                return extractor.ErrorMessage();
+            sq_pushbool(v, extractor.p0->SetVariable(*extractor.p1, *extractor.p2, *extractor.p3, true));
+            return 1;
+        }
+        if (numArgs == 5)
+        {
+            ExtractParams5<UserVariableManager*, const wxString *, const wxString *, const wxString *, bool> extractor(v);
+            if (!extractor.Process("UserVariableManager::SetMember"))
+                return extractor.ErrorMessage();
+            sq_pushbool(v, extractor.p0->SetVariable(*extractor.p1, *extractor.p2, *extractor.p3, extractor.p4));
+            return 1;
+        }
+        return sq_throwerror(v, _SC("Wrong number of arguments to 'UserVariableManager::SetMember' (expected 4 or 5 stack slots including 'this')!"));
+    }
+
+    SQInteger UserVariableManager_Save(HSQUIRRELVM v)
+    {
+        // this
+        ExtractParams1<UserVariableManager *> extractor(v);
+        if (!extractor.Process("UserVariableManager::Save"))
+            return extractor.ErrorMessage();
+        extractor.p0->Save();
+        return 0;
+    }
+
     SQInteger ScriptingManager_RegisterScriptMenu(HSQUIRRELVM v)
     {
         // this, menuPath, scriptOrFunc, isFunction
@@ -3105,6 +3149,9 @@ namespace ScriptBindings
             const SQInteger classDecl = CreateClassDecl<UserVariableManager>(v);
             BindDisabledCtor(v);
             BindMethod(v, _SC("Exists"), UserVariableManager_Exists, _SC("UserVariableManager::Exists"));
+            BindMethod(v, _SC("GetMember"), UserVariableManager_GetMember, _SC("UserVariableManager::GetMember"));
+            BindMethod(v, _SC("SetMember"), UserVariableManager_SetMember, _SC("UserVariableManager::SetMember"));
+            BindMethod(v, _SC("Save"), UserVariableManager_Save, _SC("UserVariableManager::Save"));
 
             BindDefaultInstanceCmp<UserVariableManager>(v);
             // Put the class in the root table. This must be last!

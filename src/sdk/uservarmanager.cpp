@@ -266,6 +266,16 @@ bool UserVariableManager::GetMemberValue(const VariableSetMap& setMap, wxString&
     return var.GetValue(memberName, value);
 }
 
+wxString UserVariableManager::GetMemberValue(const wxString& setName, const wxString& varName, const wxString& memberName) const
+{
+    wxString value;
+    if (GetMemberValue(m_ParameterVariableSetMap, value, setName, varName, memberName))
+        return value;
+    if (GetMemberValue(m_VariableSetMap, value, setName, varName, memberName))
+        return value;
+    return wxString();
+}
+
 
 void UserVariableManager::Preempt(const wxString& variable)
 {
