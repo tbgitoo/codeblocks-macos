@@ -48,9 +48,8 @@ populate_codeblocks_from_source() {
         cp -f "$h" "$dest/"
     done
     shopt -u nullglob
-    rsync -a \
-        "$src_include/scripting/" "$dest/scripting/" \
-        "$src_include/tinyxml/" "$dest/tinyxml/"
+    rsync -a "$src_include/scripting/" "$dest/scripting/"
+    rsync -a "$src_include/tinyxml/" "$dest/tinyxml/"
     mkdir -p "$dest/wxscintilla/include/wx"
     cp -f "$TOP_SRCDIR/src/sdk/wxscintilla/include/wx/wxscintilla.h" \
         "$dest/wxscintilla/include/wx/"
