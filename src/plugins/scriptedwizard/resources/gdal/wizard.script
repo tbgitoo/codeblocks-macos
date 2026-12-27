@@ -1,6 +1,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 //
-// GDAL project wizard (Windows — W1 native MinGW stack)
+// GDAL project wizard (Windows W1 MinGW stack; macOS Homebrew gdal)
 //
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -1043,11 +1043,18 @@ function GdalGcvEnsureBase(varName, candidateBase, validateInstall)
         return _T("");
     }
 
+    local reinstall = _T("");
+
+    if (PLATFORM == PLATFORM_MAC)
+        reinstall = _("or install a usable Homebrew gdal prefix with this wizard.");
+    else
+        reinstall = _("or reinstall the dependency stack with this wizard.");
+
     if (!current.IsEmpty())
         return _("The global compiler variable ") + varName +
-               _(" has a base path that does not match a usable GDAL stack install.\n\n") +
+               _(" has a base path that does not match a usable GDAL install.\n\n") +
                _("Open Settings → Configure → Global variables and fix ") + varName + _(".base,\n") +
-               _("or reinstall the dependency stack with this wizard.");
+               reinstall;
 
     return _("The global compiler variable ") + varName +
            _(" could not be initialized because no valid install was found.");
