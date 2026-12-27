@@ -34,6 +34,7 @@ private:
     void OnInputFocusTimer(wxTimerEvent& event);
     void OnClearOutput(wxCommandEvent& event);
     void FlushPending();
+    void TrimScrollbackIfNeeded();
     void AppendStyledText(const wxString& text, int styleId);
     void ApplyResize();
     bool SendKeyToPty(const wxKeyEvent& event);
@@ -42,6 +43,8 @@ private:
     std::uint64_t m_activeGeneration = 0;
     wxString m_pending;
     bool m_resizePending = false;
+    bool m_discardNoticeShown = false;
+    int m_discardNoticeLength = 0;
     wxTimer m_inputFocusTimer;
 
 #if defined(__WXMSW__)

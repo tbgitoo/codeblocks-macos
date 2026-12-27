@@ -65,6 +65,14 @@ ProgramConsolePanel* g_panel = nullptr;
 
 enum { idProgramConsole_Clear = wxID_HIGHEST + 1 };
 
+/** Visible scrollback cap (v2.0 plan: ~1–4 MiB). Oldest lines drop; one discard notice. */
+constexpr int kProgramConsoleMaxScrollbackChars = 4 * 1024 * 1024;
+
+wxString ProgramConsoleDiscardMarker()
+{
+    return _("[Earlier console output discarded]\n");
+}
+
 void HookClear()
 {
     if (g_panel)
@@ -222,6 +230,8 @@ void ProgramConsolePanel::ClearScrollback()
         m_ansiParser->Reset();
 #endif
     m_pending.clear();
+    m_discardNoticeShown = false;
+    m_discardNoticeLength = 0;
     m_stc->SetReadOnly(false);
     m_stc->ClearAll();
     m_stc->SetReadOnly(true);
@@ -291,6 +301,45 @@ void ProgramConsolePanel::AppendBytes(std::uint64_t generation, const wxString& 
     wxWakeUpIdle();
 }
 
+void ProgramConsolePanel::TrimScrollbackIfNeeded()
+{
+#if defined(__WXMAC__) || defined(__WXMSW__)
+    if (!m_stc)
+        return;
+
+    const int maxLen = kProgramConsoleMaxScrollbackChars;
+    int len = m_stc->GetLength();
+    if (len <= maxLen)
+        return;
+
+    const wxString marker = ProgramConsoleDiscardMarker();
+    const int markerLen = marker.length();
+
+    if (!m_discardNoticeShown)
+    {
+        const int contentBudget = maxLen - markerLen;
+        if (contentBudget <= 0)
+            return;
+        if (len <= contentBudget)
+            return;
+        const int remove = len - contentBudget;
+        m_stc->DeleteRange(0, remove);
+        m_stc->InsertText(0, marker);
+        m_discardNoticeShown = true;
+        m_discardNoticeLength = markerLen;
+        return;
+    }
+
+    len = m_stc->GetLength();
+    if (len <= maxLen)
+        return;
+
+    const int remove = len - maxLen;
+    if (remove > 0)
+        m_stc->DeleteRange(m_discardNoticeLength, remove);
+#endif
+}
+
 void ProgramConsolePanel::FlushPending()
 {
     if (m_pending.empty())
@@ -351,9 +400,18 @@ void ProgramConsolePanel::FlushPending()
     flushRun();
     m_stc->GotoPos(m_stc->GetLength());
 #else
+    wxString run;
+    auto flushRun = [&]() {
+        if (run.empty())
+            return;
+        m_stc->AppendText(run);
+        run.clear();
+    };
+
     for (size_t i = 0; i < chunk.size(); ++i) {
         const wxChar ch = chunk[i];
         if (ch == '\r') {
+            flushRun();
             if (i + 1 < chunk.size() && chunk[i + 1] == '\n')
                 continue;
             const int line = m_stc->GetCurrentLine();
@@ -362,6 +420,7 @@ void ProgramConsolePanel::FlushPending()
             continue;
         }
         if (ch == '\b') {
+            flushRun();
             const int pos = m_stc->GetCurrentPos();
             if (pos > 0) {
                 m_stc->SetTargetRange(pos - 1, pos);
@@ -370,10 +429,12 @@ void ProgramConsolePanel::FlushPending()
             }
             continue;
         }
-        m_stc->AppendText(wxString(ch));
-        m_stc->GotoPos(m_stc->GetLength());
+        run += ch;
     }
+    flushRun();
+    m_stc->GotoPos(m_stc->GetLength());
 #endif
+    TrimScrollbackIfNeeded();
     m_stc->SetReadOnly(true);
     m_stc->EnsureCaretVisible();
     /* After output quiets while the child is still alive, assume cin/input. */
