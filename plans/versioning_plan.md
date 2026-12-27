@@ -40,7 +40,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
   → v4.11.1 (Windows plugin project wizard — COMPLETE 2026-12-24; W0–W5)
   → v4.11.2 (Linux plugin project wizard — investigation and distribution acceptance)
-  → v4.12 (macOS GDAL — Homebrew gdal; M1–M2 done, M3–M5 open)
+  → v4.12 (macOS GDAL — Homebrew gdal; M1–M5 complete, tag pending)
   → v4.12.1 (Windows GDAL project wizard — native MinGW stack; W1–W3 done, W4–W5 open)
 ```
 
@@ -105,7 +105,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.11** | **COMPLETE (Apple Silicon macOS)** **2026-12-22** — **M0–M5**; release acceptance **§15.1.1 A** **(U)**. Optional follow-up QA **§15.1.1 B** (not gates). Win/Linux **not** in scope. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
 | **v4.11.1** | **COMPLETE (Windows) 2026-12-24** — **W0–W5**; wizard **`sdk\`**, verify bat, **Run** **`PluginWinInstallRunner`**, docs **§14**; release workflow **§13.1.1 A** **(U)** PASS. Follow-up **§13.1.1 B** / INS-A installer not gates. Publication tag pending. | [versioning_plan_v4_11_1.md](versioning_plan_v4_11_1.md) |
 | **v4.11.2** | **Planning.** Linux plugin wizard: same product principle on installed distribution; independent of macOS mechanics. | [versioning_plan_v4_11_2.md](versioning_plan_v4_11_2.md) |
-| **v4.12** | **M1–M2 ACCEPTED (2026-12-27).** kantone GUI Build/Run **§4.0.1**; **M3** E2E GeoJSON wizard next. | [versioning_plan_v4_12.md](versioning_plan_v4_12.md) |
+| **v4.12** | **M1–M5 COMPLETE macOS (2026-12-27).** Homebrew GDAL wizard + docs **§4.5**; tag TBD. | [versioning_plan_v4_12.md](versioning_plan_v4_12.md) |
 | **v4.12.1** | **Windows in progress** — **W1–W3 ACCEPTED**, **W4A** planning complete **(2026-12-26)**; MinGW stack + wizard script; **W4B/W5** open. Independent of macOS **v4.12**. | [versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md) |
 
 

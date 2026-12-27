@@ -1,6 +1,6 @@
 # Code::Blocks v4.12 — GDAL project wizard (macOS)
 
-**Status: M1–M2 ACCEPTED — 2026-12-27 (R).** **M2** kantone **§4.0.1** — original **`Gdal.cbp`**, **Debug** **Build → Run** in Code::Blocks GUI; **Program console** canton output, **exit 0**. **M3** wizard E2E **§4.3** is the next gate. Windows **[versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md)** unchanged.
+**Status: M1–M5 COMPLETE (macOS) — 2026-12-27 (R).** Maintainer validation **§4.0.1–§4.3.3**; user docs **`gdal/README.macos.md`**, **`README.macos.md`** index **§4.5**. Product tag/release left to maintainer. Windows **[versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md)** separate.
 
 **Guiding question:** can a user with an **installed** `CodeBlocks.app` run **File → New → Project → GDAL project → Build → Run** and see **point-in-polygon** output over the bundled fictional **`regions.geojson`**, with **no** source checkout and **no** manual SDK layout—using **`brew install gdal`** (with consent) on first use and **reuse** on later projects?
 
@@ -53,7 +53,7 @@
 | Windows maintainer harness | `gdal/maintainer/w1*.bat` | **Not** macOS scope |
 | Packaging | `gdal/Makefile.am` | Add mac readme when implemented **(P)** |
 
-**Gap:** `README.macos.md` under `gdal/` **(P)**; **M3–M5** **(R)**. **M1–M2 **(S/R)****: Homebrew wizard + kantone runtime gate **§4.0.1**.
+**Gap:** None for macOS wizard scope **(S)**. **M1–M5 **(R)**** complete **§4.5**; pin/XML Windows assets in **`gdal/`** ship on mac for packaging parity only.
 
 ---
 
@@ -154,7 +154,65 @@ Aligned with **v4.12.1 §8.1** and in-tree **`gdal/files/regions.geojson` **(S)*
 | T4 | Second new project reuses Homebrew gdal **without** reinstall |
 | T5 | **Not** merely `GDALVersionInfo`; **not** kantone/FGDB template |
 
-Boundary semantics: **`OGRGeometry::Intersects`** **(U)** — document if **(R)** differs from **§4.3** table **(OQ4)**.
+Boundary semantics: **`OGRGeometry::Intersects`** **(U)** — **(500, 400) → BRAVO** confirmed **M3** **§4.3.1** **(OQ4 closed)**.
+
+#### 4.3.1 M3 wizard E2E record **(R)** — **ACCEPTED 2026-12-27**
+
+| Item | Evidence |
+|------|----------|
+| **Flow** | **File → New → Project → GDAL project** (Homebrew gdal already installed); project **`gdalX`**; **Debug** target |
+| **T1** | **Debug** **Build** + **Run** **PASS** **(R)** |
+| **T2** | **`regions.geojson`** beside **`main.cpp`**; **Run** without manual **`cd`** **PASS** **(R)** |
+| **T3** | **Program console **(R)**: `Point (200, 200) -> ALPHA`; `(600, 200) -> BRAVO`; `(200, 700) -> CHARLIE`; `(50, 50) -> NONE`; `(500, 400) -> BRAVO`; **`Process returned 0 (0x0)`** (~**0.501 s**) |
+| **T5** | GeoJSON demo, not kantone/FGDB **PASS** |
+| **T4** | **PASS** **§4.3.3** (second project **`gdal2`** with gdal installed) |
+| **Release** | **NOT TESTED** |
+
+**Static review:** full checklist **§4.3.2** (2026-12-27) — **no blockers**.
+
+#### 4.3.2 Static review — macOS GDAL wizard **(S)** — **2026-12-27**
+
+Scope: **`gdal/wizard.script`**, **`config.script`**, **`gdal/Makefile.am`**, **`gdal/files/*`**. Does **not** replace **M3** GUI evidence **§4.3.1**.
+
+| Area | Result | Notes |
+|------|--------|--------|
+| **Registration** | **PASS** | `config.script`: GDAL only when **`PLATFORM_MSW \|\| PLATFORM_MAC`** **(S)** |
+| **Platform isolation** | **PASS** | Mac **`BeginWizard`** early **`return`** before any **`GdalWin*`** / provisioning pages; **`SetupProject`**: mac branch then **`PLATFORM_MSW`** only; other platforms **`return false`** |
+| **Homebrew UX** | **PASS** | **`GdalMacBlockReason`/`PrefixDecision`/`MacBrewInstall`** mirror **GLFW** pattern; diag page omitted when probe empty **(M4-ready)**; **`GdalMacAllowForward`** on path + compiler re-probes prefix |
+| **Generated `.cbp`** | **PASS** | Absolute **`GdalMacInclude`/`GdalMacLib`**, **`-lgdal`**, **`-std=gnu++17`**, **`-fexceptions`**; Debug/Release **`ttConsoleOnly`** (GeoJSON demo needs console on **Run**) |
+| **Dylib policy** | **PASS** | No post-build copy on mac (aligned **§4.0.1** / **OQ2**) |
+| **Templates** | **PASS** | **`GetFilesDir`** → **`gdal/files`**; **`Makefile.am`** installs **`main.cpp`** + **`regions.geojson`** |
+| **Windows regression (static)** | **PASS** | Win pins, **`GdalWinStageRuntime`**, prerequisites page order unchanged on **`PLATFORM_MSW`** branch |
+| **Kantone parity** | **PASS** | Link model matches **`Gdal.cbp`** semantics (**`opt/gdal`**, **`-lgdal`**); wizard does **not** add **`-Weverything`** |
+
+| Id | Severity | Finding | Action |
+|----|----------|---------|--------|
+| **S-W1** | **WARN** (cosmetic) | File banner still says *“GDAL project wizard (Windows — W1…)”* | Optional one-line comment/header update when next touching **`wizard.script`** — **not** a functional defect |
+| **S-W2** | **Closed** | **`gdal/README.macos.md`** + **`Makefile.am`** **§4.5** | — |
+| **S-I1** | **INFO** | **Release** stays **`ttConsoleOnly`** (OpenCV mac uses **`ttExecutable`** for Release) | Intentional for console demo; optional **Release Run** in **M4** |
+
+**Verdict:** **Static checks PASS** — nothing blocks **M4** or **M5**. Discuss **S-W1**/**S-W2** only if you want doc polish before tag.
+
+#### 4.3.3 M4 reuse and Homebrew reprovision **(R)** — **ACCEPTED 2026-12-27**
+
+| Test | Result |
+|------|--------|
+| **T4 reuse** | After **`gdalX`** (**§4.3.1**), second wizard project **`gdal2`** with gdal **already** installed: **no** manual **`brew install gdal`**; **Build** + **Run** **PASS** **(R)** maintainer |
+| **Reprovision** | Maintainer **`brew uninstall gdal`** (transitive **proj/geos/sqlite** left to Homebrew; **not** required to uninstall separately). New GDAL project: wizard **install gdal** path → reinstall **without problems** **(R)**; subsequent **Build**/**Run** **PASS** |
+| **Scope** | macOS uses only **`MacBrewInstall("gdal")`** — not Windows pinned **SQLite/PROJ/GEOS** provisioners **§5.6** |
+
+**M4 milestone:** **ACCEPTED**. **M1** install/consent path **re-confirmed** on this host via reprovision **(R)**.
+
+#### 4.5 M5 documentation and macOS ship readiness **(R)** — **COMPLETE 2026-12-27**
+
+| Deliverable | Location |
+|-------------|----------|
+| Wizard README | **`src/plugins/scriptedwizard/resources/gdal/README.macos.md`** |
+| Install packaging | **`gdal/Makefile.am`** — **`README.macos.md`** in **`dist_pkgdata_DATA`** |
+| Index | **`README.macos.md`** — GDAL project bullet under Project wizards |
+| **Release** target | **Out of scope** for this milestone — maintainer handles product tag/build separately |
+
+**Claims (macOS):** **File → New → Project → GDAL project** with Homebrew **`gdal`**, fictional **GeoJSON** demo, **Build**/**Run** in IDE — per **§4.3.1–§4.3.3**. **Not** claimed: Linux, bundled GDAL in DMG, Release-target-specific testing.
 
 ---
 
@@ -253,11 +311,11 @@ M0  Planning (this document) + example spec agreement
 | Milestone | Objective | Verification | Stop / gate |
 |-----------|-----------|--------------|-------------|
 | **M0** | Architecture + Homebrew strategy | Maintainer sign-off | **DONE** with this revision **(P)** |
-| **M1** | `MacBrewFormula("gdal")`, diag page, install consent | **PASS 2026-12-27** — **§10**; wizard **(S)**; install path **(R)** on installed keg | — |
+| **M1** | `MacBrewFormula("gdal")`, diag page, install consent | **PASS 2026-12-27** — **§10**; reprovision **§4.3.3** after **`brew uninstall gdal`** | — |
 | **M2** | **kantone** reference **§4.0** | **ACCEPTED 2026-12-27** — **§4.0.1** **K-A–K-F** | — |
-| **M3** | Wizard E2E | New project → Build → Run **§4.3** GeoJSON **(R)** | — |
-| **M4** | Reuse | M3 then second project without `brew install` **(R)** T5 | — |
-| **M5** | Release docs | `README.macos.md`, index, honest platform claims | Tag pending product owner |
+| **M3** | Wizard E2E | **ACCEPTED 2026-12-27** — **§4.3.1** **T1–T3, T5** | — |
+| **M4** | Reuse + reprovision | **ACCEPTED 2026-12-27** — **§4.3.3** **T4** + **`brew uninstall gdal`** reinstall | — |
+| **M5** | Release docs | **COMPLETE 2026-12-27** — **§4.5** | Tag/release: maintainer |
 
 **Parallelism:** **M1–M2** may proceed on Apple Silicon while Windows **W4B/W5** continue; no merge dependency.
 
@@ -295,7 +353,7 @@ Record answers in this plan under **§10** when executed **(U)**.
 | OQ1 | `pkg-config` vs hardcoded `-I/-L` for generated `.cbp` | **M1:** use **`opt/gdal`** prefix **`include`/`lib`** **(R)** **§10** — defer pkg-config to later if needed |
 | OQ2 | Post-build dylib copy vs pure rpath | **M2 ACCEPTED:** GUI **Run** OK without dylib staging **§4.0.1**; prefer strategy **A** for wizard **(P)** |
 | OQ3 | Minimum GDAL version / formula alias (`gdal@3.x`) | **M1:** **3.13.4** keg on ARM64 **(R)**; no alias required |
-| OQ4 | Boundary point expected stdout (GeoJSON **§4.3**) | **M3** with GEOS behavior |
+| OQ4 | Boundary point **(500, 400)** (GeoJSON **§4.3**) | **Closed** **§4.3.1** → **BRAVO** |
 | OQ6 | M2 via live `kantone` `.cbp` vs temp copy for keg path refresh | **(R)** **§4.0.1**: **Cellar** still valid; scratch uses **`opt/gdal/include`** |
 | OQ5 | Lock compiler to default **clang++** vs user compiler page | Product choice before **M3** |
 
@@ -305,7 +363,7 @@ Record answers in this plan under **§10** when executed **(U)**.
 
 | Date | Host | I1–I6 summary | M1/M2 status |
 |------|------|---------------|--------------|
-| **2026-12-27** | Apple Silicon **arm64** | **M1:** gdal **3.13.4** **`opt/gdal`**; wizard probe **(S)**. **M2:** original **kantone** **`Gdal.cbp`**; GUI **Program console** Bern output **exit 0** **§4.0.1**; **`ogrinfo`** OpenFileGDB/**TLM_KANTONSGEBIET**; scratch **`/tmp/m2-gdal-kantone-mac`** batch build supplementary. | **M1–M2 ACCEPTED** |
+| **2026-12-27** | Apple Silicon **arm64** | **M1–M4:** **§4.0.1–§4.3.3**. **M5:** **`gdal/README.macos.md`**, index **§4.5**. | **M1–M5 COMPLETE** |
 
 ---
 
@@ -313,8 +371,9 @@ Record answers in this plan under **§10** when executed **(U)**.
 
 - Claim: **macOS** GDAL wizard via **Homebrew**; wizard ships **GeoJSON §4.1** (same intent as Windows **§8**).
 - **M2** validation cited internally via **kantone** reference **§4.0** — not shipped to end users.
-- Do **not** claim Linux; do **not** claim macOS validated until **M5** **(U)**.
-- Release notes: short bullet + link to this plan.
+- **macOS** GDAL wizard validated **M1–M5** **§4.5** on Apple Silicon maintainer host **(R)**.
+- Do **not** claim Linux.
+- Release notes: Homebrew **`gdal`**, GeoJSON demo, link to this plan / **`gdal/README.macos.md`**.
 
 ---
 
@@ -330,6 +389,8 @@ Record answers in this plan under **§10** when executed **(U)**.
 | M1 investigation checklist | **Yes** **§7.2** |
 | M1 **(R)** complete | **Yes** **§10** |
 | M2 **(R)** complete | **Yes** **§4.0.1** |
-| M3 wizard E2E **§4.3** | **Next** — on installed `.app` with current **`gdal/wizard.script`** mac branch |
+| M3 wizard E2E **§4.3** | **Yes** **§4.3.1** |
+| M4 reuse / reprovision **§4.3.3** | **Yes** |
+| M5 docs / ship claims | **Yes** **§4.5** |
 
-**Next step:** **M3** — new **GDAL project** wizard → Build → Run **regions.geojson** demo **§4.3**.
+**Next step:** Product **tag/release** on maintainer schedule; reinstall/copy wizard templates after **`make install`** so **`README.macos.md`** appears in **`.app`**.

@@ -6,7 +6,8 @@ dist_pkgdata_DATA = sqlite-3.55.0-amalgamation.pin.txt \
 	gdal-3.11.5-release.pin.txt \
 	logo.png \
 	wizard.png \
-	wizard.script
+	wizard.script \
+	README.macos.md
 
 filesdir = $(pkgdatadir)/files
 

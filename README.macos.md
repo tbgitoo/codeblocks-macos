@@ -219,6 +219,7 @@ Scripted wizards add projects, targets, or files you can **build** and **run** l
 - [GTK+ project](src/plugins/scriptedwizard/resources/gtk/README.macos.md)
 - [Qt6 project](src/plugins/scriptedwizard/resources/qt6/README.macos.md)
 - [OpenCV project](src/plugins/scriptedwizard/resources/opencv/README.macos.md)
+- [GDAL project](src/plugins/scriptedwizard/resources/gdal/README.macos.md) — **v4.12**: Homebrew **`gdal`**; fictional **GeoJSON** point-in-polygon demo
 - [Ogre project](src/plugins/scriptedwizard/resources/ogre/README.macos.md) (includes **OGRE SDK setup** custom wizard)
 - [OGRE-Next project](src/plugins/scriptedwizard/resources/ogre-next/README.macos.md)
 - [GLFW project](src/plugins/scriptedwizard/resources/glfw/README.macos.md)
