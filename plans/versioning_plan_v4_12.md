@@ -1,6 +1,6 @@
 # Code::Blocks v4.12 — GDAL project wizard (macOS)
 
-**Status: PLANNING REFINED — 2026-12-26.** Homebrew-first macOS plan (same product line as **v4.8 OpenCV**, **v3.1 GLFW**). **No implementation authorized.** Windows sibling **[versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md)** has progressed (**W1–W3 ACCEPTED**, **W4A** planning complete); macOS is **independently releasable** and **does not** port the Windows `%LOCALAPPDATA%\codeblocks\` CMake stack.
+**Status: M1–M2 ACCEPTED — 2026-12-27 (R).** **M2** kantone **§4.0.1** — original **`Gdal.cbp`**, **Debug** **Build → Run** in Code::Blocks GUI; **Program console** canton output, **exit 0**. **M3** wizard E2E **§4.3** is the next gate. Windows **[versioning_plan_v4_12_1.md](versioning_plan_v4_12_1.md)** unchanged.
 
 **Guiding question:** can a user with an **installed** `CodeBlocks.app` run **File → New → Project → GDAL project → Build → Run** and see **point-in-polygon** output over the bundled fictional **`regions.geojson`**, with **no** source checkout and **no** manual SDK layout—using **`brew install gdal`** (with consent) on first use and **reuse** on later projects?
 
@@ -53,7 +53,7 @@
 | Windows maintainer harness | `gdal/maintainer/w1*.bat` | **Not** macOS scope |
 | Packaging | `gdal/Makefile.am` | Add mac readme when implemented **(P)** |
 
-**Gap:** no `PLATFORM_MAC` pages, no `GdalMac*` prefix state, no `README.macos.md` under `gdal/` **(P)**.
+**Gap:** `README.macos.md` under `gdal/` **(P)**; **M3–M5** **(R)**. **M1–M2 **(S/R)****: Homebrew wizard + kantone runtime gate **§4.0.1**.
 
 ---
 
@@ -92,6 +92,33 @@ Mirrors Windows **W2 / W3** split **(S)** [versioning_plan_v4_12_1.md §8 / §9.
 | K-F | **No** wizard UI required for K-B–K-E |
 
 **M2 gate:** **No M3** wizard scripting until **K-A–K-E** **PASS** **(P)**. Optionally re-run **§4.3** GeoJSON demo in a scratch tree after K-gate to confirm template parity **(P)** — not a substitute for kantone.
+
+#### 4.0.1 M2 verification record **(R)** — **ACCEPTED 2026-12-27**
+
+| Item | Value |
+|------|--------|
+| **Code::Blocks** | `/Applications/CodeBlocks.app/Contents/MacOS/codeblocks` — plist **25.03**; log line **svn build rev 14090** (26 Dec 2026), **LLVM Clang Compiler**, wx **3.2.10** / app bundle |
+| **GDAL** | **3.13.4**; prefix **`/opt/homebrew/opt/gdal`**; include **`…/include`**, lib **`…/lib`**, link **`gdal`** |
+| **Original `Gdal.cbp`** | Include **`/opt/homebrew/Cellar/gdal/3.13.4/include`** (still present on host); lib **`/opt/homebrew/opt/gdal/lib`** **(S)** |
+| **Scratch tree** | **`/tmp/m2-gdal-kantone-mac/`** — copy of `main.cpp` + `Gdal.cbp`; **only** include path changed to **`/opt/homebrew/opt/gdal/include`** |
+| **Dataset** | `…/kantone/data/swissboundaries3d_2027-01_2056_5728/swissBOUNDARIES3D.gdb` **(R)** `ogrinfo`: driver **OpenFileGDB**, layer **TLM_KANTONSGEBIET** (26 features) |
+| **Expected stdout **(S)**** | `Canton: Bern` then `Canton number: 2` (fields **`NAME`**, **`KANTONSNUMMER`**) |
+
+**K-A–K-F status **(R)**:**
+
+| ID | Status | Evidence |
+|----|--------|----------|
+| **K-A** | **PASS** | `git diff` empty on **`kantone/src/Gdal/Gdal.cbp`** and **`main.cpp`**; only untracked **`Gdal.layout`** |
+| **K-B** | **PASS** | Agent: CB **`--build`** scratch **Debug** **0 errors**. Maintainer: **original** **`kantone/.../Gdal.cbp`** opens in GUI — **works out of the box** (no path edits required on host while **Cellar 3.13.4** include exists). |
+| **K-C** | **PASS** | Maintainer **Build → Run** from Code::Blocks GUI; **Program console** tab **(R)** |
+| **K-D** | **PASS** | Program reached Bern lookup via hard-coded **`.gdb`** path and **`TLM_KANTONSGEBIET`** **(S)** `main.cpp` |
+| **K-E** | **PASS** | Program console **(R)**: `Canton: Bern`, `Canton number: 2`, `Process returned 0 (0x0)` (~0.201 s) |
+| **K-F** | **PASS** | No GDAL wizard involved |
+| **Release** | **NOT TESTED** | — |
+
+**M2 milestone:** **ACCEPTED** — **K-A–K-F** mandatory rows satisfied **(Release** optional).
+
+**Dylib / Run policy **(R)****: No **`DYLD_*`**; integrated **Run** succeeded with existing **Homebrew** layout — supports **§5.5** strategy **A** (no post-build dylib copy for this reference).
 
 ### 4.1 Wizard product — dataset `regions.geojson`
 
@@ -226,8 +253,8 @@ M0  Planning (this document) + example spec agreement
 | Milestone | Objective | Verification | Stop / gate |
 |-----------|-----------|--------------|-------------|
 | **M0** | Architecture + Homebrew strategy | Maintainer sign-off | **DONE** with this revision **(P)** |
-| **M1** | `MacBrewFormula("gdal")`, diag page, install consent | Manual: missing → install → probe passes **(R)** | If Homebrew gdal unusable for C++ on ARM, **stop** and document **(OQ)** |
-| **M2** | **kantone** reference builds/runs **§4.0 K-A–K-E** | Open CB project under `kantone/src/Gdal`; Homebrew gdal **(R)** | **No M3** until **K-E** **PASS** |
+| **M1** | `MacBrewFormula("gdal")`, diag page, install consent | **PASS 2026-12-27** — **§10**; wizard **(S)**; install path **(R)** on installed keg | — |
+| **M2** | **kantone** reference **§4.0** | **ACCEPTED 2026-12-27** — **§4.0.1** **K-A–K-F** | — |
 | **M3** | Wizard E2E | New project → Build → Run **§4.3** GeoJSON **(R)** | — |
 | **M4** | Reuse | M3 then second project without `brew install` **(R)** T5 | — |
 | **M5** | Release docs | `README.macos.md`, index, honest platform claims | Tag pending product owner |
@@ -265,22 +292,20 @@ Record answers in this plan under **§10** when executed **(U)**.
 
 | ID | Topic | Resolve in |
 |----|--------|------------|
-| OQ1 | `pkg-config` vs hardcoded `-I/-L` for generated `.cbp` | **M1** / **M2** |
-| OQ2 | Post-build dylib copy vs pure rpath | **M2** Run |
-| OQ3 | Minimum GDAL version / formula alias (`gdal@3.x`) | **M1** `brew info` |
+| OQ1 | `pkg-config` vs hardcoded `-I/-L` for generated `.cbp` | **M1:** use **`opt/gdal`** prefix **`include`/`lib`** **(R)** **§10** — defer pkg-config to later if needed |
+| OQ2 | Post-build dylib copy vs pure rpath | **M2 ACCEPTED:** GUI **Run** OK without dylib staging **§4.0.1**; prefer strategy **A** for wizard **(P)** |
+| OQ3 | Minimum GDAL version / formula alias (`gdal@3.x`) | **M1:** **3.13.4** keg on ARM64 **(R)**; no alias required |
 | OQ4 | Boundary point expected stdout (GeoJSON **§4.3**) | **M3** with GEOS behavior |
-| OQ6 | M2 via live `kantone` `.cbp` vs temp copy for keg path refresh | Before **M2** **(R)** |
+| OQ6 | M2 via live `kantone` `.cbp` vs temp copy for keg path refresh | **(R)** **§4.0.1**: **Cellar** still valid; scratch uses **`opt/gdal/include`** |
 | OQ5 | Lock compiler to default **clang++** vs user compiler page | Product choice before **M3** |
 
 ---
 
 ## 10. Investigation log **(U)**
 
-*Empty until M1 executed on Apple Silicon.*
-
 | Date | Host | I1–I6 summary | M1/M2 status |
 |------|------|---------------|--------------|
-| — | — | — | — |
+| **2026-12-27** | Apple Silicon **arm64** | **M1:** gdal **3.13.4** **`opt/gdal`**; wizard probe **(S)**. **M2:** original **kantone** **`Gdal.cbp`**; GUI **Program console** Bern output **exit 0** **§4.0.1**; **`ogrinfo`** OpenFileGDB/**TLM_KANTONSGEBIET**; scratch **`/tmp/m2-gdal-kantone-mac`** batch build supplementary. | **M1–M2 ACCEPTED** |
 
 ---
 
@@ -303,6 +328,8 @@ Record answers in this plan under **§10** when executed **(U)**.
 | Wizard template files in tree | **Yes** **§3** |
 | Milestones M0–M5 | **Yes** **§7** |
 | M1 investigation checklist | **Yes** **§7.2** |
-| Implementation authorized | **No** — await M1 **(R)** pass + explicit go-ahead |
+| M1 **(R)** complete | **Yes** **§10** |
+| M2 **(R)** complete | **Yes** **§4.0.1** |
+| M3 wizard E2E **§4.3** | **Next** — on installed `.app` with current **`gdal/wizard.script`** mac branch |
 
-**Next step:** run **§7.2** + **§4.0** kantone **M2** on Apple Silicon, append **§10**, then authorize **M3** if **K-E** passes.
+**Next step:** **M3** — new **GDAL project** wizard → Build → Run **regions.geojson** demo **§4.3**.

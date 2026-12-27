@@ -15,6 +15,14 @@ GdalWinCompilerBin  <- _T("");
 GdalWinGdalDll      <- _T("libgdal-37.dll");
 GdalWinNeedsProvisioning <- false;
 
+// macOS Homebrew gdal (opt/gdal prefix)
+GdalMacPrefix     <- _T("");
+GdalMacInclude    <- _T("");
+GdalMacLib        <- _T("");
+GdalMacState      <- _T("");
+GdalMacAccess     <- _T("");
+GdalMacExecutable <- _T("");
+
 // Pinned W1 acquisition (see gdal/*.pin.txt)
 GdalPinSqliteUrl    <- _T("https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip");
 GdalPinSqliteSha256 <- _T("C3408626159420E3096FF78825648787EB92E3E1250ECBAE1EA096CFEB1FD782");
@@ -40,6 +48,26 @@ GdalPinGdalInstallLeaf <- _T("gdal-3.11.5");
 
 function BeginWizard()
 {
+    if (PLATFORM == PLATFORM_MAC)
+    {
+        local intro_msg = _("Welcome to the new GDAL project wizard!\n\n") +
+                          _("This wizard creates a console application that reads a GeoJSON map\n") +
+                          _("and reports which named regions contain each test point.\n\n") +
+                          _("On macOS, GDAL is provided through Homebrew (formula \"gdal\").\n") +
+                          _("That formula is large and can take a long time to install.\n\n") +
+                          _("When you're ready to proceed, please click \"Next\"...");
+
+        Wizard.AddInfoPage(_T("GdalIntro"), intro_msg);
+
+        local reason = GdalMacBlockReason();
+        if (!reason.IsEmpty())
+            Wizard.AddInfoPage(_T("GdalMacDiag"), GdalMacPageText(reason));
+
+        Wizard.AddProjectPathPage();
+        Wizard.AddCompilerPage(_T(""), _T("*"), true, true);
+        return;
+    }
+
     local intro_msg = _("Welcome to the new GDAL project wizard!\n\n") +
                       _("This wizard creates a console application that reads a GeoJSON map\n") +
                       _("and reports which named regions contain each test point.\n\n") +
@@ -70,6 +98,184 @@ function GdalReportField(report, key)
     if (nl == -1)
         return rest;
     return rest.Mid(0, nl);
+}
+
+function GdalMacClear()
+{
+    GdalMacPrefix = _T("");
+    GdalMacInclude = _T("");
+    GdalMacLib = _T("");
+}
+
+// Empty string: this prefix may be written into the project.
+function GdalMacPrefixDecision(prefix)
+{
+    GdalMacClear();
+    if (prefix.IsEmpty() || (prefix.Find(_T("/")) != 0))
+        return _("GDAL's prefix is not a directory. No project was created.");
+
+    local includeDir = prefix + _T("/include");
+    local libDir = prefix + _T("/lib");
+
+    if (!IO.FileExists(includeDir + wxFILE_SEP_PATH + _T("gdal.h")))
+        return _("GDAL was found, but include/gdal.h is not under ") + prefix + _(". No project was created.");
+    if (!IO.FileExists(includeDir + wxFILE_SEP_PATH + _T("gdal_priv.h")) &&
+        !IO.FileExists(includeDir + wxFILE_SEP_PATH + _T("ogrsf_frmts.h")))
+        return _("GDAL headers were not found under ") + prefix + _("/include. No project was created.");
+    if (!IO.FileExists(libDir + wxFILE_SEP_PATH + _T("libgdal.dylib")))
+        return _("GDAL was found, but libgdal.dylib is not under ") + prefix + _("/lib. No project was created.");
+
+    GdalMacPrefix = prefix;
+    GdalMacInclude = includeDir;
+    GdalMacLib = libDir;
+    return _T("");
+}
+
+function GdalMacBlockReason()
+{
+    local report = Wizard.MacBrewFormula(_T("gdal"));
+    GdalMacState = GdalReportField(report, _T("state"));
+    GdalMacAccess = GdalReportField(report, _T("access"));
+    GdalMacExecutable = GdalReportField(report, _T("executable"));
+    if (GdalMacState.Matches(_T("installed")))
+        return GdalMacPrefixDecision(GdalReportField(report, _T("prefix")));
+    GdalMacClear();
+    if (GdalMacState.Matches(_T("missing")))
+        return _("Homebrew reports that GDAL is not installed. This wizard will not create a project.");
+    if (GdalMacState.Matches(_T("brew_unavailable")))
+        return _("Homebrew could not be used. This wizard will not create a project.");
+    return _("Homebrew could not be asked about GDAL. This wizard will not create a project.");
+}
+
+function GdalMacPageText(reason)
+{
+    local text = _("Some project templates obtain libraries through Homebrew.\n") +
+                 _("Code::Blocks does not install Homebrew.\n\n");
+    if (GdalMacAccess.Matches(_T("works")))
+    {
+        text = text + _("Homebrew\n    Found: ") + GdalMacExecutable +
+               _("\n    Access from Code::Blocks: OK\n\n");
+    }
+    else if (GdalMacAccess.Matches(_T("present_unusable")))
+    {
+        text = text + _("Homebrew\n    Found: ") + GdalMacExecutable +
+               _("\n    Access from Code::Blocks: failed\n") +
+               _("That executable was left in place.\n\n");
+    }
+    else
+    {
+        text = text + _("Homebrew\n    Not detected\n\n");
+    }
+
+    if (GdalMacState.Matches(_T("missing")))
+        text = text + _("GDAL\n    Not installed\n\n");
+    else if (GdalMacAccess.Matches(_T("works")) && !reason.IsEmpty())
+        text = text + reason + _("\n\n");
+
+    text = text + _("No project is created from this page.\n");
+    if (GdalMacState.Matches(_T("missing")))
+        text = text + _("Press Next to install the gdal formula with Homebrew.\n") +
+                      _("Cancel on that dialog does not start the install.\n") +
+                      _("Use Cancel on this page to close the wizard.\n");
+    else if (GdalMacAccess.Matches(_T("works")))
+        text = text + _("Use Cancel to close the wizard.\n");
+    else
+        text = text + _("Press Next to choose an existing brew executable, or to open https://brew.sh.\n") +
+                      _("Use Cancel to close the wizard.\n");
+    return text;
+}
+
+function GdalMacConsiderBrew(path)
+{
+    if (path.IsEmpty())
+        return _T("");
+    local report = Wizard.MacBrewTry(path, true);
+    local access = GdalReportField(report, _T("access"));
+    if (access.Matches(_T("works")))
+    {
+        GetConfigManager().Write(_T("/macos/homebrew/executable"), path);
+        return _T("");
+    }
+    return _("That file did not pass brew --version, so it was not remembered.") +
+           _("\n\n") + GdalReportField(report, _T("executable")) +
+           _("\n") + GdalReportField(report, _T("version"));
+}
+
+function GdalMacOfferInstall()
+{
+    local explanation = _("This project needs GDAL.\n\n") +
+                        _("Code::Blocks will ask Homebrew to install the formula \"gdal\".\n") +
+                        _("The install can take a long time and needs network access.\n") +
+                        _("Nothing is installed until you choose Install GDAL using Homebrew.\n") +
+                        _("Cancel on this dialog does not start Homebrew.");
+    local report = Wizard.MacBrewInstall(_T("gdal"), explanation, _("Install GDAL using Homebrew"));
+    if (GdalReportField(report, _T("success")).Matches(_T("1")))
+    {
+        local reason = GdalMacBlockReason();
+        if (reason.IsEmpty())
+            return true;
+        ShowMessage(GdalMacPageText(reason));
+        return false;
+    }
+    if (GdalReportField(report, _T("password")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew asked for a password. The install was stopped and is not treated as successful. No project was created."));
+        return false;
+    }
+    if (GdalReportField(report, _T("cancelled")).Matches(_T("1")))
+    {
+        ShowMessage(_("The install was stopped. That does not undo files Homebrew may already have written. No project was created."));
+        return false;
+    }
+    if (GdalReportField(report, _T("launched")).Matches(_T("1")))
+    {
+        ShowError(_("Homebrew did not finish successfully. GDAL was not marked installed. No project was created.\n\n") +
+                  GdalReportField(report, _T("output")));
+    }
+    return false;
+}
+
+function OnLeave_GdalMacDiag(fwd)
+{
+    if (!fwd)
+        return true;
+    if (GdalMacBlockReason().IsEmpty())
+        return true;
+    if (!GdalMacAccess.Matches(_T("works")))
+    {
+        local choice = Wizard.MacBrewChoice(
+            _("Code::Blocks will not install Homebrew.\n\nChoose an existing brew executable, or open the Homebrew site."),
+            _("Help me find Homebrew"),
+            _("Installation instructions"));
+        if (choice == 1)
+        {
+            local picked = IO.SelectFile(_("Choose the brew executable"), _T(""), _("All files (*)|*"));
+            local rejected = GdalMacConsiderBrew(picked);
+            if (!rejected.IsEmpty())
+                ShowError(rejected);
+        }
+        else if (choice == 2)
+        {
+            wxLaunchDefaultBrowser(_T("https://brew.sh"), 0);
+        }
+        if (GdalMacBlockReason().IsEmpty())
+            return true;
+        return false;
+    }
+    if (GdalMacState.Matches(_T("missing")))
+        return GdalMacOfferInstall();
+    return false;
+}
+
+function GdalMacAllowForward()
+{
+    if (PLATFORM != PLATFORM_MAC)
+        return true;
+    local reason = GdalMacBlockReason();
+    if (reason.IsEmpty())
+        return true;
+    ShowError(reason);
+    return false;
 }
 
 function GdalWinClear()
@@ -734,7 +940,11 @@ function OnLeave_GdalWinPrerequisites(fwd)
 function OnLeave_ProjectPathPage(fwd)
 {
     if (fwd)
+    {
+        if (PLATFORM == PLATFORM_MAC)
+            return GdalMacAllowForward();
         return GdalWinAllowForward();
+    }
     return true;
 }
 
@@ -742,6 +952,9 @@ function OnLeave_CompilerPage(fwd)
 {
     if (!fwd)
         return true;
+
+    if (PLATFORM == PLATFORM_MAC)
+        return GdalMacAllowForward();
 
     local cr = GdalWinCompilerReason();
 
@@ -800,6 +1013,42 @@ function GetFilesDir()
 
 function SetupProject(project)
 {
+    if (PLATFORM == PLATFORM_MAC)
+    {
+        if (GdalMacPrefix.IsEmpty() || GdalMacInclude.IsEmpty() || GdalMacLib.IsEmpty())
+            return false;
+        if (!GdalMacBlockReason().IsEmpty())
+            return false;
+
+        project.AddIncludeDir(GdalMacInclude);
+        project.AddLibDir(GdalMacLib);
+        project.AddLinkLib(_T("gdal"));
+        project.AddCompilerOption(_T("-std=gnu++17"));
+        project.AddCompilerOption(_T("-fexceptions"));
+
+        WarningsOn(project, Wizard.GetCompilerID());
+
+        local target = project.GetBuildTarget(Wizard.GetDebugName());
+
+        if (!IsNull(target))
+        {
+            target.SetTargetType(ttConsoleOnly);
+            target.SetOutputFilename(Wizard.GetDebugOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+            DebugSymbolsOn(target, Wizard.GetCompilerID());
+        }
+
+        target = project.GetBuildTarget(Wizard.GetReleaseName());
+
+        if (!IsNull(target))
+        {
+            target.SetTargetType(ttConsoleOnly);
+            target.SetOutputFilename(Wizard.GetReleaseOutputDir() + Wizard.GetProjectName() + DOT_EXT_EXECUTABLE);
+            OptimizationsOn(target, Wizard.GetCompilerID());
+        }
+
+        return true;
+    }
+
     if (PLATFORM != PLATFORM_MSW)
         return false;
 
