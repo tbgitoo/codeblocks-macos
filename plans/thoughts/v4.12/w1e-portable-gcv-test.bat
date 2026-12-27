@@ -1,8 +1,8 @@
 @echo off
+rem Archived GDAL v4.12.1a Phase 3 harness ($(#gdal.*), $if post-build). Not part of the shipped wizard tree.
 setlocal EnableExtensions
-call "%~dp0cb-agent-paths.bat" || exit /b 1
-for %%I in ("%~dp0..\..\..\..\..\..") do set "REPO=%%~fI"
-if not exist "%REPO%\src\output33_64\codeblocks.exe" for %%I in ("%~dp0..\..\..\..\..\..\..") do set "REPO=%%~fI"
+for %%I in ("%~dp0..\..\..") do set "REPO=%%~fI"
+call "%REPO%\src\plugins\scriptedwizard\resources\gdal\maintainer\cb-agent-paths.bat" || exit /b 1
 
 set "TEST_ROOT=%CB_ROOT%\maintainer\gdal-gcv-portable-test"
 set "CB_EXE=%REPO%\src\output33_64\codeblocks.exe"
