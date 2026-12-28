@@ -12,5 +12,8 @@ if ! pgrep -f 'termux-x11 :1' >/dev/null; then
     sleep 5
 fi
 
+# Bring the Termux:X11 Android application to the foreground.
+am start -n com.termux.x11/.MainActivity
+
 # Launch Code::Blocks.
 exec codeblocks
