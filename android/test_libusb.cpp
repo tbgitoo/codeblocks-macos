@@ -142,6 +142,17 @@ int main()
     // USB-A3: Receive data from CDC-ACM interface
 
     std::cout << "\nUSB-A3: Claiming CDC data interface 1...\n";
+    
+    int active = libusb_kernel_driver_active(handle, 1);
+
+    std::cout << "Kernel driver status: ";
+
+    if (active == 1)
+        std::cout << "ACTIVE\n";
+    else if (active == 0)
+        std::cout << "NOT ACTIVE\n";
+    else
+        std::cout << libusb_error_name(active) << "\n";
 
     int claimResult = libusb_claim_interface(handle, 1);
 
