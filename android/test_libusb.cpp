@@ -186,14 +186,21 @@ int main()
                 3000
             );
 
-            if (rc == LIBUSB_SUCCESS && transferred > 0)
+            if (rc == LIBUSB_SUCCESS)
             {
-                std::cout.write(
-                    reinterpret_cast<char*>(buffer),
-                    transferred
-                );
+                if (transferred > 0)
+                {
+                    std::cout.write(
+                        reinterpret_cast<char*>(buffer),
+                        transferred
+                    );
 
-                std::cout.flush();
+                    std::cout.flush();
+                }
+                else
+                {
+                    std::cout << "Zero-length transfer\n";
+                }
             }
             else if (rc == LIBUSB_ERROR_TIMEOUT)
             {
