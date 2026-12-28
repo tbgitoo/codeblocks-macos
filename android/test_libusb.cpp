@@ -67,6 +67,49 @@ int main()
     libusb_device* device = libusb_get_device(handle);
 
     libusb_device_descriptor descriptor{};
+    
+    libusb_config_descriptor* config = nullptr;
+
+    int rc = libusb_get_active_config_descriptor(device, &config);
+
+    if (rc == LIBUSB_SUCCESS)
+    {
+        std::cout << "Interfaces: "
+                  << static_cast<int>(config->bNumInterfaces)
+                  << "\n";
+
+        for (int i = 0; i < config->bNumInterfaces; ++i)
+        {
+            const auto& iface = config->interface[i];
+
+            for (int a = 0; a < iface.num_altsetting; ++a)
+            {
+                const auto& alt = iface.altsetting[a];
+
+                std::cout << "Interface " << i
+                          << ", class 0x" << std::hex
+                          << static_cast<int>(alt.bInterfaceClass)
+                          << std::dec << "\n";
+
+                for (int e = 0; e < alt.bNumEndpoints; ++e)
+                {
+                    const auto& ep = alt.endpoint[e];
+
+                    std::cout << "  Endpoint 0x"
+                              << std::hex
+                              << static_cast<int>(ep.bEndpointAddress)
+                              << std::dec << "\n";
+                }
+            }
+        }
+
+        libusb_free_config_descriptor(config);
+    }
+    else
+    {
+        std::cerr << "Configuration read failed: "
+                  << libusb_error_name(rc) << "\n";
+    }
 
     result = libusb_get_device_descriptor(
         device,

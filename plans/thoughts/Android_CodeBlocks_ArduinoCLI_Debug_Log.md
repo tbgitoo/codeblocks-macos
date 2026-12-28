@@ -585,4 +585,51 @@ Arduino CLI (`arduino/arduino-cli`):
 *End of investigation report. No implementation authorized.*
 
 
+## Addendum: USB-A1 native libusb access confirmed (2026-12-28)
+
+### Priority decision
+Focus on USB communication in normal application mode first. The Circuit Playground Express can be programmed on a Mac for test firmware. Android BOSSA uploading, bootloader replacement, and Arduino CLI integration are deferred.
+
+### Known-good firmware
+The existing Code::Blocks wizard sketch was uploaded on the Mac. Its red LED animation works, and the Mac serial monitor receives "Hello World" about every two seconds. No firmware changes are needed for the next Android test.
+
+### Termux setup and proof
+- Termux libusb 1.0.30 for AArch64 installed; `dpkg -s libusb` confirmed installation.
+- The installed header declares `libusb_wrap_sys_device`; `nm -D $PREFIX/lib/libusb-1.0.so` confirmed that the library exports it.
+- A native C++ program was compiled in Termux using `clang++ main.cpp -o usbtest -lusb-1.0`.
+- Important order: enumerate, request permission, then launch the program. Permission is NOT assumed to be automatic during execution.
+
+```sh
+termux-usb -l
+termux-usb -r /dev/bus/usb/001/002
+termux-usb -E -e ./usbtest /dev/bus/usb/001/002
+```
+
+The device path is an example from this test and may change on reconnect. Android returned "Permission granted" after the explicit `-r` request. The final command then printed:
+
+```text
+Termux USB Test
+USB FD: 7
+Vendor ID: 0x239a
+Product ID: 0x8018
+USB configurations: 1
+```
+
+### Confirmed conclusions
+- `termux-usb` successfully passed an authorized USB device descriptor to a native AArch64 process without root.
+- Termux libusb 1.0.30 successfully used `libusb_wrap_sys_device()` on that descriptor and obtained the USB device descriptor.
+- VID 0x239a and PID 0x8018 match the expected Adafruit board identity in normal mode.
+- FD 7 is a runtime-assigned handle, not a constant. Never hard-code it.
+
+### Not yet proven
+- USB interface/endpoint types and CDC-ACM configuration.
+- Claiming interfaces, setting line state, or receiving serial data over USB.
+- Receiving the sketch's "Hello World" in Termux.
+- Android firmware uploading, BOSSA integration, or bootloader-mode communication.
+
+### Next bounded milestone: USB-A2
+Extend the native C++ test to enumerate USB interfaces and endpoint descriptors in normal mode, without changing the board firmware. After reviewing the result, implement a minimal read-only receiver for "Hello World" using the existing authorized USB connection. Keep all firmware writes, erases, bootloader replacement, and Arduino CLI changes out of scope.
+
+### Documentation note
+This addendum supersedes earlier statements that `libusb_wrap_sys_device` on Android/Termux was unverified. It is now verified for the tested descriptor-read operation, but not yet for USB data transfers.
 
