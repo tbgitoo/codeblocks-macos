@@ -138,6 +138,61 @@ int main()
         std::cerr << "Descriptor read failed: "
                   << libusb_error_name(result) << "\n";
     }
+    
+    // USB-A3: Receive data from CDC-ACM interface
+
+    std::cout << "\nUSB-A3: Claiming CDC data interface 1...\n";
+
+    int claimResult = libusb_claim_interface(handle, 1);
+
+    if (claimResult != LIBUSB_SUCCESS)
+    {
+        std::cerr << "Cannot claim interface 1: "
+                  << libusb_error_name(claimResult) << "\n";
+    }
+    else
+    {
+        std::cout << "Interface claimed successfully.\n";
+        std::cout << "Waiting for Hello World...\n";
+
+        unsigned char buffer[256];
+
+        for (int attempt = 0; attempt < 10; ++attempt)
+        {
+            int transferred = 0;
+
+            int rc = libusb_bulk_transfer(
+                handle,
+                0x83,
+                buffer,
+                sizeof(buffer),
+                &transferred,
+                3000
+            );
+
+            if (rc == LIBUSB_SUCCESS && transferred > 0)
+            {
+                std::cout.write(
+                    reinterpret_cast<char*>(buffer),
+                    transferred
+                );
+
+                std::cout.flush();
+            }
+            else if (rc == LIBUSB_ERROR_TIMEOUT)
+            {
+                std::cout << "Timeout, waiting...\n";
+            }
+            else
+            {
+                std::cerr << "USB transfer error: "
+                          << libusb_error_name(rc) << "\n";
+                break;
+            }
+        }
+
+        libusb_release_interface(handle, 1);
+    }
 
     // Clean up
     libusb_close(handle);

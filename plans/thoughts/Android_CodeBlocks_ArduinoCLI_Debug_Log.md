@@ -633,3 +633,41 @@ Extend the native C++ test to enumerate USB interfaces and endpoint descriptors 
 ### Documentation note
 This addendum supersedes earlier statements that `libusb_wrap_sys_device` on Android/Termux was unverified. It is now verified for the tested descriptor-read operation, but not yet for USB data transfers.
 
+## Addendum: USB-A2 CDC interface enumeration confirmed (2026-12-28)
+
+### Test context
+The Adafruit Circuit Playground Express runs the existing wizard sketch, which prints "Hello World" over USB serial approximately every two seconds. On the Android AArch64 tablet, Termux libusb 1.0.30 uses the authorized USB descriptor passed by termux-usb. The test source and executable are named test_libusb.cpp and test_libusb.
+
+### Reproducible commands
+```sh
+clang++ test_libusb.cpp -o test_libusb -lusb-1.0
+termux-usb -l
+termux-usb -r /dev/bus/usb/001/002
+termux-usb -E -e ./test_libusb /dev/bus/usb/001/002
+```
+The USB device path may change. Always use the current path returned by -l. Request permission with -r before execution.
+
+### Observed USB descriptors
+```text
+Interfaces: 2
+Interface 0, class 0x02
+  Endpoint 0x81
+Interface 1, class 0x0a
+  Endpoint 0x02
+  Endpoint 0x83
+```
+
+Interpretation:
+- Interface 0, class 0x02: CDC communications/control interface.
+- Interface 1, class 0x0a: CDC data interface.
+- Endpoint 0x81: device-to-host, likely CDC notification endpoint.
+- Endpoint 0x02: host-to-device, likely CDC data OUT endpoint.
+- Endpoint 0x83: device-to-host, likely CDC data IN endpoint.
+
+### Confirmed and pending
+CONFIRMED: Native libusb can inspect the board's active USB configuration through termux-usb without root. The descriptors are consistent with CDC-ACM serial communication in normal application mode.
+
+NOT YET VERIFIED: Interface claiming, endpoint transfer types, actual USB reads, DTR/control-line requirements, or receiving "Hello World" in Termux. No firmware changes, uploads, or bootloader operations were performed.
+
+### Next milestone: USB-A3
+Extend test_libusb.cpp to claim interface 1 and attempt a bounded bulk IN read from endpoint 0x83. If necessary, inspect endpoint attributes and investigate CDC DTR control before further tests. Preserve the existing sketch and keep all flash/bootloader operations out of scope.
