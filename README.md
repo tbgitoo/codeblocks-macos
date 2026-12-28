@@ -27,7 +27,14 @@ file that is not part of a Code::Blocks project, or the wizard updates in this
 tree. Building the 64-bit IDE from source is described in
 [README.windows.md](README.windows.md).
 
-## Linux users
+## Android
+
+For Android, no packaged app is released so far, but this Code::Block repo can be built and used on an Android device. The build is performed on the device, natively.
+
+Instructions are here: [README.android.md](README.android.md). 
+
+
+## Linux
 
 For a general Linux install, use the official Code::Blocks distribution:
 
