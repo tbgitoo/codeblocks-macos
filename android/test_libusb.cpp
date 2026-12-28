@@ -153,6 +153,11 @@ int main()
         std::cout << "NOT ACTIVE\n";
     else
         std::cout << libusb_error_name(active) << "\n";
+    
+    int rcDetach = libusb_set_auto_detach_kernel_driver(handle, 1);
+
+    std::cout << "Auto-detach setup: "
+              << libusb_error_name(rcDetach) << "\n";
 
     int claimResult = libusb_claim_interface(handle, 1);
 
