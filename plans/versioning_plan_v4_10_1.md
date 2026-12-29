@@ -1,6 +1,6 @@
 # Code::Blocks v4.10.1 — AVR project wizard on Windows
 
-**Status: PLANNING — W0 source investigation COMPLETE (2026-12-29) (S).** W1–W8 not started. No product implementation claimed. Index: [versioning_plan.md](versioning_plan.md).
+**Status: PLANNING — W0 ACCEPTED (source) 2026-12-29 (S).** **W1 ACCEPTED (U) 2026-12-29** — hook hygiene + Windows toolchain info page **(R)** PASS. **W2** implemented in tree **(U)** — acceptance **(R)**. **W2a** in sequence; **W2a–W8** not accepted. Index: [versioning_plan.md](versioning_plan.md).
 
 **W0 scope:** repository architecture record in **§W0** below. **(R)** GUI reproduction of hook leak and per-layout toolchain smoke on a maintainer Windows host are **W1 entry checks**, not blockers to accepting this W0 document.
 
@@ -49,6 +49,7 @@
 8. **Upload** (explicit user action) reuses **v4.4** infrastructure: **`AvrFirmwareUploadRunner`**, `arduino-cli upload` **G2** path, **PipedProcess**, **Arduino Upload** log, **`ArduinoUploadMonitorCoordinator`** — extend macOS-only implementation **(S)** `AvrFirmwareUploadRunner.cpp` to Windows **(P)**.
 9. **Serial Monitor:** `View → Arduino Serial Monitor` remains the single IDE facility **(S)** v4.10 §H; no duplicate port UI.
 10. **Scripted wizard hygiene:** eliminate **stale `OnLeave_ProjectPathPage`** handlers from other wizards (e.g. SFML) affecting AVR **(U)+(S)** — see **§C.6**.
+11. **Connected-board processor hints (**W2a**):** when **`arduino-cli`** can see exactly one suitable board, **preselect** the matching **`-mmcu=`** entry on the processor page **(P)** — see **§C.7**. Hints only; user may change the combobox.
 
 ### A.2 Non-goals
 
@@ -58,7 +59,8 @@
 | Redesign `main.c`, `fuse.c`, default templates | Same as v4.10. |
 | Arduino CLI as AVR **compiler** | AVR wizard builds with **avr-gcc** only. |
 | `arduino-cli compile` for AVR Project | Sketches vs ordinary C — **Arduino** wizard owns sketches. |
-| CPX / `arduino:samd` / Adafruit board coverage | v4.10A/B scope; upload FQBN map stays **Mega-class** unless expanded deliberately later. |
+| CPX / `arduino:samd` / Adafruit board coverage | v4.10A/B scope; **W2a** does not map non-AVR FQBNs to **`comboboxProc`**; upload FQBN map stays **Mega-class** unless expanded deliberately later. |
+| Replacing manual processor list / full board database | **W2a** reuses a **small FQBN → MCU** map for hints only **(§C.7)**. |
 | ISP / parallel programming / fuse programming on upload | v4.10 §G / §I. |
 | Bundling AVR toolchain in NSIS installer | v4.0 policy — no bundled compiler. |
 | **`WinSdkStage` / automatic WinAVR zip** | No Homebrew equivalent **(user)**; out of initial scope **(P)**. |
@@ -72,7 +74,7 @@ Three **product** statuses (orthogonal to milestone **PASS** / **FAIL** / **SKIP
 
 | Status | Meaning |
 |--------|---------|
-| **SOFTWARE COMPLETE** | **W1–W8** tier **A** (software) acceptance **PASS** on Windows. Tier **B** may be **SKIP** with explicit product decision. |
+| **SOFTWARE COMPLETE** | **W1–W8** (including **W2a**) tier **A** (software) acceptance **PASS** on Windows. Tier **B** may be **SKIP** with explicit product decision. |
 | **HARDWARE VALIDATED** | Tier **B** **PASS** on physical **Mega 2560–class** hardware: upload succeeds, firmware runs on MCU, Serial Monitor receives expected **9600** baud **TX** from `avr/files/main.c` demo. **SKIP is not PASS.** Successful CLI exit status or upload log text alone does **not** imply hardware validation. |
 | **RELEASED** | **SOFTWARE COMPLETE** (and hardware stance recorded) plus explicit release decision, tag reference, and `plans/versioning_plan.md` index update. |
 
@@ -265,6 +267,38 @@ Windows MCS51 wizard:
 
 **Reproduction procedure **(R)** (for maintainers): one Code::Blocks session; **File → New → Project → SFML** with compiler matching automatic path (so **`SFMLWinAuto = 1`**); advance to project path; **Cancel**; **AVR Project**; same path page → observe foreign error without W1 fix **(U)**.
 
+### C.7 Connected board → processor hints **(P)** — **W2a**
+
+**Problem **(U)+(S)****: Processor page default is combobox index **0** (**`at43usb320`**) or saved **`/avr_project_wizard/processor`** — plugging in an **Arduino Mega** does not change the selection **(U)**.
+
+**Approach **(P)****: Reuse **v4.4** board discovery (**`arduino-cli board list`**, JSON parsing) — same family as **`ArduinoDiscoverBoardsForWizard()`** **(S)** `arduino/wizard.script` and **W6** **`ExecuteArduinoBoardList`** — **not** AVR GCC detection and **not** `arduino-cli compile`.
+
+| Policy | Behaviour **(P)** |
+|--------|-------------------|
+| **CLI missing / not configured** | **No error**; skip hints; keep saved index or UI default. |
+| **Zero connected boards** | No change to combobox. |
+| **Exactly one** board with **known FQBN → MCU** map | **`Wizard.SetComboboxSelection(comboboxProc, …)`** to matching **`-mmcu=`** string (**(S)** `wizard.xrc` must list that item). |
+| **Multiple** boards | **Do not** auto-pick; optional status line (“N boards found — choose processor manually”). |
+| **Known FQBN, unknown MCU map** | No preselect; optional hint (“board detected; processor not mapped in this release”). |
+| **User override** | Preselect is a **hint** only; leaving the page still records user’s final choice. |
+
+**Initial FQBN → processor map **(P)** (hint + alignment with **W6** upload metadata):
+
+| FQBN **(P)** | **`-mmcu=`** / combobox |
+|--------------|-------------------------|
+| **`arduino:avr:mega`** | **`atmega2560`** |
+| **`arduino:avr:uno`** | **`atmega328p`** — hint only; **W6** upload still **Mega-only** until map expanded |
+
+**(OQ)** Additional AVR FQBNs (Nano, 32U4, …) — add only with matching **(S)** `wizard.xrc` entries + **(R)** smoke.
+
+**Wizard hook **(P)****: **`OnEnter_processorChoice`**: resolve **`arduino-cli`** from configured profile **(S)** (Arduino wizard / **`ResolveConfiguredArduinoCliExecutable`** pattern); run board list once per forward visit.
+
+**Cross-milestone **(P)****: When single-board preselect succeeds, stash **FQBN** for **W6** **`upload@fqbn`** if processor and upload map agree (e.g. Mega → **`arduino:avr:mega`**).
+
+**Platform **(P)****: **`PLATFORM_MSW`** in **v4.10.1**; macOS parity **(OQ)**.
+
+**Ordering:** After **W2** accepted; before **W3** recommended (MCU known before **Ext**/**`srec_cat`** gate).
+
 ---
 
 ## D. Compiler configuration architecture (Windows) **(P)**
@@ -275,16 +309,17 @@ Windows MCS51 wizard:
 2. **`Wizard.AutoDetectCompiler("avr-gcc")`** — `found`, `detected`, `master` **(S)** `wiz.cpp`.
 3. If fail: show explanation + optional **Open download / documentation** (URL **(E)** — WinAVR SourceForge archive vs MSYS2 package docs).
 4. **W2 levels L1–L4** on compiler page leave — **§C.3** (**L3** preprocess + **L4** minimal link; **L3 alone not proof**).
-5. **`srec_cat` probe** — **W3** on processor page (**§C.2**), not compiler page.
-6. **Preserve manual config** — same restore rule as v4.10 **M3** **(S)**.
+5. **Processor page enter — W2a** — optional **`arduino-cli board list`** hint → **`comboboxProc`** (**§C.7**); non-blocking if CLI missing.
+6. **`srec_cat` probe** — **W3** on processor page leave (**§C.2**), not compiler page.
+7. **Preserve manual config** — same restore rule as v4.10 **M3** **(S)**.
 
 ### D.2 Master path layout **(S)**
 
 Windows **`compiler_avr-gcc.xml`**: include `\<master\>\avr\include`, lib `\<master\>\avr\lib`, extra `\<master\>\utils\bin`. Master is directory above `avr-gcc` per existing search (often `C:\WinAVR` root or MSYS2 prefix).
 
-### D.3 `arduino-cli` profile (upload only)
+### D.3 `arduino-cli` profile (board hints + upload)
 
-Upload **M6** assumes user has configured **`arduino-cli`** compiler profile as in v4.4 **(S)**. AVR wizard may **probe** CLI availability when adding upload metadata and show a **post-creation hint** if missing — **not** block project creation for build-only workflow **(P)**.
+**W2a** and **W6** assume the user has configured the **`arduino-cli`** compiler profile as in v4.4 **(S)**. **W2a** uses CLI only for **`board list`** (optional hint); **W6** for upload. Missing CLI **must not** block AVR project creation **(P)** §**C.7**.
 
 ### D.4 Unrelated profiles
 
@@ -383,7 +418,7 @@ No regression to v4.10 macOS paths **(R)**.
 |-----------|-----------------------------|
 | Detect **`avr-gcc`** profile | **`AutoDetectCompiler`** + **L1–L4** **§C.3** (**W4** = full project) |
 | Detect **`srec_cat`** | Probe on PATH / next to toolchain **(E)** |
-| Detect **`arduino-cli`** (upload) | Reuse Arduino wizard detection helpers **(P)** optional shared script function **(OQ)** |
+| Detect **`arduino-cli`** (**W2a** board list + **W6** upload) | Reuse Arduino wizard detection / **`board list`** parsing **(P)** **§C.7**; optional shared script function **(OQ)** |
 | Install AVR GCC | **User** — wizard may open browser only |
 | Install SRecord | **User** |
 | Install **`arduino-cli`** | **User** — same as v4.4 |
@@ -497,7 +532,7 @@ File → New → Project → AVR Project
     |
     +-- Existing: Project path → Compiler (avr-gcc) → OnLeave L1–L4 [W2]
     |
-    +-- Processor page (unchanged UI)
+    +-- Processor page [W2a: optional CLI board hint → comboboxProc]
     |
     +-- SetupProject (unchanged templates & post-build)
     |       Extensions: windows_managed [W5/W6]; upload metadata Mega [W6]
@@ -531,7 +566,7 @@ Consolidated deliverables from Investigations 1–6 (detail in **§C.2–C.6**, 
 
 ## K. Milestone matrix
 
-Sequential: **do not start Wn+1 until Wn is accepted.**
+Sequential: **do not start the next milestone until the previous one is accepted.** Order: **… → W2 → W2a → W3 → … → W8**.
 
 ### W0 — Architectural investigation **ACCEPTED (source) 2026-12-29**
 
@@ -542,7 +577,7 @@ Sequential: **do not start Wn+1 until Wn is accepted.**
 | **Acceptance** | **PASS (S)** — investigations 1–6 documented with file references. |
 | **Deferred **(R)**** | Hook-leak GUI repro; WinAVR/MSYS2/CLI layout experiments on maintainer PC. |
 
-### W1 — Wizard shell + hook hygiene **(R)**
+### W1 — Wizard shell + hook hygiene **ACCEPTED (U) 2026-12-29**
 
 | Field | Content |
 |-------|---------|
@@ -560,15 +595,29 @@ Sequential: **do not start Wn+1 until Wn is accepted.**
 | **Reuse** | Transpose macOS gate; Windows **`NUL`** for **L3**; **L4** minimal link in temp dir **(P)** or **(E)** harness if Squirrel insufficient **§C.3**. |
 | **Files** | `avr/wizard.script`; **`compiler_avr-gcc.xml`** only if **(R)** MSYS2 layout fails. |
 | **Boundary** | No upload; **not** full wizard project build (**W4**). |
-| **Acceptance** | **§C.3** matrix **(R)** including **L4** (or documented **(E)** L4); **L3 pass alone ≠ W2 PASS**. |
+| **Implementation **(U)**** | **`AvrWinAllowForward`** on **`OnLeave_CompilerPage`** (`PLATFORM_MSW`): **L1–L4** **§C.3**; **`%TEMP%\\cb_avr_w2_smoke`** link smoke via **`IO.*`**; optional WinAVR SourceForge browser on L1 fail (no IDE download). |
+| **Acceptance** | **§C.3** matrix **(R)** including **L4**; **L3 pass alone ≠ W2 PASS**. |
+
+### W2a — Connected board → processor hints **(R)**
+
+| Field | Content |
+|-------|---------|
+| **Objective** | **§C.7** — when exactly one connected board maps to a known FQBN, preselect **`comboboxProc`** (**`-mmcu=`**); no block if CLI absent. |
+| **Reuse** | **`arduino-cli board list`** JSON parsing from **v4.4** Arduino wizard **(S)**; optional C++ **`arduino_cli_shared`** from plugin **(OQ)** vs Squirrel-only duplicate **(P)** minimize scope. |
+| **Files** | `avr/wizard.script` (**`OnEnter_processorChoice`**); optional static hint on processor page **(OQ)**. |
+| **Boundary** | **No** new compiler profile; **no** `arduino-cli compile`; **no** IDE CLI install; **no** SAMD/CPX MCU mapping; does not expand **W6** upload FQBN table beyond **(P)** initial map. |
+| **Depends on** | **W2** **PASS**. |
+| **Acceptance **(R)**** | Mega only, **COM** connected, CLI configured: processor shows **`atmega2560`** without manual scroll. Unplugged / no CLI: unchanged default or saved index. Two boards: **no** auto-preselect. User may change combobox after hint. Arduino sketch wizard regression **(R)**. |
+| **Acceptance **(R) optional**** | Uno → **`atmega328p`** when map entry shipped. |
 
 ### W3 — SRecord gate **(R)**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | **§C.2** — **`OnLeave_processorChoice`** conditional **`srec_cat`** gate. |
+| **Objective** | **§C.2** — **`OnLeave_processorChoice`** conditional **`srec_cat`** gate (runs after **W2a** hint on same page). |
 | **Reuse** | v4.10 §C.2 mode **A**; allow **Ext** off without SRecord. |
 | **Files** | `avr/wizard.script`, tooltip if needed. |
+| **Depends on** | **W2a** **PASS** (recommended order). |
 | **Acceptance** | Ext on + no **`srec_cat`** → block **(R)**; Ext off → allow **(R)**; tool runs when present **(R)**. |
 
 ### W4 — Build acceptance **(R)**
@@ -631,10 +680,11 @@ On Windows, a user can:
 1. Select **AVR Project** without cross-wizard script pollution **(W1)**.
 2. See clear prerequisites when AVR GCC or **`srec_cat`** is missing **(W2–W3)**.
 3. Obtain working **`avr-gcc`** without manual executable directory editing when tools are installed in detectable locations **(W2)**.
-4. Generate and **Build** default-template project **(W4)**.
-5. **Never** execute AVR firmware as native Windows **Run** target **(W5)**.
-6. **Upload** via explicit **Run** when CLI + board configured **(W6)**.
-7. Open **Arduino Serial Monitor** while AVR project is open **(W7)**.
+4. With one recognized board connected, see the matching processor preselected **(W2a)**; may still change it manually.
+5. Generate and **Build** default-template project **(W4)**.
+6. **Never** execute AVR firmware as native Windows **Run** target **(W5)**.
+7. **Upload** via explicit **Run** when CLI + board configured **(W6)**.
+8. Open **Arduino Serial Monitor** while AVR project is open **(W7)**.
 
 **Also verify **(R)**:** macOS v4.10 AVR regression; **Arduino** wizard regression; no fuse programming in upload path.
 
@@ -653,7 +703,7 @@ Record **PASS** / **FAIL** / **SKIP** separately:
 | File / area | Milestones |
 |-------------|------------|
 | `src/plugins/scriptedwizard/wiz.cpp` | W1 (optional `ClearWizState`) |
-| `src/plugins/scriptedwizard/resources/avr/wizard.script` | W1–W6 |
+| `src/plugins/scriptedwizard/resources/avr/wizard.script` | W1–W6 (incl. **W2a**) |
 | `src/plugins/scriptedwizard/resources/avr/wizard.xrc` | W1 |
 | `src/plugins/compilergcc/resources/compilers/compiler_avr-gcc.xml` | W2 **(E)** |
 | `src/plugins/compilergcc/avrfirmwarerunner.{h,cpp}` | W5 |
@@ -673,12 +723,14 @@ Record **PASS** / **FAIL** / **SKIP** separately:
 | Default project requires **`srec_cat`** (mode A) | **Locked** (v4.10 §C.2) |
 | No IDE toolchain download in v4.10.1 | **Locked** **(P)** |
 | Upload via Runner + Arduino plugin | **Locked** **(P)** |
-| Mega / `arduino:avr:mega` initial FQBN map | **Locked** **(P)** |
+| Mega / `arduino:avr:mega` initial FQBN map | **Locked** **(P)** for **W6** upload; **W2a** hints may also map **Uno** **(P)** without widening upload until explicit milestone |
+| W2a FQBN map expansion | **Open (OQ)** beyond Mega (+ optional Uno **(P)**) |
+| W2a Squirrel vs `arduino_cli_shared` | **Open (P)** — prefer reuse over duplicate JSON parser **(OQ)** |
 | Browser handoff URL(s) for AVR GCC / SRecord | **Open (E)** — pick at W2/W3 doc time |
 | `windows_managed` vs unified `avr/managed` | **Resolved (S)+(P)** — keep **`macos_managed`**; add **`windows_managed`**; extend **`ReadUploadMetadata`** **§G.4** |
 | W1 hook hygiene | **Resolved (S)+(P)** — **`ClearWizState` stub `OnLeave_ProjectPathPage`** (A); optional AVR no-op (B) **§C.6** |
 | G2 vs G1 on Windows | **G2 preferred (S)+(P)** — **`-i`** in tree; **(E)** §G.3 steps 1–3 before W6 tier **A**; G1 only if **(E)** proves G2 limitation |
-| W2 L4 in Squirrel | **(OQ)** — **(E)** maintainer L4 harness if **`IO.*`** insufficient **§C.3** |
+| W2 L4 in Squirrel | **Resolved (U)** — **`IO.CreateDirectory` / `WriteFileContents` / `Execute` / `RemoveFile`** in **`AvrWinSmokeCompileLink`** **§C.3** |
 | Serial **B** tier vs v4.4.1 Windows gate | **Open (OQ)** W7 |
 | MSYS2 master/include layout | **Open (R)** W2/W4 — may need XML or wizard messaging only if build fails |
 

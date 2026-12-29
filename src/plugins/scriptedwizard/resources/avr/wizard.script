@@ -31,6 +31,11 @@ AvrMacGccFormula      <- _T("osx-cross/avr/avr-gcc");
 AvrMacBinutilsFormula <- _T("osx-cross/avr/avr-binutils");
 AvrMacSrecordFormula  <- _T("srecord");
 
+// v4.10.1 W2 (Windows): validated master from AutoDetectCompiler (informational).
+AvrWinMaster              <- _T("");
+AvrWinBlockOfferBrowser   <- false;
+AvrWinToolchainPage       <- _T("https://sourceforge.net/projects/winavr/");
+
 ////////////////////////////////////////////////////////////////////////////////
 // macOS AVR toolchain detection and optional Homebrew acquisition
 ////////////////////////////////////////////////////////////////////////////////
@@ -385,7 +390,7 @@ function OnLeave_AvrToolchainMac(fwd)
     return AvrMacAllowForward();
 }
 
-// v4.10.1 W1 (Windows): informational toolchain page — blocking validation is W2.
+// v4.10.1 W1 (Windows): informational toolchain page; W2 blocks on the compiler page.
 function AvrWinGccExecutableForMaster(master)
 {
     if (master.IsEmpty())
@@ -443,6 +448,211 @@ function OnLeave_AvrToolchainWin(fwd)
     if (!fwd)
         return true;
     return true;
+}
+
+// v4.10.1 W2: resolve tool under master\bin or master root (WinAVR / MSYS2 layouts).
+function AvrWinToolExecutable(master, toolBase)
+{
+    if (master.IsEmpty() || toolBase.IsEmpty())
+        return _T("");
+
+    local inBin = master + _T("\\bin\\") + toolBase + _T(".exe");
+    if (IO.FileExists(inBin))
+        return inBin;
+
+    local inRoot = master + _T("\\") + toolBase + _T(".exe");
+    if (IO.FileExists(inRoot))
+        return inRoot;
+
+    return _T("");
+}
+
+// Empty when every W2 L2 binary exists under master.
+function AvrWinMissingTool(master)
+{
+    local required = [_T("avr-gcc"), _T("avr-g++"), _T("avr-objcopy"),
+                      _T("avr-objdump"), _T("avr-size")];
+    foreach (ri, tool in required)
+    {
+        if (AvrWinToolExecutable(master, tool).IsEmpty())
+            return tool + _T(".exe");
+    }
+    return _T("");
+}
+
+function AvrWinGetTempDir()
+{
+    if (PLATFORM != PLATFORM_MSW)
+        return _T("");
+
+    local raw = IO.ExecuteAndGetOutput(_T("cmd /c echo %TEMP%"));
+    return AvrTrimWhitespace(raw);
+}
+
+function AvrWinRemoveSmokeArtifacts(workDir)
+{
+    if (workDir.IsEmpty())
+        return;
+
+    local mainC = workDir + _T("\\main.c");
+    local mainO = workDir + _T("\\main.o");
+    local mainElf = workDir + _T("\\main.elf");
+
+    if (IO.FileExists(mainC))
+        IO.RemoveFile(mainC);
+    if (IO.FileExists(mainO))
+        IO.RemoveFile(mainO);
+    if (IO.FileExists(mainElf))
+        IO.RemoveFile(mainElf);
+    if (IO.DirectoryExists(workDir))
+        IO.RemoveDirectory(workDir);
+}
+
+function AvrWinSmokePreprocessGcc(gccExe)
+{
+    if (gccExe.IsEmpty())
+        return false;
+
+    local cmd = _T("\"") + gccExe + _T("\" -mmcu=atmega2560 -E -x c NUL");
+    return IO.Execute(cmd) == 0;
+}
+
+// L4: minimal compile/link in %TEMP%\\cb_avr_w2_smoke (never the user's project tree).
+function AvrWinSmokeCompileLink(master)
+{
+    local gccExe = AvrWinToolExecutable(master, _T("avr-gcc"));
+    if (gccExe.IsEmpty())
+        return _("The AVR GCC installation directory was detected, but avr-gcc.exe is not present there.");
+
+    local tempRoot = AvrWinGetTempDir();
+    if (tempRoot.IsEmpty())
+        return _("Could not resolve a temporary directory for the AVR toolchain link test.");
+
+    local workDir = tempRoot + _T("\\cb_avr_w2_smoke");
+    AvrWinRemoveSmokeArtifacts(workDir);
+    if (!IO.CreateDirectory(workDir, 0755))
+        return _("Could not create a temporary directory for the AVR toolchain link test.");
+
+    local mainC = workDir + _T("\\main.c");
+    local mainO = workDir + _T("\\main.o");
+    local mainElf = workDir + _T("\\main.elf");
+    local src = _T("int main(void) { return 0; }\n");
+
+    if (!IO.WriteFileContents(mainC, src))
+    {
+        AvrWinRemoveSmokeArtifacts(workDir);
+        return _("Could not write a temporary file for the AVR toolchain link test.");
+    }
+
+    local cmdCompile = _T("\"") + gccExe + _T("\" -mmcu=atmega2560 -c -o \"") + mainO +
+                       _T("\" \"") + mainC + _T("\"");
+    local compileCode = IO.Execute(cmdCompile);
+    if (compileCode != 0)
+    {
+        AvrWinRemoveSmokeArtifacts(workDir);
+        return _("AVR GCC was found, but a minimal compile test for atmega2560 failed.");
+    }
+
+    local cmdLink = _T("\"") + gccExe + _T("\" -mmcu=atmega2560 -o \"") + mainElf +
+                    _T("\" \"") + mainO + _T("\"");
+    local linkCode = IO.Execute(cmdLink);
+    local linked = linkCode == 0 && IO.FileExists(mainElf);
+
+    AvrWinRemoveSmokeArtifacts(workDir);
+
+    if (!linked)
+        return _("AVR GCC was found, but a minimal link test for atmega2560 failed.");
+
+    return _T("");
+}
+
+// Empty string: profile auto-detected and passed W2 L1–L4.
+function AvrWinCompilerBlockReason()
+{
+    AvrWinMaster = _T("");
+    AvrWinBlockOfferBrowser = false;
+
+    local compilerID = Wizard.GetCompilerID();
+    if (!GetCompilerFactory().CompilerInheritsFrom(compilerID, _T("avr*")))
+        return _("Please select the GNU GCC compiler for AVR.");
+
+    local profileID = _T("avr-gcc");
+    if (GetCompilerFactory().IsValidCompilerID(compilerID))
+        profileID = compilerID;
+
+    local detectReport = Wizard.AutoDetectCompiler(profileID);
+    local found    = AvrReportField(detectReport, _T("found"));
+    local detected = AvrReportField(detectReport, _T("detected"));
+    local master   = AvrReportField(detectReport, _T("master"));
+
+    if (!found.Matches(_T("1")))
+    {
+        AvrWinBlockOfferBrowser = true;
+        return _("The Code::Blocks GNU GCC compiler for AVR profile could not be found.");
+    }
+    if (!detected.Matches(_T("1")))
+    {
+        AvrWinBlockOfferBrowser = true;
+        return _("AVR GCC is available, but Code::Blocks could not auto-detect its installation directory.");
+    }
+    if (master.IsEmpty())
+    {
+        AvrWinBlockOfferBrowser = true;
+        return _("Code::Blocks detected AVR GCC, but returned an empty installation directory.");
+    }
+
+    local missing = AvrWinMissingTool(master);
+    if (!missing.IsEmpty())
+        return _("AVR GCC was found, but ") + missing + _(" is missing under the detected installation directory.");
+
+    local gccExe = AvrWinToolExecutable(master, _T("avr-gcc"));
+    if (!AvrWinSmokePreprocessGcc(gccExe))
+        return _("AVR GCC was found, but a preprocessing test for atmega2560 failed.");
+
+    local linkReason = AvrWinSmokeCompileLink(master);
+    if (!linkReason.IsEmpty())
+        return linkReason;
+
+    AvrWinMaster = master;
+    return _T("");
+}
+
+function AvrWinOfferToolchainHelp()
+{
+    local text = _("The GNU GCC Compiler for AVR toolchain is missing or could not be auto-detected.\n\n") +
+                 _("A working arduino-cli profile is not enough for this wizard: AVR firmware is built with avr-gcc, not the Arduino CLI compiler.\n\n") +
+                 _("Install WinAVR or MSYS2 AVR GCC, or point Settings → Compiler → GNU GCC Compiler for AVR at Arduino's avr-gcc under packages\\arduino\\tools\\avr-gcc (after installing the AVR board package).\n\n") +
+                 _("Code::Blocks does not download toolchains from the IDE.\n\n") +
+                 _("Yes opens the WinAVR project download page on SourceForge.\n") +
+                 _("No stays on this page without opening the browser.");
+
+    local choice = Message(text, _("AVR toolchain"), wxICON_QUESTION | wxYES_NO);
+    if (choice == wxID_YES)
+    {
+        if (!wxLaunchDefaultBrowser(AvrWinToolchainPage, 0))
+            ShowError(_("The WinAVR download page could not be opened.\n\n") + AvrWinToolchainPage);
+    }
+    return false;
+}
+
+function AvrWinAllowForward()
+{
+    if (!GetCompilerFactory().CompilerInheritsFrom(Wizard.GetCompilerID(), _T("avr*")))
+    {
+        ShowError(_("Please select the GNU GCC compiler for AVR on this page (not MinGW or Arduino CLI).") +
+                  _(" No project was created."));
+        return false;
+    }
+
+    local reason = AvrWinCompilerBlockReason();
+    if (reason.IsEmpty())
+        return true;
+
+    if (AvrWinBlockOfferBrowser)
+        return AvrWinOfferToolchainHelp();
+
+    ShowError(reason + _(" No project was created."));
+    return false;
 }
 
 function OnLeave_ProjectPathPage(fwd)
@@ -513,6 +723,8 @@ function OnLeave_CompilerPage(fwd)
 {
     if (!fwd)
         return true;
+    if (PLATFORM == PLATFORM_MSW)
+        return AvrWinAllowForward();
     if (PLATFORM != PLATFORM_MAC)
         return true;
 
@@ -553,7 +765,7 @@ function BeginWizard()
             Wizard.AddPage(_T("AvrToolchainMac"));
         else if (PLATFORM == PLATFORM_MSW)
             Wizard.AddPage(_T("AvrToolchainWin"));
-        Wizard.AddCompilerPage(_("GNU AVR GCC Compiler"), _T("avr*"), false, true);
+        Wizard.AddCompilerPage(_T("avr-gcc"), _T("avr*"), false, true);
         Wizard.AddPage(_T("processorChoice"));
         //Wizard.AddPage(_T("programmerChoice"));
     }
