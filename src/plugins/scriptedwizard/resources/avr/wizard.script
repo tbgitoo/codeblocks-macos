@@ -36,6 +36,9 @@ AvrWinMaster              <- _T("");
 AvrWinBlockOfferBrowser   <- false;
 AvrWinToolchainPage       <- _T("https://sourceforge.net/projects/winavr/");
 
+// v4.10.1 W2a (Windows): optional board hint + FQBN stash for W6 upload.
+AvrWinUploadFqbn          <- _T("");
+
 ////////////////////////////////////////////////////////////////////////////////
 // macOS AVR toolchain detection and optional Homebrew acquisition
 ////////////////////////////////////////////////////////////////////////////////
@@ -655,6 +658,290 @@ function AvrWinAllowForward()
     return false;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+// Windows W2a: connected board -> processor hint (arduino-cli board list)
+////////////////////////////////////////////////////////////////////////////////
+
+function AvrWinResolveCliExecutable(master)
+{
+    if (master.IsEmpty())
+        return _T("");
+
+    local program = _T("arduino-cli.exe");
+    local cand1 = master + _T("\\bin\\") + program;
+    if (IO.FileExists(cand1))
+        return cand1;
+
+    local cand2 = master + _T("\\") + program;
+    if (IO.FileExists(cand2))
+        return cand2;
+
+    return _T("");
+}
+
+function AvrWinArduinoCliExecutable()
+{
+    local report = Wizard.AutoDetectCompiler(_T("arduino-cli"));
+    if (!AvrReportField(report, _T("found")).Matches(_T("1")))
+        return _T("");
+    if (!AvrReportField(report, _T("detected")).Matches(_T("1")))
+        return _T("");
+
+    local master = AvrReportField(report, _T("master"));
+    if (master.IsEmpty())
+        return _T("");
+
+    return AvrWinResolveCliExecutable(master);
+}
+
+function AvrWinJsonExtractQuotedStringValue(json, key)
+{
+    if (json.IsEmpty())
+        return _T("");
+
+    local needle = _T("\"") + key + _T("\":");
+    local at = json.Find(needle);
+    if (at == -1)
+        return _T("");
+
+    local rest = json.Mid(at + needle.Length(), json.Length() - (at + needle.Length()));
+    while (rest.Length() > 0 &&
+          (rest.Left(1) == _T(" ") || rest.Left(1) == _T("\t") || rest.Left(1) == _T("\r") || rest.Left(1) == _T("\n")))
+        rest = rest.Mid(1, rest.Length() - 1);
+
+    if (rest.Left(1) != _T("\""))
+        return _T("");
+
+    rest = rest.Mid(1, rest.Length() - 1);
+    local out = _T("");
+    local escaped = false;
+
+    for (local i = 0; i < rest.Length(); i += 1)
+    {
+        local ch = rest.Mid(i, 1);
+        if (escaped)
+        {
+            out = out + ch;
+            escaped = false;
+            continue;
+        }
+        if (ch == _T("\\"))
+        {
+            escaped = true;
+            continue;
+        }
+        if (ch == _T("\""))
+            break;
+        out = out + ch;
+    }
+    return out;
+}
+
+function AvrWinJsonExtractObjectAt(json, startBraceIndex)
+{
+    if (startBraceIndex < 0 || startBraceIndex >= json.Length())
+        return _T("");
+
+    local depth = 0;
+    local in_string = false;
+    local escaped = false;
+
+    for (local i = startBraceIndex; i < json.Length(); i += 1)
+    {
+        local ch = json.Mid(i, 1);
+        if (in_string)
+        {
+            if (escaped)
+                escaped = false;
+            else if (ch == _T("\\"))
+                escaped = true;
+            else if (ch == _T("\""))
+                in_string = false;
+            continue;
+        }
+        if (ch == _T("\""))
+        {
+            in_string = true;
+            continue;
+        }
+        if (ch == _T("{"))
+            depth += 1;
+        else if (ch == _T("}"))
+        {
+            depth -= 1;
+            if (depth == 0)
+                return json.Mid(startBraceIndex, i - startBraceIndex + 1);
+        }
+    }
+    return _T("");
+}
+
+function AvrWinJsonExtractArrayAt(json, startBracketIndex)
+{
+    if (startBracketIndex < 0 || startBracketIndex >= json.Length())
+        return _T("");
+
+    local depth = 0;
+    local in_string = false;
+    local escaped = false;
+
+    for (local i = startBracketIndex; i < json.Length(); i += 1)
+    {
+        local ch = json.Mid(i, 1);
+        if (in_string)
+        {
+            if (escaped)
+                escaped = false;
+            else if (ch == _T("\\"))
+                escaped = true;
+            else if (ch == _T("\""))
+                in_string = false;
+            continue;
+        }
+        if (ch == _T("\""))
+        {
+            in_string = true;
+            continue;
+        }
+        if (ch == _T("["))
+            depth += 1;
+        else if (ch == _T("]"))
+        {
+            depth -= 1;
+            if (depth == 0)
+                return json.Mid(startBracketIndex, i - startBracketIndex + 1);
+        }
+    }
+    return _T("");
+}
+
+// Fills outFqbns with fqbn strings (one per matching_boards entry). Returns false on CLI/parse failure.
+function AvrWinCollectConnectedFqbns(cliExe, outFqbns)
+{
+    outFqbns.Clear();
+
+    if (cliExe.IsEmpty())
+        return false;
+
+    local cmd = _T("\"") + cliExe + _T("\" board list --format json");
+    local json = IO.ExecuteAndGetOutputAndError(cmd, true);
+    if (json.IsEmpty())
+        return false;
+
+    local dpArrayText = _T("");
+    local dpNeedle = _T("\"detected_ports\"");
+    local dpAt = json.Find(dpNeedle);
+    if (dpAt != -1)
+    {
+        local dpRest = json.Mid(dpAt + dpNeedle.Length(), json.Length() - (dpAt + dpNeedle.Length()));
+        local dpColonRel = dpRest.Find(_T(":"));
+        if (dpColonRel == -1)
+            return false;
+        dpRest = dpRest.Mid(dpColonRel + 1, dpRest.Length() - (dpColonRel + 1));
+        local dpBracketRel = dpRest.Find(_T("["));
+        if (dpBracketRel == -1)
+            return false;
+        local dpArrayStart = dpAt + dpNeedle.Length() + dpColonRel + 1 + dpBracketRel;
+        dpArrayText = AvrWinJsonExtractArrayAt(json, dpArrayStart);
+    }
+    else
+    {
+        local bracketAt = json.Find(_T("["));
+        if (bracketAt == -1)
+            return false;
+        dpArrayText = AvrWinJsonExtractArrayAt(json, bracketAt);
+    }
+
+    if (dpArrayText.IsEmpty())
+        return false;
+
+    local cursor = 0;
+    while (cursor < dpArrayText.Length())
+    {
+        local sub = dpArrayText.Mid(cursor, dpArrayText.Length() - cursor);
+        local objRel = sub.Find(_T("{"));
+        if (objRel == -1)
+            break;
+
+        local objStart = cursor + objRel;
+        local objText = AvrWinJsonExtractObjectAt(dpArrayText, objStart);
+        if (objText.IsEmpty())
+            break;
+
+        local mbNeedle = _T("\"matching_boards\":");
+        local mbAt = objText.Find(mbNeedle);
+        if (mbAt != -1)
+        {
+            local mbRest = objText.Mid(mbAt + mbNeedle.Length(), objText.Length() - (mbAt + mbNeedle.Length()));
+            local mbBracketRel = mbRest.Find(_T("["));
+            if (mbBracketRel != -1)
+            {
+                local mbArrayStart = mbAt + mbNeedle.Length() + mbBracketRel;
+                local mbArrayText = AvrWinJsonExtractArrayAt(objText, mbArrayStart);
+                if (!mbArrayText.IsEmpty())
+                {
+                    local bCursor = 0;
+                    while (bCursor < mbArrayText.Length())
+                    {
+                        local bSub = mbArrayText.Mid(bCursor, mbArrayText.Length() - bCursor);
+                        local bObjRel = bSub.Find(_T("{"));
+                        if (bObjRel == -1)
+                            break;
+
+                        local bObjStart = bCursor + bObjRel;
+                        local bObjText = AvrWinJsonExtractObjectAt(mbArrayText, bObjStart);
+                        if (bObjText.IsEmpty())
+                            break;
+
+                        local fqbn = AvrWinJsonExtractQuotedStringValue(bObjText, _T("fqbn"));
+                        if (!fqbn.IsEmpty())
+                            outFqbns.Add(fqbn, 1);
+
+                        bCursor = bObjStart + bObjText.Length();
+                    }
+                }
+            }
+        }
+
+        cursor = objStart + objText.Length();
+    }
+
+    return true;
+}
+
+function AvrWinFqbnToMcu(fqbn)
+{
+    if (fqbn.Matches(_T("arduino:avr:mega")))
+        return _T("atmega2560");
+    if (fqbn.Matches(_T("arduino:avr:uno")))
+        return _T("atmega328p");
+    return _T("");
+}
+
+function AvrWinApplyProcessorBoardHint()
+{
+    AvrWinUploadFqbn = _T("");
+
+    local cliExe = AvrWinArduinoCliExecutable();
+    if (cliExe.IsEmpty())
+        return;
+
+    local fqbns = ::wxArrayString();
+    if (!AvrWinCollectConnectedFqbns(cliExe, fqbns))
+        return;
+
+    if (fqbns.GetCount() != 1)
+        return;
+
+    local fqbn = fqbns.Item(0);
+    local mcu = AvrWinFqbnToMcu(fqbn);
+    if (mcu.IsEmpty())
+        return;
+
+    Wizard.SetComboboxValue(_T("comboboxProc"), mcu);
+    AvrWinUploadFqbn = fqbn;
+}
+
 function OnLeave_ProjectPathPage(fwd)
 {
     if (!fwd)
@@ -783,6 +1070,8 @@ function OnEnter_processorChoice(fwd)
     if (fwd)
     {
         Wizard.SetComboboxSelection(_T("comboboxProc"), ConfigManager.Read(_T("/avr_project_wizard/processor"), 0));
+        if (PLATFORM == PLATFORM_MSW)
+            AvrWinApplyProcessorBoardHint();
     }
     return true;
 }

@@ -1,6 +1,6 @@
 # Code::Blocks v4.10.1 — AVR project wizard on Windows
 
-**Status: PLANNING — W0 ACCEPTED (source) 2026-12-29 (S).** **W1 ACCEPTED (U) 2026-12-29** — hook hygiene + Windows toolchain info page **(R)** PASS. **W2** implemented in tree **(U)** — acceptance **(R)**. **W2a** in sequence; **W2a–W8** not accepted. Index: [versioning_plan.md](versioning_plan.md).
+**Status: PLANNING — W0 ACCEPTED (source) 2026-12-29 (S).** **W1 ACCEPTED (U) 2026-12-29** — hook hygiene + Windows toolchain info page **(R)** PASS. **W2** implemented in tree **(U)** — acceptance **(R)**. **W2a** implemented in tree **(U)** — acceptance **(R)**. **W3–W8** not accepted. Index: [versioning_plan.md](versioning_plan.md).
 
 **W0 scope:** repository architecture record in **§W0** below. **(R)** GUI reproduction of hook leak and per-layout toolchain smoke on a maintainer Windows host are **W1 entry checks**, not blockers to accepting this W0 document.
 
@@ -605,6 +605,7 @@ Sequential: **do not start the next milestone until the previous one is accepted
 | **Objective** | **§C.7** — when exactly one connected board maps to a known FQBN, preselect **`comboboxProc`** (**`-mmcu=`**); no block if CLI absent. |
 | **Reuse** | **`arduino-cli board list`** JSON parsing from **v4.4** Arduino wizard **(S)**; optional C++ **`arduino_cli_shared`** from plugin **(OQ)** vs Squirrel-only duplicate **(P)** minimize scope. |
 | **Files** | `avr/wizard.script` (**`OnEnter_processorChoice`**); optional static hint on processor page **(OQ)**. |
+| **Implementation **(U)**** | **`AvrWinApplyProcessorBoardHint`** — silent **`AutoDetectCompiler("arduino-cli")`**, JSON parse, FQBN map **`arduino:avr:mega`→`atmega2560`**, **`arduino:avr:uno`→`atmega328p`**; stashes **`AvrWinUploadFqbn`** for **W6**. |
 | **Boundary** | **No** new compiler profile; **no** `arduino-cli compile`; **no** IDE CLI install; **no** SAMD/CPX MCU mapping; does not expand **W6** upload FQBN table beyond **(P)** initial map. |
 | **Depends on** | **W2** **PASS**. |
 | **Acceptance **(R)**** | Mega only, **COM** connected, CLI configured: processor shows **`atmega2560`** without manual scroll. Unplugged / no CLI: unchanged default or saved index. Two boards: **no** auto-preselect. User may change combobox after hint. Arduino sketch wizard regression **(R)**. |
