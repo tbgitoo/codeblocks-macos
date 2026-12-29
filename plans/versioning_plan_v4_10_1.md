@@ -1,6 +1,6 @@
 # Code::Blocks v4.10.1 — AVR project wizard on Windows
 
-**Status: PLANNING — W0 ACCEPTED (source) 2026-12-29 (S).** **W1 ACCEPTED (U) 2026-12-29** — hook hygiene + Windows toolchain info page **(R)** PASS. **W2** implemented in tree **(U)** — acceptance **(R)**. **W2a** implemented in tree **(U)** — acceptance **(R)**. **W3–W8** not accepted. Index: [versioning_plan.md](versioning_plan.md).
+**Status: PLANNING — W0 ACCEPTED (source) 2026-12-29 (S).** **W1 ACCEPTED (U) 2026-12-29** — hook hygiene + Windows toolchain info page **(R)** PASS. **W2 ACCEPTED (U) 2026-12-29** — compiler validation L3/L4 smoke **(R)** PASS. **W2a ACCEPTED (U) 2026-12-29** — connected-board → processor hint **(R)** PASS. **W3–W8** not accepted. Index: [versioning_plan.md](versioning_plan.md).
 
 **W0 scope:** repository architecture record in **§W0** below. **(R)** GUI reproduction of hook leak and per-layout toolchain smoke on a maintainer Windows host are **W1 entry checks**, not blockers to accepting this W0 document.
 
@@ -587,18 +587,18 @@ Sequential: **do not start the next milestone until the previous one is accepted
 | **Boundary** | No Runner changes. |
 | **Acceptance** | **§C.6** regression matrix **PASS** **(R)**; toolchain page status **(R)**. |
 
-### W2 — Compiler auto-detect + validation **(R)**
+### W2 — Compiler auto-detect + validation **ACCEPTED (U) 2026-12-29**
 
 | Field | Content |
 |-------|---------|
-| **Objective** | **`OnLeave_CompilerPage`** (Windows): **§C.3** **L1–L4** using **`master`**-qualified tools; optional browser handoff **(E)** URL. |
+| **Objective** | **`OnLeave_CompilerPage`** (Windows): **§C.3** **L1–L4** using **`master`**-qualified tools for **W2 acceptance validation** (temporary); **W3 removes L3/L4 executable-smoke** from the normal wizard flow. |
 | **Reuse** | Transpose macOS gate; Windows **`NUL`** for **L3**; **L4** minimal link in temp dir **(P)** or **(E)** harness if Squirrel insufficient **§C.3**. |
 | **Files** | `avr/wizard.script`; **`compiler_avr-gcc.xml`** only if **(R)** MSYS2 layout fails. |
 | **Boundary** | No upload; **not** full wizard project build (**W4**). |
-| **Implementation **(U)**** | **`AvrWinAllowForward`** on **`OnLeave_CompilerPage`** (`PLATFORM_MSW`): **L1–L4** **§C.3**; **`%TEMP%\\cb_avr_w2_smoke`** link smoke via **`IO.*`**; optional WinAVR SourceForge browser on L1 fail (no IDE download). |
+| **Implementation **(U)**** | **`AvrWinAllowForward`** on **`OnLeave_CompilerPage`** (`PLATFORM_MSW`): **L1–L4** **§C.3**; **`%TEMP%\\cb_avr_w2_smoke`** link smoke via **`IO.*`** (W2 acceptance); optional WinAVR SourceForge browser on L1 fail (no IDE download). |
 | **Acceptance** | **§C.3** matrix **(R)** including **L4**; **L3 pass alone ≠ W2 PASS**. |
 
-### W2a — Connected board → processor hints **(R)**
+### W2a — Connected board → processor hints **ACCEPTED (U) 2026-12-29**
 
 | Field | Content |
 |-------|---------|
@@ -615,7 +615,7 @@ Sequential: **do not start the next milestone until the previous one is accepted
 
 | Field | Content |
 |-------|---------|
-| **Objective** | **§C.2** — **`OnLeave_processorChoice`** conditional **`srec_cat`** gate (runs after **W2a** hint on same page). |
+| **Objective** | **§C.2** — **`OnLeave_processorChoice`** conditional **`srec_cat`** gate (runs after **W2a** hint on same page). Also remove the W2 executable-smoke calls used for **L3 (preprocess)** and **L4 (compile/link)** from the normal wizard flow to avoid permission warnings during routine use. |
 | **Reuse** | v4.10 §C.2 mode **A**; allow **Ext** off without SRecord. |
 | **Files** | `avr/wizard.script`, tooltip if needed. |
 | **Depends on** | **W2a** **PASS** (recommended order). |
