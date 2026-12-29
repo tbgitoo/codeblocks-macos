@@ -385,6 +385,73 @@ function OnLeave_AvrToolchainMac(fwd)
     return AvrMacAllowForward();
 }
 
+// v4.10.1 W1 (Windows): informational toolchain page — blocking validation is W2.
+function AvrWinGccExecutableForMaster(master)
+{
+    if (master.IsEmpty())
+        return _T("");
+
+    if (PLATFORM == PLATFORM_MSW)
+    {
+        if (IO.FileExists(master + _T("\\bin\\avr-gcc.exe")))
+            return master + _T("\\bin\\avr-gcc.exe");
+        if (IO.FileExists(master + _T("\\avr-gcc.exe")))
+            return master + _T("\\avr-gcc.exe");
+    }
+    return _T("");
+}
+
+function AvrWinRefreshStatus()
+{
+    local report = Wizard.AutoDetectCompiler(_T("avr-gcc"));
+    local found    = AvrReportField(report, _T("found"));
+    local detected = AvrReportField(report, _T("detected"));
+    local master   = AvrReportField(report, _T("master"));
+
+    local text = _("Windows AVR toolchain check (informational).\n\n") +
+                 _("Code::Blocks does not download or install WinAVR, MSYS2, or Arduino toolchains.\n") +
+                 _("Install a GNU AVR GCC toolchain yourself, then use Settings → Compiler if auto-detection fails.\n\n");
+
+    if (!found.Matches(_T("1")))
+        text = text + _("Status: the GNU GCC Compiler for AVR profile is not available in Code::Blocks.");
+    else if (!detected.Matches(_T("1")) || master.IsEmpty())
+        text = text + _("Status: avr-gcc was not auto-detected into a compiler installation directory.");
+    else
+    {
+        text = text + _("Auto-detected installation directory (master):\n") + master + _T("\n\n");
+        local gccExe = AvrWinGccExecutableForMaster(master);
+        if (gccExe.IsEmpty())
+            text = text + _("avr-gcc.exe was not found under that directory.");
+        else
+            text = text + _("avr-gcc.exe:\n") + gccExe;
+        text = text + _T("\n\n") +
+                _("The next pages still require a working avr-gcc profile and (for default fuse files) srec_cat on PATH.");
+    }
+
+    Wizard.SetTextControlValue(_T("statAvrToolchainWinStatus"), text);
+}
+
+function OnEnter_AvrToolchainWin(fwd)
+{
+    if (fwd && PLATFORM == PLATFORM_MSW)
+        AvrWinRefreshStatus();
+    return true;
+}
+
+function OnLeave_AvrToolchainWin(fwd)
+{
+    if (!fwd)
+        return true;
+    return true;
+}
+
+function OnLeave_ProjectPathPage(fwd)
+{
+    if (!fwd)
+        return true;
+    return true;
+}
+
 function AvrMacGccExecutableForMaster(master)
 {
     if (master.IsEmpty())
@@ -472,12 +539,20 @@ function BeginWizard()
                         _("The compiler page then auto-detects the GNU GCC for AVR profile before you choose the MCU.\n") +
                         _("Code::Blocks does not install Homebrew and only changes your system after you confirm each step.\n\n");
         }
+        else if (PLATFORM == PLATFORM_MSW)
+        {
+            intro_msg = intro_msg +
+                        _("On Windows, the wizard reports whether the GNU GCC for AVR profile can see avr-gcc.\n") +
+                        _("You must install the toolchain yourself (for example WinAVR or MSYS2); Code::Blocks does not install it.\n\n");
+        }
         intro_msg = intro_msg + _("When you're ready to proceed, please click \"Next\"...");
 
         Wizard.AddInfoPage(_T("AtmelAVRIntro"), intro_msg);
         Wizard.AddProjectPathPage();
         if (PLATFORM == PLATFORM_MAC)
             Wizard.AddPage(_T("AvrToolchainMac"));
+        else if (PLATFORM == PLATFORM_MSW)
+            Wizard.AddPage(_T("AvrToolchainWin"));
         Wizard.AddCompilerPage(_("GNU AVR GCC Compiler"), _T("avr*"), false, true);
         Wizard.AddPage(_T("processorChoice"));
         //Wizard.AddPage(_T("programmerChoice"));

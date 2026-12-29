@@ -265,7 +265,8 @@ CompileTargetBase* Wiz::Launch(int index, wxString* pFilename)
                                                     "function CreateFiles(){return _T(\"\");};\n"
                                                     "function GetFilesDir(){return _T(\"\");};\n"
                                                     "function GetGeneratedFile(index){return _T(\"\");};\n"
-                                                    "function GetTargetName() { return _T(\"\"); }\n");
+                                                    "function GetTargetName() { return _T(\"\"); }\n"
+                                                    "function OnLeave_ProjectPathPage(fwd){ if(!fwd)return true; return true; }\n");
     scriptMgr->LoadBuffer(clearout_wizscripts, "ClearWizState");
 
     // early check: build target wizards need an active project

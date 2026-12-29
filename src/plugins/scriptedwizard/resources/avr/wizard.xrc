@@ -466,4 +466,17 @@
 			</object>
 		</object>
 	</object>
+	<object class="wxPanel" name="AvrToolchainWin">
+		<object class="wxBoxSizer">
+			<orient>wxVERTICAL</orient>
+			<object class="sizeritem">
+				<object class="wxStaticText" name="statAvrToolchainWinStatus">
+					<label>Checking the GNU GCC Compiler for AVR toolchain on this PC...</label>
+				</object>
+				<flag>wxALL|wxEXPAND</flag>
+				<border>8</border>
+				<option>1</option>
+			</object>
+		</object>
+	</object>
 </resource>
