@@ -1,0 +1,1037 @@
+# Android Arduino Wizard v5.0
+
+## Executive summary
+Goal: enable a native Code::Blocks build on Android ARM64 (Termux + Termux:X11 + XFCE) to run the existing Arduino project wizard and its Arduino Serial Monitor integration against a native Android/Termux toolchain and USB->PTY bridge.
+
+This plan focuses on making the existing architecture work end-to-end:
+
+1. Wizard generates an Arduino-managed project with `sketch.yaml` (`default_fqbn`) and a build target that runs `arduino-cli compile`.
+2. Upload uses the existing Arduino Runner workflow (`arduino-cli upload`).
+3. Serial Monitor uses the existing Arduino Serial Monitor pane which currently runs `arduino-cli monitor` as a subprocess and populates its port list from `arduino-cli board list --format json`.
+4. PTY bridging must be preserved (no replacement of the working bridge), while Arduino discovery may need Android-aware adjustments to surface `/dev/pts/N` ports.
+
+This plan is implementation-oriented: each milestone includes concrete implementation tasks and concrete validation commands (or explicit `TO VERIFY` markers where terminal syntax is not yet established).
+
+## Objective and final acceptance criteria
+Final acceptance criteria (milestone-gated):
+
+1. `arduino-cli board list --format json` initializes on Android without builtin tool flavor/download errors.
+2. Code::Blocks can build a Circuit Playground Express sketch using the wizard-generated `sketch.yaml`.
+3. Code::Blocks can upload a sketch through the existing bootloader tooling (safety gates before first firmware write).
+4. Code::Blocks Arduino Serial Monitor connects to the active USB->PTY bridge PTY and receives:
+   - periodic `Hello World`
+   - `ping` (lowercase + LF) -> `pong`
+5. PTY numbering remains dynamic; the system must not hard-code `/dev/pts/0`.
+
+Non-goals for this plan:
+- Bootloader replacement is explicitly out of scope.
+- Replacing Arduino CLI with a Code::Blocks-specific serial stack is out of scope.
+
+## WIZARD BOARD SELECTION: PRESERVE UNO FALLBACK
+
+The existing Arduino Wizard does not require a physically connected board to create a project.
+When no board is detected, the wizard intentionally falls back to Arduino Uno settings.
+This behavior must be preserved on Android.
+
+Inspect the existing implementation in:
+- `src/plugins/scriptedwizard/resources/arduino/wizard.script`
+and relevant helper functions.
+
+Clarifications for this v5.0 plan:
+1. A connected physical board is not required to create an Arduino project.
+2. When no board is detected, preserve the existing Arduino Uno default/fallback behavior.
+3. Do not automatically select Circuit Playground Express merely because Android is the host.
+4. When the Circuit Playground Express is detected and selected, use its correct FQBN:
+   - `adafruit:samd:adafruit_circuitplayground_m0`
+5. Preserve existing macOS and Windows wizard behavior.
+6. Do not redesign the wizard's board selection UI unless a concrete Android compatibility issue demonstrates that a change is necessary.
+
+Important distinction:
+“No physical board detected” and “Arduino CLI initialization failed” are not equivalent conditions.
+The plan must specify how these conditions are distinguished during validation:
+- “No physical board detected”: wizard can proceed with Uno fallback without surfacing an Arduino CLI initialization failure.
+- “Arduino CLI initialization failed”: wizard must surface the CLI initialization failure distinctly (and must not silently hide it behind the Uno fallback).
+
+## Existing verified baseline to preserve
+
+### Native Code::Blocks
+- Code::Blocks runs natively on Android ARM64.
+- Environment: Termux, Termux:X11, XFCE, GTK3, native Clang.
+- Verified: GUI startup, C++ editing, compilation, execution, and integrated Build and Run.
+
+### Arduino CLI (tablet)
+- Tablet binary runs but fails initialization due to builtin tool flavor matching for `GOOS=android`.
+- Verified observed failure:
+  - `no versions available for the current OS` for builtin tools including `serial-monitor`, `serial-discovery`, `mdns-discovery`, etc.
+  - consequence: missing `packages/builtin/tools` directory under the CLI data dir.
+
+### USB communication and PTY bridge
+- Working USB->PTY bridge exists (Termux:USB access via Termux:API; a POSIX PTY created by the bridge).
+- Verified bidirectional comms via PTY:
+  - Board -> PTY: `Hello World`
+  - PTY -> Board: `ping\n`
+  - Board -> PTY: `pong\n`
+- The working bridge must be preserved.
+
+### Remote access
+- SSH commands can be executed via `ssh android-tablet ...`.
+
+## Current architecture (what exists in the repository)
+
+### Wizard: Arduino project scaffolding and CLI integration
+Primary wizard code:
+- `src/plugins/scriptedwizard/resources/arduino/wizard.script`
+
+Wizard responsibilities and verified mechanics:
+- Board discovery UI uses:
+  - `arduino-cli board list --format json`
+  - function: `ArduinoDiscoverBoardsForWizard()`
+  - JSON parsing looks for `detected_ports` and `matching_boards[].fqbn` (candidates).
+- Project generation:
+  - `GetGeneratedFile(1)` writes `sketch.yaml` with `default_fqbn: <ArduinoSelectedFqbn>`.
+- Build command:
+  - `SetupProject()` sets build target command to:
+    - `arduino-cli compile --build-path build --libraries libraries`
+
+CPX-specific template selection is present in the wizard:
+- `GetGeneratedFile(0)` selects `files-template-cpx-neopixel` when `ArduinoSelectedFqbn == ArduinoCpxFqbn`.
+
+Note: this plan assumes CPX template output is already correct for the current v5.0 branch; if it is not, M1/M2/M5 will reveal it quickly during validation.
+
+### Code::Blocks Arduino plugin: Serial Monitor
+Primary Serial Monitor code:
+- `src/plugins/arduino/ArduinoSerialMonitorPane.cpp` / `.h`
+- `src/plugins/arduino/ArduinoSerialMonitorSession.cpp` / `.h`
+- `src/plugins/arduino/ArduinoMonitorProcess.cpp` / `.h`
+- `src/plugins/arduino/arduino_cli_shared.cpp` / `.h`
+
+Verified behavior:
+1. Port dropdown is populated from `arduino-cli board list --format json`:
+   - function: `ExecuteArduinoBoardList()` runs `arduino-cli board list --format json`
+   - function: `CollectSerialPortsFromBoardListJson()` parses `detected_ports[].port.address`
+2. Monitor connection currently starts Arduino CLI monitor as a subprocess:
+   - non-Windows command constructed in `ArduinoSerialMonitorSession::Connect()`:
+     - `"<arduino-cli>" monitor -p "<port>" -c baudrate=<baud> -q`
+   - there is no explicit `--protocol serial` and no explicit `--fqbn` passed by the monitor command today.
+
+### Code::Blocks Arduino plugin: Build/Upload
+Primary Runner code:
+- `src/plugins/arduino/ArduinoRunner.cpp` / `.h`
+
+Verified behavior:
+1. Runner reads project `sketch.yaml` `default_fqbn`:
+   - helper: `ReadSketchDefaultFqbn()` (in `arduino_cli_shared.cpp`)
+2. Runner runs `arduino-cli board list --format json` and matches `default_fqbn` to `matching_boards[].fqbn`.
+3. Upload command constructed by Runner:
+   - `arduino-cli upload --input-dir "<artifactDir>" -p "<port>"`
+   - the port is derived from `detected_ports[].port.address`
+   - the FQBN is expected to come from the project/build context (wizard-generated files).
+
+### Android scripts in the repository
+- `android/launch-codeblocks.sh` starts Termux:X11 (`termux-x11 :1 ...`) and launches Code::Blocks.
+- `android/test_USB_com_Adafruit.cpp` tests Termux USB->libusb using `TERMUX_USB_FD` and prints USB descriptor and bulk transfer behavior.
+
+### Previous v4.x Arduino wizard and serial monitor plans referenced
+- `plans/versioning_plan_v4_10A.md`: CPX in Arduino project wizard (macOS) and wizard policy.
+- `plans/versioning_plan_v4_10B.md`: CPX in Arduino project wizard (Windows) and behavior parity expectations.
+- `plans/versioning_plan_v4_4.md`: Arduino wizard + CLI integration (Arduino build path).
+- `plans/versioning_plan_v4_4_1.md`: Arduino Serial Monitor standalone facility details (dockable UI + monitor subprocess design).
+
+## Target architecture (what to implement)
+
+### Android-aware compatibility strategy
+1. Fix Arduino CLI builtin tool compatibility for `GOOS=android` so initialization works:
+   - ensure builtin tool selection (flavor matching) can resolve tool artifacts for Android hosts.
+   - do not assume Linux binaries are runnable on Termux/Android without evidence (see M1 unknowns).
+2. Make Serial Monitor robust against board discovery limitations:
+   - Serial Monitor should be able to connect using explicit PTY paths even if discovery does not list `/dev/pts/*`.
+   - Prefer bypassing discovery for monitor open by using `arduino-cli monitor` flags that avoid `board list` when possible (`--protocol serial` and possibly `--fqbn` if needed).
+3. After monitor connects by explicit PTY, enhance discovery so `/dev/pts/N` created by the bridge is listed in the dropdown without listing arbitrary terminal PTYs:
+   - use an Android-specific discovery extension or an explicit bridge registration mechanism.
+
+## Confirmed blockers
+
+### Blocker B1: Arduino CLI builtin tool initialization fails on GOOS=android
+Evidence (tablet):
+- `arduino-cli board list --format json` returns warnings:
+  - `Error downloading builtin:<tool>@<ver>: no versions available for the current OS`
+- Consequences:
+  - missing `packages/builtin/tools` directory
+  - `discovery builtin:<tool> not installed`
+
+### Blocker B2: Serial discovery is USB-oriented; PTY-only exposure may not be discoverable
+Evidence from upstream tool behavior (code inspection, not yet executed on Android here):
+- Arduino builtin `serial-discovery` uses a USB-focused filter and port name regex that does not include `pts/*`.
+
+Impact:
+- PTY may work for monitoring once a port path is known.
+- `board list`/dropdown discovery may still be empty until PTY discovery is extended.
+
+## Key architectural decisions
+
+1. Preserve the existing Arduino wizard -> `arduino-cli compile` -> Arduino Runner upload architecture.
+2. Preserve the Arduino Serial Monitor subprocess architecture:
+   - monitor subprocess owned by `ArduinoSerialMonitorSession`.
+3. Preserve the working USB->PTY bridge.
+4. Android-specific changes must be guarded:
+   - in C++ use `#if defined(__ANDROID__)` and avoid using `__linux__` alone.
+   - in Go use `runtime.GOOS == "android"` or build tags that explicitly include `android`.
+
+## Compact milestone summary table
+
+| Milestone | Outcome gate | Investigation | Implementation | Validation |
+|-----------:|--------------|---------------|------------------|------------|
+| M1 | builtin tools compatibility strategy chosen | Yes | None (architecture recommendation only) | Yes (source evidence + native `serial-monitor` build/startup smoke; PTY/runtime protocol + CLI init deferred to M2/M3) |
+| M2 | `arduino-cli board list` initializes on Android | Yes | Implement | Yes (init only) |
+| M3 | `arduino-cli monitor` can communicate via explicit PTY | Yes | Implement | Yes (Hello World, ping/pong) |
+| M4 | discovery lists only bridge PTYs | Yes | Implement | Yes (dropdown contents) |
+| M5 | Code::Blocks UI connects and exchanges ping/pong | No (assumes M3/M4) | Implement | Yes (full UI) |
+| M6 | wizard compile works for CPX on Android | Yes | Implement | Yes (compile-only) |
+| M7 | upload works through existing bootloader (safety gated) | Yes | Implement | Yes (explicit approval) |
+| M8 | end-to-end wizard flow | Yes | Implement | Yes (full workflow) |
+
+## Milestones (M1-M8)
+
+========================================================
+M1: Native Arduino CLI builtin tool compatibility
+========================================================
+
+Objective
+- Determine the minimum evidence-backed approach to make Arduino CLI builtin tools runnable on Android Termux for the required tool versions:
+  - `serial-monitor` 0.15.0
+  - `serial-discovery` 1.5.2
+  - `mdns-discovery` 1.1.0
+  - `dfu-discovery` 0.1.2
+   - `ctags` 5.8-arduino12
+
+### Investigation
+Existing evidence
+- Tablet failure:
+  - “no versions available for the current OS” when Arduino CLI tries to download builtin tool flavors.
+- Flavor matching currently fails because `runtime.GOOS == android` does not match existing flavor mapping.
+- builtin tool package index appears to provide Linux hosts but not Android hosts.
+
+Unknowns
+1. Whether the downloaded Linux artifacts run under Android/Termux Bionic (glibc vs bionic assumptions).
+2. Which builtin tools are strictly required for the earliest Serial Monitor milestone.
+3. Go build constraints for builtin tools on android (whether tools can be compiled natively for android/arm64 inside Termux, without changing CLI broadly).
+
+Investigation tasks
+1. Inspect Arduino CLI code paths:
+   - `internal/arduino/cores/tools.go` (flavor matching)
+   - `internal/arduino/cores/packagemanager/download.go` (error reporting / selection)
+   - `internal/arduino/cores/packagemanager/loader.go` (builtin discovery tool install dirs)
+   - `internal/cli/configuration/configuration.go` (data dir defaults and `ARDUINO_DATA_DIR` behavior)
+2. Inspect builtin tool repos (source-level):
+   - `serial-monitor` (port open, termios, DTR/RTS handling)
+   - `serial-discovery` (USB enumeration; whether PTY listing is possible)
+   - `mdns-discovery` (whether Android can run it or whether it is optional for this CPX path)
+3. Determine the authoritative installed tool inventory on the tablet:
+   - list `$HOME/package_index.json` builtin tool systems hosts
+   - verify `$ARDUINO_DATA_DIR/packages/builtin/tools` contents once M2 work begins
+4. Establish evidence strategy for tool compatibility:
+   - Prefer native Termux compilation for tools when feasible.
+   - Only reuse Linux tool artifacts after verifying they run on Android.
+
+### M1-A (serial-monitor 0.15.0): source identity + Go build-tag resolution (CONFIRMED source-level)
+
+Scope: M1-A investigates only `builtin:serial-monitor` version `0.15.0` (no other builtin tools).
+
+Arduino builtin tool:
+- `serial-monitor` 0.15.0
+
+Upstream repository:
+- https://github.com/arduino/serial-monitor
+
+Git tag:
+- `v0.15.0`
+
+Tag commit:
+- `13b8e8058fd5c3eb24e97cba091f3a897aa20afb`
+
+Source-to-packaged-binary identity:
+- UNVERIFIED (do not claim Arduino’s published binary was built from this commit).
+
+Build metadata (source-level):
+- Module: `github.com/arduino/serial-monitor`
+- Go version: `1.24.1`
+- Serial dependency: `go.bug.st/serial v1.6.3`
+- Dependency source revision: `3449d2e7f6e82b73284be0b56548dd50a2d3e9f9`
+
+Resolved Go build-tag question (CONFIRMED; Go documentation):
+- Official source: https://pkg.go.dev/cmd/go#hdr-Build_constraints
+- Documented rule: "Using GOOS=android matches build tags and files as for GOOS=linux in addition to android tags and files."
+
+Consequences for `go.bug.st/serial v1.6.3` with:
+- `GOOS=android`
+- `GOARCH=arm64`
+
+Selected files:
+- `serial_unix.go`
+- `serial_linux.go`
+
+Excluded files:
+- `serial_windows.go`
+
+Therefore, the Unix nativeOpen implementation is available to Android builds.
+
+CONFIRMED:
+- The suspected missing nativeOpen() implementation is not a blocker for Android compilation.
+
+NOT CONFIRMED:
+- That the full serial-monitor project compiles and links successfully on Android.
+- That all required syscalls/ioctl operations work correctly on Android PTYs.
+
+Source-level serial transport findings (CONFIRMED):
+Path:
+Arduino CLI monitor
+  -> pluggable serial-monitor
+  -> `SerialMonitor.Open()`
+  -> `serial.Open(boardPort, mode)`
+  -> `nativeOpen()`
+  -> POSIX serial operations
+
+The Unix implementation uses:
+- `O_RDWR | O_NOCTTY | O_NDELAY`
+- termios raw-mode configuration
+- baud-rate configuration
+- DTR/RTS modem-control initialization via `serial.Mode.InitialStatusBits`
+
+Runtime behavior on Android PTYs remains unverified.
+
+M1 status update:
+- Mark M1-A as SOURCE-LEVEL INVESTIGATION COMPLETED.
+- Mark M1-B as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED (Outcome A).
+- Do not mark the entire M1 milestone completed (other builtin tools remain uninvestigated in this task).
+
+Files/components involved
+- Arduino CLI (tablet):
+  - `/data/data/com.termux/files/usr/bin/arduino-cli` (runtime)
+  - `$HOME/arduino-cli` (source)
+- Repo sources:
+  - `internal/arduino/cores/tools.go`
+  - `internal/arduino/cores/packagemanager/download.go`
+  - `internal/arduino/cores/packagemanager/loader.go`
+- Code::Blocks touchpoints (indirect in this milestone):
+  - none required yet
+
+### M1-B (native serial-monitor build feasibility): native Termux/Android build + version startup smoke (OUTCOME A)
+
+Objective
+- Determine whether unmodified Arduino builtin `serial-monitor` v0.15.0 can be compiled and executed natively on Android ARM64 in Termux (Bionic libc).
+
+Verified environment (tablet)
+- GOOS/GOARCH: `android/arm64`
+- Go version: `go1.27.5 android/arm64`
+- Available disk space: approximately `79 GB` under `/data/user/0`
+- Remote execution: `ssh android-tablet`
+
+Experiment directory (tablet)
+- `$HOME/experiments/arduino-serial-monitor-m1b`
+- Directory did not exist before the experiment; a fresh checkout was created.
+
+Source identity
+- Upstream repository: `https://github.com/arduino/serial-monitor`
+- Tag: `v0.15.0`
+- Verified checkout commit: `13b8e8058fd5c3eb24e97cba091f3a897aa20afb`
+- Upstream source was not modified.
+
+Exact build experiment
+- Build command:
+  - `GOOS=android GOARCH=arm64 go build -o serial-monitor-m1b .`
+- Build result:
+  - SUCCESS (exit code `0`)
+- Build log:
+  - `$HOME/experiments/arduino-serial-monitor-m1b/build.log`
+  - Note: Go downloaded additional modules during the build.
+- Output executable:
+  - `$HOME/experiments/arduino-serial-monitor-m1b/serial-monitor-m1b`
+- Git status:
+  - Only untracked build artifacts in the checkout (`build.log`, the output binary).
+
+Executable validation (no PTY / no monitor session)
+- Inspected executable format:
+  - ELF64, AArch64
+- Dynamic dependencies observed:
+  - `libdl.so`, `libc.so`
+  - Termux `RUNPATH` into the `usr/lib` tree
+- Harmless startup probes:
+  - `./serial-monitor-m1b -v`
+  - `./serial-monitor-m1b --version`
+  - Both executed successfully and printed version output.
+- Explicit non-goals / remains unverified at this stage:
+  - Arduino CLI builtin tool discovery / invocation integration
+  - PTY opening and termios raw-mode correctness
+  - DTR/RTS modem-control ioctl behavior on Android PTYs
+  - ping/pong protocol exchange through the tool
+
+Outcome
+- **OUTCOME A**
+  - Unmodified `serial-monitor` v0.15.0 source builds and can start (version probes) on native Android ARM64/Termux.
+  - This confirms native compilation + startup feasibility for this tool/version.
+  - It does not confirm full PTY modem-control correctness or Arduino CLI integration.
+
+### Architecture decision (M1 investigation only; no PTY/runtime protocol execution)
+Recommended implementation strategy options (M2 execution; no tool builds/installs in M1):
+1. Android->Linux flavor mapping (smallest code change):
+   - treat `android/arm64` as compatible with existing `linux/arm64` tool artifacts for builtin tools.
+   - Determine whether this mapping would be safe for each required tool; if not safe, M2 will fall back to android-native tools.
+2. Native Termux builds for required builtin tools:
+   - Determine which required tool binaries must be available for `GOOS=android` and `GOARCH=arm64`.
+   - Identify what the M2 install/registration steps would need to be so Arduino CLI considers them installed.
+
+M2 failure/rollback sketch (NOT executed in M1)
+1. If mapped Linux artifacts fail to execute (dynamic loader error, syscall mismatch, termios failure), stop and switch to native android builds for those tools.
+2. Never change wizard/plugin behavior until M2 initialization is confirmed to work.
+
+Dependencies
+- SSH access to tablet
+- ability to read Arduino CLI source in `$HOME/arduino-cli`
+- enough disk space in Termux (tool builds)
+
+Explicit out-of-scope items in M1
+- No USB bridge changes
+- No discovery changes yet (M4 owns that)
+- No upload experiments yet
+ - No PTY communication testing / Arduino CLI builtin integration validation in M1
+
+### Unresolved runtime experiments (remaining after M1-B)
+1. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY provided by the USB->PTY bridge?
+2. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI)?
+3. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
+
+Acceptance criteria for M1
+1. A documented compatibility matrix for the builtin tools and their exact versions.
+2. A recommended implementation strategy supported by source evidence (how Arduino CLI selects/installs builtin tools on Android).
+3. Identification of unresolved runtime experiments (what must be proven on the tablet).
+4. Exact implementation scope for M2 (which tools/steps will be executed there).
+5. Explicit approval gate before beginning M2.
+
+========================================================
+M2: Arduino CLI initialization on Android
+========================================================
+
+Objective
+- Make `arduino-cli board list --format json` initialize without builtin tool flavor/download errors.
+
+### Investigation
+Existing evidence
+- Current failure output is known (see M2 plan baseline from earlier work).
+
+Unknowns
+1. The correct Arduino CLI data directory on Android/Termux:
+   - current observed path:
+     - `/data/data/com.termux/files/home/packages/builtin/tools`
+   - whether to use `ARDUINO_DATA_DIR` or allow default “home directory” data layout to remain.
+2. Whether the builtin tool download will succeed once tool flavor compatibility is fixed (M1).
+
+Investigation tasks (before implementation)
+1. Inspect CLI config defaults:
+   - confirm which config file is used (`$HOME/arduino-cli.yaml`)
+   - confirm whether `directories.data` is default `"."` or overridden.
+2. Confirm if any existing partial builtin tools exist (avoid redundant install).
+3. Determine the “safe data directory” rule:
+   - preserve existing `$HOME/arduino-cli` checkout and avoid migrating other directories without a preservation plan.
+
+Files/components involved
+- Arduino CLI runtime + source in `$HOME/arduino-cli`
+- Arduino CLI configuration (`$HOME/arduino-cli.yaml` and/or env vars)
+
+### Implementation
+Proposed implementation
+1. Use the known-working baseline from M1-B:
+   - `serial-monitor` v0.15.0 native build/startup (Outcome A) already exists in an isolated tablet experiment directory.
+   - Do not repeat the M1-B build experiment in M2.
+2. Determine and implement Arduino CLI builtin tool integration strategy (configuration/packaging-first; prefer no source/CLI changes):
+   - Determine Arduino CLI builtin tool installation directory structure.
+   - Determine how Arduino CLI recognizes an already-installed matching tool.
+   - Determine whether locally built Android `builtin:serial-monitor` binaries can be registered/placed so Arduino CLI can execute it without modifying Arduino CLI source.
+   - Determine whether Android host-flavor matching affects recognition.
+3. Ensure Arduino CLI data dir is stable for subsequent runs:
+   - prefer preserving existing Termux layout and only set `directories.data` if needed for correctness and isolation.
+   - do not require or rely on root.
+
+Rollback/cleanup:
+- If initialization still fails, revert any tool-placement/integration changes and restore the prior “working” tool install state (no extra config migration).
+
+### Validation
+Exact validation commands (tablet)
+1. `arduino-cli board list --format json`
+
+Acceptance criteria (M2)
+1. Output JSON is produced without warnings:
+   - no “no versions available for the current OS” warnings
+   - no “discovery builtin:* not installed”
+2. `detected_ports` may be empty at this stage (allowed) as long as initialization succeeds.
+
+Failure/rollback procedure
+1. If initialization still fails:
+   - do not proceed to M3
+   - revert to the previous tool install state
+   - adjust tool compatibility strategy (M1).
+
+Dependencies
+- M1-A and M1-B evidence collected; compatibility approach for `serial-monitor@0.15.0` established.
+
+Explicit out-of-scope items
+- do not attempt PTY discovery extensions (M4)
+
+========================================================
+M3: Arduino CLI serial monitoring through PTY
+========================================================
+
+Objective
+- Make `arduino-cli monitor` communicate with the existing `/dev/pts/N` PTY bridge.
+  - M3 validates Arduino CLI serial monitoring independently of Code::Blocks Serial Monitor UI/session changes (no Code::Blocks modifications required in M3).
+
+### Investigation
+Existing evidence
+- Serial monitor invocation syntax is known from Code::Blocks:
+  - the plugin runs `arduino-cli monitor -p "<port>" -c baudrate=<baud> -q`
+- Arduino CLI monitor command supports `--protocol` (`-l`) and `--fqbn` (`-b`) flags:
+  - TO VERIFY (tablet `arduino-cli monitor -h` and/or source inspection in `$HOME/arduino-cli`)
+
+Unknowns
+1. Whether Code::Blocks must be changed to pass `--protocol serial` and/or `--fqbn` to avoid requiring board discovery for monitor settings.
+2. Whether the downloaded `serial-monitor` binary supports opening PTYs on android in the needed way (termios raw mode, modem bits).
+3. DTR/RTS behavior for SAMD CDC->TTY bridge:
+   - does it require toggles or can it be ignored?
+
+Investigation tasks
+1. Determine why monitor currently depends on discovery in practice:
+   - in current plugin implementation, monitor cmd does not pass `-l` or `-b`.
+   - Arduino CLI may attempt board detection when `--fqbn` is not provided and/or when port protocol is not specified.
+2. Establish which monitor flags bypass dependency on board list:
+   - at minimum, pass `--protocol serial` to bypass protocol discovery.
+   - optionally pass `--fqbn` to bypass DetectFQBN.
+3. Determine whether `arduino-cli monitor` requires `--fqbn/-b` for this board/port combination:
+   - if required, determine the correct FQBN value via CLI help (`arduino-cli monitor -h`) and/or source inspection.
+
+Files/components involved (Code::Blocks) [M5-only: M3 is Arduino CLI validation]
+1. `src/plugins/arduino/ArduinoSerialMonitorSession.cpp`
+   - modify monitor command string construction in `Connect()`
+2. Optionally `src/plugins/arduino/arduino_cli_shared.cpp`
+   - reuse or factor sketch yaml reading helpers used by Runner
+3. `src/plugins/arduino/ArduinoSerialMonitorPane.cpp`
+   - add Android-only “manual port” entry UI or a mechanism to connect to a provided port address without relying on dropdown discovery.
+
+### Implementation
+Proposed implementation
+M3 validates the Arduino CLI monitor invocation; Code::Blocks UI/session changes are handled in M5.
+1. Monitor subprocess command improvements (Android-guarded first; then generalize if safe):
+   - append `-l serial` to force serial protocol.
+   - pass `-b <fqbn>` if the monitor can read `sketch.yaml default_fqbn` from the current project; otherwise allow generic mode but document risk.
+2. Manual PTY port connection capability (moved to M5):
+   - implement the UI/session manual port entry and connection behavior in M5.
+
+### Validation
+Exact validation commands (tablet)
+Assumptions:
+- the PTY is already created by the known-good bridge (started outside Code::Blocks as part of testing).
+- you can discover the actual PTY path from bridge output or `ls` within accessible scope. If `/dev/pts` is not listable, use bridge output.
+
+Validation sequence:
+1. With bridge running, record actual PTY path, e.g. `PTY=/dev/pts/<N>`.
+2. Verify monitor connectivity directly (outside Code::Blocks first):
+   - Verify the exact command-line syntax against the installed CLI:
+     - TO VERIFY candidate command (no FQBN):
+       - `arduino-cli monitor -p "$PTY" -l serial -c baudrate=9600 -q`
+   - If the CLI reports that an FQBN is required:
+     - determine the correct flag and value (likely `-b <FQBN>`) via `arduino-cli monitor -h` and/or source inspection
+     - re-run the monitor with the required `-b <FQBN>`
+3. Hello World reception:
+   - run monitor and confirm output contains `Hello World`.
+4. ping/pong:
+   - in a second SSH session:
+     - `printf 'ping\n' > "$PTY"`
+   - observe `pong` in monitor output.
+
+Acceptance criteria (M3)
+1. Arduino CLI opens the actual PTY path provided to `--port` (no hard-coded `/dev/pts/0`).
+2. It receives periodic "Hello World".
+3. Sending lowercase "ping" followed by LF produces lowercase "pong".
+4. Monitor exits cleanly.
+5. The existing PTY bridge remains functional.
+6. No Code::Blocks source modifications are required for this milestone.
+
+Failure/rollback procedure
+1. If monitor opens PTY but no data is received:
+   - do not change bridge
+   - test DTR/RTS effects:
+     - TO VERIFY by passing/adjusting any monitor settings if supported by Code::Blocks or CLI flags.
+2. If monitor fails to open the PTY:
+   - revisit builtin tool compatibility strategy (M1)
+   - stop further milestones.
+
+Dependencies
+- M2 completed (Arduino CLI init works)
+- working USB->PTY bridge present
+
+Explicit out-of-scope items
+- PTY discovery improvements in `board list` (M4)
+
+========================================================
+M4: Android-aware PTY discovery
+========================================================
+
+Objective
+- Make `arduino-cli board list --format json` return only the active USB->PTY bridge PTY as a serial port, without listing unrelated terminal PTYs.
+ - Before choosing any PTY registration/identification mechanism, inspect both the USB->PTY bridge behavior and the existing `serial-discovery` implementation code to determine what signals can be used reliably on Android/Termux.
+
+### Investigation
+Existing evidence
+- Serial discovery is USB-oriented and likely does not enumerate `/dev/pts/*`.
+- Termux-serial-tty bridge is known-good and preserves PTY numbers dynamically.
+
+Unknowns
+1. How to associate a given `/dev/pts/N` instance with the bridge instance reliably.
+2. Whether the bridge already provides stable metadata (e.g. labels, symlinks, stdout lines containing PTY paths, or a predictable marker file).
+3. Whether Arduino CLI discovery is acceptable to extend in a minimal way or if a new Android-specific discovery tool is required.
+
+Investigation tasks
+1. Inspect the Termux-serial-tty repository behavior for:
+   - how it chooses PTYs
+   - how it outputs the PTY path
+   - whether it creates any persistent marker files or symlinks
+2. Inspect Arduino builtin discovery architecture:
+   - `serial-discovery` port enumeration strategy (USB-focused filters)
+   - whether it supports a mode to enumerate PTYs on Android
+3. Evaluate candidate discovery designs (dedicated Android discovery tool is fallback only):
+   - A. Bridge-generated registration metadata
+   - B. Dedicated Android pluggable discovery tool
+   - C. Narrow extension of serial-discovery
+   - D. Explicit registered-port configuration
+
+Files/components involved
+1. Arduino CLI builtin discovery tool(s):
+   - likely `serial-discovery` (and/or a new android-specific discovery tool)
+2. Arduino CLI package index / tool installation strategy (from M1/M2)
+3. Code::Blocks plugin (indirect):
+   - Serial Monitor port dropdown uses `board list`
+
+### Implementation
+Proposed implementation (choose after investigation)
+Candidate plan that preserves maintenance cost:
+1. Prefer extending existing `serial-discovery` infrastructure (design C, narrow extension) gated on Android; only consider dedicated Android discovery (design B) if design C cannot reliably identify bridge-owned PTYs:
+   - when `runtime.GOOS == android`, add an optional PTY enumeration mode.
+   - filter candidate PTYs using a bridge-specific marker:
+     - marker could be a stable file path created by the bridge
+     - or an environment variable exported to the discovery subprocess (TO VERIFY).
+2. If no reliable marker exists, fall back to design D:
+   - introduce a documented config key in Arduino CLI config or environment specifying the permitted PTY path(s).
+   - Code::Blocks wizard/plugin can set this key only if allowed by your deployment policy.
+
+Acceptance criteria (M4)
+1. `arduino-cli board list --format json` includes:
+   - a serial port entry whose address matches the active bridge PTY (e.g. `/dev/pts/<N>`)
+2. It does not include:
+   - unrelated terminal PTYs (must be filtered)
+
+### Validation
+Exact validation commands (tablet)
+1. Start bridge and record the PTY path.
+2. Run:
+   - `arduino-cli board list --format json`
+3. Validate the presence/absence:
+   - confirm the PTY path is present in `detected_ports[][].port.address`
+
+Failure/rollback procedure
+1. If discovery includes unrelated PTYs:
+   - stop and tighten filtering logic
+2. If discovery never lists the PTY:
+   - do not modify Serial Monitor UI; return to M3 manual entry workflow.
+
+Dependencies
+- M2 completed
+- Termux-serial-tty marker investigation completed
+
+Explicit out-of-scope items
+- No changes to Serial Monitor pane UX in this milestone (except to use updated dropdown output)
+
+========================================================
+M5: Code::Blocks Arduino Serial Monitor integration
+========================================================
+
+Objective
+- Verify end-to-end in the Code::Blocks UI:
+  - PTY appears in the port dropdown (after M4)
+  - connect
+  - receive Hello World
+  - send ping and receive pong
+
+### Investigation
+Existing evidence
+- Plugin already launches `arduino-cli monitor` subprocess and offers send/line ending selection.
+- Current port dropdown depends on `arduino-cli board list`.
+
+Unknowns
+1. Whether the monitor send path (plugin writes bytes to stdin) matches device expectations:
+   - plugin line ending uses None/LF/CR/CRLF selection.
+2. Whether quitting and disconnecting releases PTY cleanly enough for bridge continuity.
+
+Investigation tasks
+1. Ensure plugin passes correct command line options after changes in M3:
+   - confirm monitor command still includes `-p`, baud config, quiet mode.
+2. Confirm plugin can reconnect after disconnect:
+   - existing logic handles state and termination events; verify Android stability.
+
+Files/components involved
+1. `src/plugins/arduino/ArduinoSerialMonitorPane.cpp`
+2. `src/plugins/arduino/ArduinoSerialMonitorSession.cpp`
+
+### Implementation
+Proposed implementation
+1. Implement/enable Android-only manual port entry UI so a provided PTY path (e.g. `/dev/pts/<N>`) can be used even when `arduino-cli board list` does not enumerate the bridge PTY; when discovery does list it, prefer the discovered dropdown entry.
+2. Ensure line ending selection is used as expected when sending `ping`.
+3. Ensure the monitor disconnect lifecycle terminates the `arduino-cli monitor` process cleanly.
+
+### Validation
+Validation steps (Android; via Code::Blocks runtime)
+1. Confirm PTY appears in dropdown:
+   - start bridge
+   - open Serial Monitor pane
+   - click Refresh ports
+2. Connect to that PTY
+3. Confirm Hello World reception
+4. Send `ping` with LF and confirm `pong`
+5. Disconnect and confirm the monitor state updates
+6. Reconnect and re-verify ping/pong
+7. Ensure desktop platforms behave:
+   - no regressions on macOS/Windows/Linux (best effort until explicit Android testing completes)
+
+Acceptance criteria (M5)
+1. Hello World displayed in Code::Blocks Serial Monitor.
+2. Sending lowercase `ping` with LF produces lowercase `pong`.
+3. Disconnect/reconnect works without hanging or crashing the Code::Blocks process.
+
+Failure/rollback procedure
+1. If UI works but data path fails:
+   - treat as M3 tool incompatibility or monitor cmd mismatch (rollback to last known working M3 variant).
+2. If UI breaks other platforms:
+   - revert Android-specific changes to be more narrowly guarded.
+
+Dependencies
+- M3 + M4 completed
+
+Explicit out-of-scope items
+- Automatic bridge launching within this milestone
+
+========================================================
+M6: Adafruit SAMD toolchain and compilation
+========================================================
+
+Objective
+- Make Arduino CLI compile an Adafruit Circuit Playground Express sketch on Android natively.
+
+### Investigation
+Existing evidence
+- Wizard already generates an `.ino` and `sketch.yaml` (`default_fqbn`).
+- Wizard build command compiles via `arduino-cli compile --build-path build --libraries libraries`.
+
+Unknowns
+1. Whether Adafruit `adafruit:samd` core and its host tools are compatible with Android/Termux.
+2. Whether `arduino-cli` needs `board_manager.additional_urls` to find Adafruit cores.
+3. Library availability and linking:
+   - the CPX template includes `Adafruit Circuit Playground` code.
+
+Investigation tasks
+1. Validate FQBN:
+   - expected: `adafruit:samd:adafruit_circuitplayground_m0`
+   - confirm installed core list matches this.
+2. Validate compilation pipeline:
+   - ensure wizard-generated project structure matches `arduino-cli compile` expectations (it uses `--libraries libraries` and build/ output).
+3. Investigate required cores and libs:
+   - `arduino-cli core install adafruit:samd` if needed
+   - `arduino-cli lib install "Adafruit Circuit Playground"` if needed
+
+Files/components involved
+- Wizard generation:
+  - `src/plugins/scriptedwizard/resources/arduino/wizard.script`
+  - `src/plugins/scriptedwizard/resources/arduino/files/*`
+- Arduino CLI on Android:
+  - `arduino-cli core install` behavior once init works (M2)
+
+### Implementation
+Proposed implementation
+1. Ensure CLI initialization works (M1/M2).
+2. Update/extend wizard logic only if needed to install the correct core:
+   - TO VERIFY: wizard core install mechanics hook/guard used for this flow (naming may be AVR-specific even if behavior is broader).
+   - Android plan must verify that the core install step supports the SAMD core implied by CPX FQBN.
+3. Ensure CPX sketch template includes the correct library include and that the library can be resolved by CLI.
+
+### Validation
+Validation commands (tablet)
+1. In the generated wizard project directory:
+   - `arduino-cli core list`
+2. If needed:
+   - `arduino-cli core install adafruit:samd`
+   - `arduino-cli lib install "Adafruit Circuit Playground"`
+3. Compile:
+   - `arduino-cli compile --build-path build --libraries libraries`
+
+Acceptance criteria (M6)
+1. Compilation succeeds for the generated CPX sketch.
+2. `arduino-cli compile` exits 0.
+3. Build output indicates SAMD build:
+   - TO VERIFY: presence of `arm-none-eabi` toolchain output or target binaries
+4. Wizard board selection behavior is correct when no physical board is connected:
+   - project creation can proceed using the intentional Arduino Uno fallback.
+   - it does not automatically select Circuit Playground Express without explicit board detection.
+
+Failure/rollback procedure
+1. If core install fails:
+   - revisit M1 tool compatibility (host tools for core may be non-android-friendly).
+2. If library resolution fails:
+   - update wizard to install required additional libraries during the wizard run only if policy allows.
+
+Dependencies
+- M2 completed
+- correct core selection for the selected FQBN
+
+Explicit out-of-scope items
+- Firmware upload (M7)
+
+========================================================
+M7: Android sketch upload through existing bootloader (safety gated)
+========================================================
+
+Objective
+- Upload a sketch to the physical Circuit Playground Express through the existing bootloader path using Arduino CLI uploader.
+
+### Investigation
+Existing evidence
+- Upload through Arduino CLI is already wired to Code::Blocks upload via `ArduinoRunner`.
+- Bridge in normal-mode works for monitoring; bootloader mode may behave differently.
+- The existing successful ping/pong proves only **normal application-mode CDC communication**; it does not establish bootloader upload compatibility.
+
+Unknowns
+1. Whether the upload recipe requires additional USB reset/re-enumeration mechanisms beyond the PTY path.
+2. Whether Arduino CLI upload in this environment can interact with the bootloader using the available port/transport.
+3. Whether `bossac`/SAM-BA uploader path can work through the PTY bridge without changing bridge behavior.
+
+Investigation tasks (read-only)
+1. Bootloader USB VID/PID identity for the Circuit Playground Express (application-mode vs bootloader-mode).
+2. USB interface descriptors exposed during bootloader-mode enumeration.
+3. CDC-ACM endpoint configuration during bootloader-mode (what interfaces/endpoints BOSSA/SAM-BA expects).
+4. Android USB permission reacquisition behavior after bootloader re-enumeration.
+5. Bootloader serial/SAM-BA transport requirements (protocol/baud/initial handshake assumptions).
+6. 1200-baud touch behavior: what state transition occurs and what new USB identity/port should be used after.
+7. Whether the existing USB-to-PTY bridge can support the bootloader-mode communication requirements (or whether it is normal-mode only).
+8. Exact BOSSA version and upload recipe selected by the installed Adafruit SAMD core (including flash offset, erase/write flags, and reset behavior).
+9. Flash offset, erase/write semantics, and preservation boundaries required to keep the existing bootloader intact.
+10. Recovery procedure if an ordinary sketch upload fails (without using failed uploads as the discovery method for bootloader behavior).
+
+Files/components involved
+- Code::Blocks upload:
+  - `src/plugins/arduino/ArduinoRunner.cpp`
+  - runner passes `-p <port>` derived from board list.
+- Arduino core packaging:
+  - depends on Adafruit SAMD core installed on tablet (M6)
+
+### Implementation
+Proposed implementation (only after read-only bootloader investigation completes and you explicitly approve the first firmware write attempt)
+1. Ensure Serial Monitor ownership is released before upload:
+   - `ArduinoPlugin::PrepareUploadReleaseMonitor()` already releases serial monitor if connected to the same port.
+2. Ensure correct port is provided to uploader:
+   - in this environment the uploader may need the CDC serial port, not the PTY.
+   - if the uploader expects a real `/dev/ttyACM*` port, PTY may not be suitable; detect this via uploader failure logs.
+3. Provide Android-specific port replacement if needed:
+   - if upload requires a changed port after USB bootloader enumeration, implement a safe port re-resolve step in upload runner.
+   - this is optional and only if evidence shows it is necessary.
+
+### Validation
+Validation and safety acceptance criteria (human-in-the-loop)
+1. Safety precheck:
+   - DO NOT attempt firmware write until you explicitly approve this milestone run.
+2. Pre-upload validation:
+   - run compile success checks (M6)
+   - run upload with verbose logging and confirm uploader tool and flags match expectations
+3. Upload acceptance:
+   - uploader exit 0
+   - subsequent serial monitor receives expected CPX response (Hello World / boot messages)
+
+Exact validation commands (tablet)
+1. Compile already validated in M6.
+2. Upload performed by Code::Blocks Run/Build+Run.
+3. After upload:
+   - open serial monitor and confirm `Hello World`.
+
+Failure/rollback procedure
+1. If upload fails:
+   - do not retry indefinitely
+   - preserve device state and logs
+2. Do not change bridge/bootloader without a separate safety review.
+
+Dependencies
+- explicit approval to do firmware writes
+- M6 completed
+- builtin tool compatibility stable
+
+Explicit out-of-scope items
+- Bootloader replacement / OpenOCD programming (explicitly excluded)
+
+========================================================
+M8: Android Arduino Wizard end-to-end validation
+========================================================
+
+Objective
+- Confirm that the complete Code::Blocks wizard workflow operates correctly end-to-end on Android.
+
+### Investigation
+Existing evidence
+- Wizard generation and compile commands are established on desktop and macOS.
+- Android requires builtin tool compatibility and PTY discovery/monitoring.
+
+Unknowns
+1. Whether upload works through the PTY bridge under bootloader mode (M7).
+2. Whether all required steps can be performed without user manual intervention beyond USB authorization.
+
+### Implementation
+Proposed implementation
+- Integrate completion of M1-M7 with Android guards.
+
+### Validation
+Validation (Android; Code::Blocks runtime)
+1. Launch Code::Blocks through existing Android launcher.
+2. Use File -> New -> Project -> Arduino project.
+3. Select Circuit Playground Express board/FQBN.
+4. Build project.
+5. Upload sketch (after M7 approval).
+6. Open Arduino Serial Monitor.
+7. Verify `Hello World`.
+8. Send `ping` and verify `pong`.
+9. Disconnect and reconnect.
+10. Confirm no regressions on desktop platforms (best effort).
+
+Acceptance criteria (M8)
+1. Wizard flow: create -> build -> upload -> monitor -> exchange ping/pong succeeds on Android.
+2. No hard-coded `/dev/pts/N`.
+3. Logs are captured for failures.
+4. When no physical board is connected, the wizard proceeds with the intentional Arduino Uno fallback behavior (and does not auto-select Circuit Playground Express).
+5. When Arduino CLI initialization fails, the wizard distinguishes this from “no physical board detected” and surfaces the CLI initialization failure distinctly (without silently hiding it behind the Uno fallback).
+
+Failure/rollback procedure
+1. If any sub-milestone fails:
+   - stop and roll back those code changes
+   - keep previous stable Android behavior (e.g. manual port entry)
+
+Dependencies
+- M1-M7 completed
+
+Explicit out-of-scope items
+- General Android GUI improvements
+
+## Dependencies and critical path
+Critical path order:
+1. M1 (builtin tool compatibility strategy and native tool runtime feasibility)
+2. M2 (Arduino CLI init)
+3. M3 (monitor communication using explicit PTY path)
+4. M4 (discovery surfaces bridge PTY without noise)
+5. M5 (UI integration to dropdown)
+6. M6 (CPX compilation)
+7. M7 (upload with safety approval)
+8. M8 (end-to-end workflow)
+
+## Android-specific compatibility strategy (guidance for implementers)
+1. Distinguish Android from desktop Linux:
+   - do not assume Linux built executables run on Bionic.
+2. Guard platform logic:
+   - C++: `__ANDROID__`
+   - Go: runtime.GOOS checks, and build tags must explicitly include `android`.
+3. Avoid broad discovery changes:
+   - do not enumerate all PTYs.
+   - ensure filtering is bridge-specific.
+
+## Risk register
+
+| Risk | Impact | Likelihood | Mitigation |
+|------|--------|------------|------------|
+| R1: Linux builtin tools cannot run on Android | High: blocks M2/M3 | Medium | M1-B confirms native Android build/startup feasibility for `serial-monitor@0.15.0`; other builtin tools still need evidence (may require native Termux tool builds) |
+| R2: PTY discovery cannot be filtered well | Medium/High: dropdown noise or empty | Medium | Use explicit marker design (M4 investigation); keep manual port fallback from M3 |
+| R3: monitor requires fqbn/protocol to avoid board list | Medium: monitor fails even with init working | High | M3 modifies monitor invocation to pass `--protocol serial` and `--fqbn` if possible |
+| R4: upload requires real tty device, not PTY | High: upload fails after compile success | Medium | M7 requires upload logs to detect transport mismatch; adjust port selection strategy if needed |
+| R5: DTR/RTS ioctl incompatibility on PTYs | Low/Medium | Low/Medium | Keep DTR/RTS changes optional; validate by ping/pong success |
+| R6: Code::Blocks plugin changes regress desktop platforms | Medium | Low | Make Android changes tightly guarded and verify existing non-Android tests |
+| R7: USB permission prompts interfere with automated steps | Medium | Medium | Identify explicitly which steps need user approval; document them in validation logs |
+
+## Preservation and rollback strategy
+Preserve:
+1. USB->PTY bridge working revision and invocation.
+2. Working Android Code::Blocks installation and Termux:X11 setup.
+3. Arduino CLI binary until replacement/testing is complete (never overwrite blindly).
+
+Rollback approach:
+1. If any milestone fails, keep the previous state:
+   - do not remove manual fallback UI if PTY discovery is incomplete.
+2. Keep “monitor connectivity by explicit port path” as the safety fallback.
+
+## Testing strategy
+
+Unit/static validation:
+- Build plan relies on verified source references:
+  - wizard.script board list parsing and sketch.yaml generation
+  - plugin serial monitor command invocation and JSON parsing
+  - runner upload command construction
+
+Android runtime validation:
+- Use SSH for diagnostics:
+  - initialization:
+    - `arduino-cli board list --format json`
+  - monitor:
+    - `arduino-cli monitor -p <PTY> ...`
+  - build:
+    - `arduino-cli compile ...`
+
+Explicit manual tests (not automated in this plan):
+- Device interaction and pixel/LED verification for CPX (M7/M8)
+
+## Open questions
+1. (RESOLVED by M1-B) Does `serial-monitor` 0.15.0 compile natively on Android/ARM64 and link successfully, and can it start? Yes: native build succeeded and version startup probes ran under Termux.
+2. (RESOLVED by M1-B) Does the resulting executable run correctly under Termux without immediate loader/runtime failures? Yes: version startup probes executed successfully.
+3. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY produced by the USB->PTY bridge?
+4. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI source)?
+5. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
+
+## Explicitly excluded work
+- Bootloader replacement or OpenOCD programming.
+- Any modifications that erase or reflash bootloader without explicit approval.
+- Arbitrary broad discovery of all PTYs.
+- Replacing Arduino CLI with Code::Blocks serial-only transport.
+- Replacing or rewriting the Arduino wizard architecture.
+
+## Source references (files and functions)
+Arduino wizard / CLI:
+- `src/plugins/scriptedwizard/resources/arduino/wizard.script`
+  - `ArduinoDiscoverBoardsForWizard()`
+  - `GetGeneratedFile()` (writes `.ino` and `sketch.yaml default_fqbn`)
+  - `SetupProject()` (build_cmd: `arduino-cli compile --build-path build --libraries libraries`)
+Arduino plugin:
+- `src/plugins/arduino/ArduinoSerialMonitorSession.cpp`
+  - monitor command construction
+  - connects via `arduino-cli monitor -p "<port>" -c baudrate=<baud> -q`
+- `src/plugins/arduino/arduino_cli_shared.cpp`
+  - `ExecuteArduinoBoardList()`
+  - `CollectSerialPortsFromBoardListJson()`
+- `src/plugins/arduino/ArduinoRunner.cpp`
+  - reads `sketch.yaml default_fqbn`
+  - runs `arduino-cli board list`
+  - runs upload: `arduino-cli upload --input-dir "<artifactDir>" -p "<port>"`
+Android scripts:
+- `android/launch-codeblocks.sh`
+- `android/test_USB_com_Adafruit.cpp`
+
+Builtin tools (serial-monitor / go-serial evidence for M1-A):
+- `arduino/serial-monitor` (tag `v0.15.0` @ `13b8e8058fd5c3eb24e97cba091f3a897aa20afb`)
+  - `main.go` (pluggable-monitor OPEN handler calls `serial.Open(boardPort, d.getMode())`; `d.getMode()` sets `serial.Mode.InitialStatusBits` from `dtr`/`rts`)
+  - `go.mod` (Go `1.24.1`; dependencies incl. `go.bug.st/serial v1.6.3`)
+- `go.bug.st/serial` (v1.6.3 @ `3449d2e7f6e82b73284be0b56548dd50a2d3e9f9`)
+  - `serial.go` (`serial.Open` delegates to `nativeOpen`)
+  - `serial_unix.go` (build constraint `linux || darwin || freebsd || openbsd`; `nativeOpen` uses `O_RDWR|O_NOCTTY|O_NDELAY`; sets raw mode and initializes `TIOCM_DTR`/`TIOCM_RTS`)
+  - `serial_linux.go` (baud rate tables / termios helpers)
+Previous v4.x plans:
+- `plans/versioning_plan_v4_10A.md`
+- `plans/versioning_plan_v4_10B.md`
+- `plans/versioning_plan_v4_4.md`
+- `plans/versioning_plan_v4_4_1.md`
+
+<!-- end -->
