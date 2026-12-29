@@ -35,6 +35,7 @@ Roadmap for the unofficial Apple Silicon port in this repository. Versions are s
   → v4.9 (Qt6 project wizard on Apple Silicon; retire QT4/QT5 entries)
   → v4.9.1 (Qt6 MOC: generated moc .cpp under obj/, not project source tree — shipped inside v4.9, no separate tag)
   → v4.10 (AVR project wizard on Apple Silicon: Homebrew toolchain, no native ELF Run, upload + Serial Monitor reuse)
+  → v4.10.1 (Windows AVR project wizard: detect user toolchain, no native ELF Run, upload + Serial Monitor reuse — planning)
   → v4.10A (Arduino project wizard: Circuit Playground Express via arduino-cli / arduino:samd; extends v4.4 wizard)
   → v4.10B (Windows Arduino wizard: CPX hardware validation; shared v4.10A script — planning)
   → v4.11 (Code::Blocks plugin project wizard: native SDK workflow on Apple Silicon)
@@ -100,6 +101,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | **Released** — public Apple Silicon DMG; tag **`v4.9`** @ **`8305521138`**. Qt6 wizard; **M1**–**M9** + §G.5 (detail plan). | [versioning_plan_v4_9.md](versioning_plan_v4_9.md) |
 | **v4.9.1** | **Included in v4.9** (no separate GitHub release/tag). MOC writes `obj/<target>/moc_mainwindow.cpp` only; §F.5 PASS in detail plan (**`c479fd7275`**). | [versioning_plan_v4_9_1.md](versioning_plan_v4_9_1.md) |
 | **v4.10** | **COMPLETE (macOS)** — **M1–M8 ACCEPTED** **(U)** **2026-12-18** — AVR wizard (toolchain, build, no ELF Run, Mega upload, Serial **9600**); regression spot-check (second AVR, MCS51 **s51**); Windows AVR smoke **SKIP**. Publication tag pending. | [versioning_plan_v4_10.md](versioning_plan_v4_10.md) |
+| **v4.10.1** | **Planning only (2026-12-29).** Windows counterpart to **v4.10**: user-installed AVR GCC + SRecord + **arduino-cli** (upload); v4.4 Runner reuse; **W0–W8**; not CPX/Arduino-wizard scope. **Not complete.** | [versioning_plan_v4_10_1.md](versioning_plan_v4_10_1.md) |
 | **v4.10A** | **COMPLETE (macOS hardware)** — **M1–M3** **(U)** **2026-12-24** — Arduino wizard: FQBN-derived cores, CPX + Mega + offline Uno; Win/Linux static review only. Publication tag pending. | [versioning_plan_v4_10A.md](versioning_plan_v4_10A.md) |
 | **v4.10B** | **Planning only (2026-12-24).** Windows counterpart to **v4.10A**: CPX E2E in Code::Blocks; shared `wizard.script` already contains v4.10A logic **(S)**; **M1** validation + conditional fixes. **Not complete.** | [versioning_plan_v4_10B.md](versioning_plan_v4_10B.md) |
 | **v4.11** | **COMPLETE (Apple Silicon macOS)** **2026-12-22** — **M0–M5**; release acceptance **§15.1.1 A** **(U)**. Optional follow-up QA **§15.1.1 B** (not gates). Win/Linux **not** in scope. | [versioning_plan_v4_11.md](versioning_plan_v4_11.md) |
@@ -148,6 +150,7 @@ GDB is not generally on PATH on macOS. Through v1.1 the user must install/config
 | **v4.9** | Latest public Apple Silicon DMG (**tag `v4.9`**): QT4/QT5 removed; Qt6 wizard (Homebrew `qtbase`); Standard and MOC project kinds; MOC output under `obj/<target>/` (v4.9.1 behavior, no separate release). |
 | **v4.9.1** | Shipped inside **v4.9** only. `mainwindow.*` at project root; generated `moc_mainwindow.cpp` not in the source tree; pre-build `moc` to `obj/<target>/`. |
 | **v4.10** | File → New → Project → AVR Project on Apple Silicon detects or installs the tap toolchain and SRecord, configures **GNU GCC Compiler for AVR**, builds default firmware artifacts, never Runs an AVR ELF on macOS, and can upload a built HEX to a Mega-class board via reused Arduino upload plumbing plus the standalone Serial Monitor. |
+| **v4.10.1** | Same **AVR Project** wizard on Windows: detect user-installed **avr-gcc** and **srec_cat** (no IDE install), build default artifacts, block native **Run** on `.elf`, upload HEX via **arduino-cli** + v4.4 Runner when configured; CPX/SAMD not required. |
 | **v4.10A** | **Arduino project** wizard on macOS: **Circuit Playground Express** (`arduino:samd`) and **Mega** / **offline Uno** verified **2026-12-24**; `sketch.yaml` FQBN + unchanged **arduino-cli** Build/Run; not the AVR Project wizard. |
 | **v4.10B** | Same **Arduino project** wizard on Windows: prove CPX **Build/Run** in the IDE; **v4.10A** script already in tree; standalone CLI **(U)** verified; CB integration **(R)** pending **M1**. |
 | **v4.11** | macOS plugin wizard: **`sdk/`** via wizard resources + **`CopyFiles`**; link host **`Frameworks`**; **Run** → copy dylib → ad-hoc sign → user-local zip + dylib → restart → load (**detail §8.2.1**). **`README.macos.md`** wizard index (**detail §14**). Publication tag pending. |
