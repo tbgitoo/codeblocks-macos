@@ -671,3 +671,176 @@ NOT YET VERIFIED: Interface claiming, endpoint transfer types, actual USB reads,
 
 ### Next milestone: USB-A3
 Extend test_libusb.cpp to claim interface 1 and attempt a bounded bulk IN read from endpoint 0x83. If necessary, inspect endpoint attributes and investigate CDC DTR control before further tests. Preserve the existing sketch and keep all flash/bootloader operations out of scope.
+
+# USB-A3: Successful USB data reception through Termux
+-----------------------------------------------------
+
+Test program:
+test_USB_com_Adafruit.cpp
+
+Environment:
+Android ARM64, Termux, native C++, libusb-1.0
+
+Objective:
+Establish USB communication with the Adafruit board
+without root access, using Android's USB authorization
+mechanism and Termux.
+
+Implementation:
+- Obtain an authorized USB file descriptor through
+  TERMUX_USB_FD.
+- Initialize libusb.
+- Wrap the existing file descriptor using
+  libusb_wrap_sys_device().
+- Read USB device and configuration descriptors.
+- Inspect interfaces and endpoint addresses.
+- Check kernel driver status for interface 1.
+- Enable automatic kernel driver detachment.
+- Claim USB interface 1.
+- Perform bulk IN transfers on endpoint 0x83.
+- Use a 256-byte receive buffer and 3000 ms timeout.
+- Attempt up to 10 transfers.
+- Release the interface and close the USB handle.
+
+
+Usage sequence
+
+To get the newest repo version (assuming we are currently at repo root, in termux)
+```bash
+git pull
+```
+
+To compile the test file:
+```bash
+cd android
+clang++ test_USB_com_Adafruit.cpp -o test_libusb -lusb-1.0
+```
+
+To list the usb devices currently available
+```bash
+termux-usb -l
+```
+
+To get Android USB permission (assuming the listing gave /dev/bus/usb/001/002)
+```bash
+termux-usb -r /dev/bus/usb/001/002
+```
+
+To run the compiled test program
+```bash
+termux-usb -E -e ./test_libusb /dev/bus/usb/001/002
+```
+
+
+Observed output:
+```text
+Termux USB Test
+USB FD: 7
+Interfaces: 2
+Interface 0, class 0x02
+  Endpoint 0x81
+Interface 1, class 0xa
+  Endpoint 0x2
+  Endpoint 0x83
+Vendor ID: 0x239a
+Product ID: 0x8018
+USB Configurations: 1
+
+USB-A3: Claiming CDC data interface 1...
+Kernel driver status: ACTIVE
+Auto-detach setup: LIBUSB_SUCCESS / LIBUSB_TRANSFER_COMPLETED
+Interface claimed sucessfully.
+Waiting for Hello World...
+Zero-length transfer
+Hello World
+Hello World
+Hello World
+Hello World
+Hello World
+```
+
+Result:
+SUCCESS - USB data reception demonstrated.
+
+The native Termux application successfully received
+repeated Hello World messages from the Adafruit board
+through libusb bulk transfers.
+
+An initial zero-length transfer was observed.
+Subsequent transfers returned application data.
+
+Conclusions:
+- Android-authorized USB access through Termux works.
+- libusb_wrap_sys_device() provides a usable handle.
+- USB interface 1 can be claimed in this configuration.
+- Bulk IN endpoint 0x83 successfully transfers data.
+- Root access was not required.
+- Direct USB communication from native C++ is feasible.
+
+Limitations:
+- Only USB reception has been demonstrated.
+- USB transmission has not been tested.
+- Long-term stability has not been established.
+- Disconnect/reconnect behavior remains untested.
+- Integration with arduino-cli remains untested.
+- The initial zero-length transfer is not yet explained.
+
+Status:
+USB-A3 completed successfully for basic data reception.
+Preserve this source as a known-working baseline.
+
+
+# PTY bridge
+https://github.com/skikozou/Termux-serial-tty
+forked to
+https://github.com/tbgitoo/Termux-serial-tty
+pkg install ncurses-utils
+pkg install pkg-config
+cd ~/git
+git clone https://github.com/tbgitoo/Termux-serial-tty
+make
+make ptyserial
+
+
+termux-usb -r /dev/bus/usb/001/002
+export LD_LIBRARY_PATH="$PWD/bin"
+termux-usb -e ./ptyserial /dev/bus/usb/001/002
+
+
+
+PTY-S1: USB CDC-ACM to POSIX PTY reception verified
+Date: 2026-12-28
+
+Device: Adafruit Circuit Playground Express
+VID:PID: 239a:8018
+Environment: Android ARM64 / Termux / libusb
+
+Bridge:
+Modified Termux-serial-tty CDC-ACM fork (https://github.com/tbgitoo/Termux-serial-tty
+,commit 2fad53d)
+Changes:
+- Added Circuit Playground Express device recognition.
+- Selected Adafruit-specific bulk endpoints:
+  IN  0x83
+  OUT 0x02
+- Preserved existing Roomba endpoint configuration.
+- Made PTY slave identification explicit.
+
+Observed:
+PTY slave: /dev/pts/0
+Received repeated "Hello World" messages approximately
+once per second through the PTY.
+
+Result:
+SUCCESS - End-to-end USB CDC-ACM reception through
+a POSIX pseudo-terminal demonstrated without root.
+
+Not yet verified:
+- USB bulk OUT / bidirectional communication.
+- Baud-rate and DTR/RTS propagation.
+- USB disconnect/reconnect handling.
+- Arduino CLI serial discovery.
+- BOSSA upload compatibility.
+- Firmware compilation or uploading.
+
+Preserve this working bridge revision as the PTY-S1 baseline.

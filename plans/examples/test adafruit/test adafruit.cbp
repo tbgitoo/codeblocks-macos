@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>
+<CodeBlocks_project_file>
+	<FileVersion major="1" minor="6" />
+	<Project>
+		<Option title="test adafruit " />
+		<Option makefile_is_custom="1" />
+		<Option allow_build_without_sources="1" />
+		<Option pch_mode="2" />
+		<Option compiler="arduino-cli" />
+		<MakeCommands>
+			<Build command="$make -f $makefile $target" />
+			<CompileFile command="$make -f $makefile $file" />
+			<Clean command="rm -rf build" />
+			<DistClean command="rm -rf build" />
+			<AskRebuildNeeded command="" />
+			<SilentBuild command="$make -f $makefile $target &gt; $(CMD_NULL)" />
+		</MakeCommands>
+		<Build>
+			<Target title="Build">
+				<Option type="4" />
+				<Option compiler="arduino-cli" />
+				<MakeCommands>
+					<Build command="arduino-cli compile --build-path build --libraries libraries" />
+					<CompileFile command="$make -f $makefile $file" />
+					<Clean command="rm -rf build" />
+					<DistClean command="rm -rf build" />
+					<AskRebuildNeeded command="" />
+					<SilentBuild command="$make -f $makefile $target &gt; $(CMD_NULL)" />
+				</MakeCommands>
+			</Target>
+		</Build>
+		<VirtualTargets>
+			<Add alias="All" targets="Build;" />
+		</VirtualTargets>
+		<Unit filename="sketch.yaml" />
+		<Unit filename="test adafruit.ino" />
+		<Extensions>
+			<arduino>
+				<managed value="true" />
+			</arduino>
+		</Extensions>
+	</Project>
+</CodeBlocks_project_file>
