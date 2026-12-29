@@ -844,3 +844,69 @@ Not yet verified:
 - Firmware compilation or uploading.
 
 Preserve this working bridge revision as the PTY-S1 baseline.
+
+
+## Addendum: PTY-S2 bidirectional USB serial verified (2026-12-29)
+
+### Baseline
+- Android ARM64 / Termux, no root.
+- Adafruit Circuit Playground Express in normal application mode.
+- USB-to-PTY bridge: https://github.com/tbgitoo/Termux-serial-tty
+- Previously verified bridge revision: 2fad53d (short SHA).
+- PTY slave reported in this test: /dev/pts/0 (dynamic; do not hard-code).
+
+### Board firmware
+The current sketch retains nonblocking 200 ms LED animation and periodic
+"Hello World" output. It also reads newline-terminated commands and uses:
+
+```cpp
+if (strcmp(buffer, "ping") == 0) {
+    Serial.println("pong");
+}
+```
+
+The command is LOWERCASE and case-sensitive. The Mac was used to upload
+this test firmware; Android firmware upload was not attempted.
+
+### Test sequence
+Terminal 1: keep the existing ptyserial USB bridge running after USB
+enumeration and permission authorization.
+
+Terminal 2 (use the PTY path actually reported by the bridge):
+
+```sh
+stty -F /dev/pts/0 raw -echo
+cat /dev/pts/0 &
+printf 'ping\n' > /dev/pts/0
+```
+
+The background cat process continues printing "Hello World" and can
+visually overwrite the shell prompt. Pressing Enter showed that the prompt
+was available; the ampersand was not ignored. No third terminal is needed.
+
+### Observed result
+- Periodic "Hello World" continued to arrive through the PTY.
+- After sending the lowercase ping command, the terminal showed:
+
+```text
+~$ pong
+```
+
+CONFIRMED: bidirectional application-level USB CDC-ACM communication through
+the native Termux USB-to-PTY bridge. Data traveled Android -> PTY -> USB ->
+Circuit Playground Express, and the board's response returned over USB -> PTY
+-> Termux. No root access or Arduino CLI/BOSSA modification was required.
+
+### Cautions and remaining work
+- An earlier third Termux session reported that /dev/pts/0 was inaccessible;
+  the cause was not established. The successful test used Terminal 2.
+- This does not establish general PTY accessibility across all sessions.
+- Baud-rate and DTR/RTS propagation, reconnect handling, longer-running
+  robustness, Arduino CLI discovery, BOSSA compatibility, and Android firmware
+  upload remain unverified.
+- Preserve the known-good PTY-S1 bridge and this PTY-S2 test before changes.
+
+### Next technical milestone
+Test serial-control behavior (baud changes, DTR/RTS) separately, without
+resetting or flashing the board unless explicitly approved. Do not confuse
+bidirectional payload success with a complete Arduino upload workflow.
