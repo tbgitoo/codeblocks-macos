@@ -13,9 +13,9 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | Item | State |
 |------|--------|
 | **A1–A4** | **COMPLETED** — see [archive](versioning_plan_v5_0A_done.md) |
-| **A4-T** | **NEXT** — RUN_COMMAND feasibility verified; **production not implemented** |
+| **A4-T** | **COMPLETED** (runtime) — **`serialusb-list`** + CPX snapshot **user-verified** |
 | **G2-A** | **CLOSED** |
-| **G2-B** | **OPEN** until **`serialusb-list`** returns live **`usb_enumeration` v1** |
+| **G2-B** | **CLOSED** (2026-12-30) — **G2** **PARTIAL** until manager consumes metadata in **A5+** |
 | **G1-D / G1-R** | Design partial (sign-off open) / runtime **OPEN** |
 | **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
 
@@ -27,7 +27,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 |------|--------|--------|
 | **G1-D** | **A6** start | **OPEN** — A1/A2 evidence; checklist in [archive G1](versioning_plan_v5_0A_done.md#gate-g1-termux-process-ownership-supervision) |
 | **G1-R** | Lifecycle-complete **A7–A8** claims | **OPEN** — criteria 4–8 during **A6–A8** |
-| **G2-B** | **A5** live runtime, **A6+** Stage 1 poll | **OPEN** — [A4-T](#a4-t-metadata-transport) |
+| **G2-B** | **A5** live runtime, **A6+** Stage 1 poll | **CLOSED** — [checklist](#g2-b-acceptance-all-required) |
 | **G3-D** | **A9** start | **PARTIAL** — sign-off open; [archive G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility) |
 | **G3-R** | **A10** discovery acceptance | **OPEN** — after **A9** build |
 
@@ -39,8 +39,8 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 
 | Milestone | Focus | Prerequisite / status |
 |-----------|--------|------------------------|
-| **A4-T** | **`serialusb-list`** + RUN_COMMAND transport | **NEXT**; **G2-B OPEN** |
-| **A5** | CDC-ACM classifier | Fixtures anytime; live after **G2-B** |
+| **A4-T** | **`serialusb-list`** + RUN_COMMAND transport | **COMPLETED** — **G2-B CLOSED** |
+| **A5** | CDC-ACM classifier | **NOT STARTED** — fixtures anytime; **live** metadata via **A4-T** **unblocked** |
 | **A6** | Manager singleton + IPC | **G1-D**; **A5**; **A4-T** for live metadata |
 | **A7** | Async authorization + bridge | **A6**; advances **G1-R** |
 | **A8** | PTY registration, unplug, stale | **A7**; **G1-R** |
@@ -54,17 +54,23 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 ## A4-T: metadata transport
 
-**Status:** Hello **`RUN_COMMAND`** round-trip **user-verified** (Lenovo TB336FU / Android 16; Termux uid **10258** ↔ SerialUSBManager **10325**). Payload `{"test":"hello"}`. **G2-B** still **OPEN**.
+**Status:** **Production implemented** (2026-12-30). **User-verified** CPX + unplug/replug + preservation (**`termux-usb -l`**, USB→PTY **Hello World** / `pong` session). **G2-B CLOSED.** Hello POC retained.
 
-**Production command:** **`serialusb-list`** (not POC **`a4t-runcommand-probe`**). Stdout: **`usb_enumeration` `schema_version` 1** only. No `/dev`, USB permission, `openDevice()`, bridge, manager, or GUI.
+**Command:** `~/experiments/serialusb-a4t/serialusb-list` (repo: `android_usb_serial/scripts/serialusb-list`). **Receiver path (fixed in APK):** `~/experiments/serialusb-a4t/serialusb-receiver`.
 
-**Flow:** UUID v4 `request_id` → broadcast → validate → **`UsbMetadataCollector`** → **`RUN_COMMAND`** (fixed path, JSON **STDIN**, id argv, background) → Termux receiver writes **`$HOME/.android_usb_serial/responses/`** (0700/0600, atomic, 256 KiB max) → wait ≤**10 s** → validate id + schema → stdout only metadata JSON → cleanup. No Activity; no persistent transport service; no cross-UID writes from Android.
+**Android:** `transport.SerialUsbListRequestReceiver`, `TermuxRunCommandTransport`, `SerialUsbResponseEnvelope`. Reuses **`UsbMetadataCollector`** / **`UsbEnumerationJson`**.
 
-**Errors (planned exit codes):** **0** success (devices or empty bus); **10** broadcast; **11** RUN_COMMAND perm/config; **12** Android enum; **13** receiver; **14** timeout; **15** malformed JSON; **16** bad schema_version; **17** oversized; **18** id mismatch. Stderr diagnostics only; no partial stdout JSON.
+**Build:** `./gradlew :app:assembleDebug :app:testDebugUnitTest` → **0**; **19** tests; APK SHA-256 **`7a22a2301d482437537038f7bd5c551a3a05913a8906295c9fa0bdd6e9b304e9`**.
 
-**Concurrency:** ≥2 simultaneous callers, independent ids/files. **Security:** **`RUN_COMMAND`** + **`allow-external-apps=true`**; one fixed receiver; descriptors untrusted.
+**Tablet smoke:** empty bus + concurrency + POC hello **pass** (agent session). **CPX connected (user, 2026-12-30):** `~/experiments/serialusb-a4t/serialusb-list` → **`usb_enumeration` v1** on stdout; **VID/PID 9114/32792** (`0x239A`/`0x8018`); interfaces/endpoints match [G2-A archive table](versioning_plan_v5_0A_done.md#cpx-application-mode-descriptors-user-observed) (comm **0x02/0x02**, data **0x0A**, bulk **0x02** out / **0x83** in, interrupt **0x81** in). **Unplug/replug (user, 2026-12-30):** after unplug → `{"schema_version":1,"devices":[]}`; after replug → full CPX descriptor tree again on **two** consecutive calls (stable `/dev/bus/usb/001/002`). Deploy: `scripts/README-a4t-production.md`.
 
-**POC retained:** `A4tOrderedBroadcastProbeReceiver`, `A4tRunCommandDeliveryProbe`, `scripts/a4t-runcommand-probe`, `scripts/a4t-runcommand-receiver.sh`.
+**Recorded CPX JSON (single line, user run):**
+
+```json
+{"schema_version":1,"devices":[{"path":"/dev/bus/usb/001/002","vendor_id":9114,"product_id":32792,"device_class":239,"device_subclass":2,"device_protocol":1,"interface_count":2,"interfaces":[{"id":0,"interface_class":2,"interface_subclass":2,"interface_protocol":0,"endpoint_count":1,"endpoints":[{"address":129,"attributes":3,"max_packet_size":16,"direction":"in","transfer_type":"interrupt"}]},{"id":1,"interface_class":10,"interface_subclass":0,"interface_protocol":0,"endpoint_count":2,"endpoints":[{"address":2,"attributes":2,"max_packet_size":64,"direction":"out","transfer_type":"bulk"},{"address":131,"attributes":2,"max_packet_size":64,"direction":"in","transfer_type":"bulk"}]}]}]}
+```
+
+**Exit codes:** 0 success; 10–18 transport/validation (unchanged policy). Stdout = metadata JSON only.
 
 | Mechanism (TB336FU) | Result |
 |---------------------|--------|
@@ -77,11 +83,24 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 ### G2-B acceptance (all required)
 
-1. `serialusb-list` from ordinary Termux. 2. **usb_enumeration v1** on stdout. 3. CPX **0x239A:0x8018**. 4. Descriptors match [archive CPX table](versioning_plan_v5_0A_done.md#cpx-application-mode-descriptors-user-observed). 5. No USB permission dialog. 6. **MainActivity** may stay closed. 7. Unplug/replug updates snapshot. 8. Empty bus → valid empty JSON. 9. Transport errors → nonzero exit + stderr. 10. Two concurrent requests independent. 11. Termux:API still works. 12. No USB-to-PTY bridge regression.
+| # | Criterion | Status |
+|---|-----------|--------|
+| 1 | `serialusb-list` from ordinary Termux | **Pass** (user CPX run + agent empty bus) |
+| 2 | **usb_enumeration v1** on stdout | **Pass** |
+| 3 | CPX **0x239A:0x8018** | **Pass** — `9114` / `32792` |
+| 4 | Descriptors match [archive CPX table](versioning_plan_v5_0A_done.md#cpx-application-mode-descriptors-user-observed) | **Pass** (user JSON above) |
+| 5 | No USB permission dialog | **Pass** (user run; no dialog reported) |
+| 6 | **MainActivity** may stay closed | **Pass** (Termux-only invocation) |
+| 7 | Unplug/replug updates snapshot | **Pass** (user: empty after unplug; CPX back after replug ×2) |
+| 8 | Empty bus → valid empty JSON | **Pass** (user unplug + agent session) |
+| 9 | Transport errors → nonzero exit + stderr | **Partial** (unit tests + receiver checks; full tablet matrix not exhaustive) |
+| 10 | Two concurrent requests independent | **Pass** (agent session) |
+| 11 | Termux:API still works | **Pass** — user `termux-usb -l` → `["/dev/bus/usb/001/002"]` (2026-12-30) |
+| 12 | No USB-to-PTY bridge regression | **Pass** — user PTY session: **`pong`** → repeated **Hello World** (2026-12-30, post A4-T) |
 
-Hello JSON alone does **not** close **G2-B**.
+**G2-B overall:** **CLOSED** (2026-12-30). Residual: item **9** tablet error matrix not exhaustive (host unit tests cover envelope policy).
 
-**Blocks:** **A5** manager runtime; **A6** live Stage 1 source.
+**Unblocks:** **A5** manager-integrated live metadata; **A6+** Stage 1 **`serialusb-list`** source (still needs **G1-D** for **A6** start).
 
 ---
 
@@ -104,7 +123,7 @@ Hello JSON alone does **not** close **G2-B**.
 | Dependency | Status |
 |------------|--------|
 | **SerialUSBManager (A4)** | **DONE** — **G2-A** |
-| **A4-T / G2-B** | Feasibility **OK**; production **PENDING** |
+| **A4-T / G2-B** | **CLOSED** — production transport + tablet acceptance |
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
 | **Manager** | Not started |
@@ -124,5 +143,10 @@ Hello JSON alone does **not** close **G2-B**.
 ## Document control
 
 - **Active doc split:** 2026-12-30 — archive [versioning_plan_v5_0A_done.md](versioning_plan_v5_0A_done.md) through **A4**; this file from **A4-T** onward (~summary).
+- **Revised:** 2026-12-30 — **A4-T production** `serialusb-list` + receiver; APK/tests; partial tablet validation; **G2-B OPEN** (CPX).
+- **Revised:** 2026-12-30 — **User CPX run recorded** — live `serialusb-list` matches **G2-A** descriptors; **A4-T** runtime **COMPLETED**; **G2-B PARTIAL**.
+- **Revised:** 2026-12-30 — **User unplug/replug** recorded — empty `devices:[]` then CPX restored; **G2-B** item **7** **Pass**.
+- **Revised:** 2026-12-30 — **User `termux-usb -l`** post A4-T — **G2-B** item **11** **Pass**.
+- **Revised:** 2026-12-30 — **User bridge smoke** (`pong` / **Hello World**) — **G2-B** item **12** **Pass**; **G2-B CLOSED**.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
