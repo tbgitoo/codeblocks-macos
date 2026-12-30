@@ -18,7 +18,8 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **G2-B** | **CLOSED** (2026-12-30) |
 | **A5** | **COMPLETED** (classifier + tests; fixtures + live empty bus) |
 | **G2 overall** | **PARTIAL** until manager **consumes** classifier in **A6+** |
-| **G1-D / G1-R** | Design partial (sign-off open) / runtime **OPEN** |
+| **G1-D** | **CLOSED** (2026-12-30) — [sign-off](#g1-d-design-sign-off) |
+| **G1-R** | **OPEN** — runtime validation during **A6–A8** |
 | **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
 
 ---
@@ -27,7 +28,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 
 | Gate | Blocks | Status |
 |------|--------|--------|
-| **G1-D** | **A6** start | **OPEN** — A1/A2 evidence; checklist in [archive G1](versioning_plan_v5_0A_done.md#gate-g1-termux-process-ownership-supervision) |
+| **G1-D** | **A6** start | **CLOSED** — [G1-D sign-off](#g1-d-design-sign-off) |
 | **G1-R** | Lifecycle-complete **A7–A8** claims | **OPEN** — criteria 4–8 during **A6–A8** |
 | **G2-B** | **A5** live runtime, **A6+** Stage 1 poll | **CLOSED** — [checklist](#g2-b-acceptance-all-required) |
 | **G3-D** | **A9** start | **PARTIAL** — sign-off open; [archive G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility) |
@@ -43,7 +44,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 |-----------|--------|------------------------|
 | **A4-T** | **`serialusb-list`** + RUN_COMMAND transport | **COMPLETED** — **G2-B CLOSED** |
 | **A5** | CDC-ACM classifier | **COMPLETED** — see [A5](#a5-cdc-acm-classifier) |
-| **A6** | Manager singleton + IPC | **G1-D**; **A5**; **A4-T** for live metadata |
+| **A6** | Manager singleton + IPC | **UNBLOCKED** — **G1-D CLOSED**; **A5** + **A4-T** ready |
 | **A7** | Async authorization + bridge | **A6**; advances **G1-R** |
 | **A8** | PTY registration, unplug, stale | **A7**; **G1-R** |
 | **A9** | `serial-discovery` Android patch | **G3-D**; **A8** |
@@ -102,7 +103,90 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 **G2-B overall:** **CLOSED** (2026-12-30). Residual: item **9** tablet error matrix not exhaustive (host unit tests cover envelope policy).
 
-**Unblocks:** **A5** classifier + live **`serialusb-list`** input; **A6** still needs **G1-D**.
+**Unblocks:** **A5** classifier + live **`serialusb-list`** input.
+
+---
+
+## G1-D design sign-off
+
+**Gate:** **CLOSED** (2026-12-30). Planning investigation only — no implementation, builds, or device ops. **G1-R** remains **OPEN** until manager-era runtime tests (**A6–A8**). Normative detail unchanged in [archive: Gate G1](versioning_plan_v5_0A_done.md#gate-g1-termux-process-ownership-supervision), [IPC v1](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1), [Lifecycle and process ownership](versioning_plan_v5_0A_done.md#lifecycle-and-process-ownership-a2).
+
+### G1-D checklist (design acceptance)
+
+| # | Criterion | Verdict | Evidence |
+|---|-----------|---------|----------|
+| D1 | **`termux-usb -e` → `ptyserial`** launch chain documented | **PASS** | [A1 verified chain](versioning_plan_v5_0A_done.md#a1-verified-launch-chain-termux-usb--e-ptyserial-usb-path) |
+| D2 | **`ptyserial` not manager direct child**; **`waitpid(bridge_pid)` not a design primary** | **PASS** | [G1 live tree](versioning_plan_v5_0A_done.md#g1-live-runtime-observation-tablet-read-only-2026-12-30--a3-bridge-active); PPid chain **20085** not manager |
+| D3 | **IPC v1** registration + liveness contract (A2) sufficient for supervision **design** | **PASS** | [Bridge registration and liveness](versioning_plan_v5_0A_done.md#bridge-registration-and-liveness-a2); **provisional** until **G1-R** |
+| D4 | **Singleton** ownership and enforcement spec | **PASS** | `flock` **`manager.lock`**, **`manager.pid`**, second instance **`PING`** or exit ([Lifecycle](versioning_plan_v5_0A_done.md#lifecycle-and-process-ownership-a2)) |
+| D5 | **IPC endpoint** create / own / cleanup / stale recovery | **PASS** | `$HOME/.android_usb_serial/run/` **0700**; bind **`manager.sock`**; stale socket + dead pid → unlink; client **2 s** connect timeout ([IPC v1](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1)) |
+| D6 | **Manager startup & graceful shutdown** behavior defined | **PASS** | Startup 5-step; shutdown **SHUTDOWN_BRIDGE** + optional **`--leave-bridges`** / **`--stop-bridges`** ([Lifecycle](versioning_plan_v5_0A_done.md#manager-shutdown-modes)) |
+| D7 | **Launcher supervision** (category **A**) and **crash detection** | **PASS** (design) | Manager may **`fork`/`exec`** wrapper → track **launcher PID**; **`waitpid(launcher)`** only when parentage proven; bridge liveness via **socket**, not launcher exit alone |
+| D8 | **Recovery** after manager crash / unexpected exit | **PASS** (design) | Lock steal + stale socket; **`devices.json`** load; **30 s** reconcile; orphan **REGISTER_BRIDGE** adoption rules ([Manager restart](versioning_plan_v5_0A_done.md#manager-restart--bridge-reconnect)) |
+| D9 | **A6** scope separated from **A7/A8** lifecycle proof | **PASS** | **A6** implements contract stubs + singleton IPC; **A7–A8** exercise provision, unplug, **G1-R** criteria **4–8** |
+| D10 | No contradiction with **A4-T**, **bridge**, or preserved conclusions | **PASS** | Metadata via **`serialusb-list`**; bridge **PTY-S2** unchanged; no IPC v1 redesign |
+
+**Legacy G1 criteria 1–3:** subsumed by **D1–D3** (**PASS**). **No BLOCKED items.**
+
+### Process ownership and lifecycle model (frozen for A6)
+
+```text
+Termux uid (single security domain)
+├── android_usb_serial MANAGER (singleton)
+│   ├── flock: manager.lock + manager.pid
+│   ├── Unix stream: manager.sock (NDJSON IPC v1)
+│   ├── State: devices.json + in-memory state machine (A2)
+│   ├── Stage 1: serialusb-list → usb_enumeration → A5 classifier
+│   ├── Optional category-A children: termux-usb bash (launcher PIDs tracked)
+│   └── Does NOT waitpid(registered bridge_pid) as primary supervision
+├── Bridge(s) ptyserial (per authorized device, A7+ spawn)
+│   ├── Descendant of termux-api / termux-callback chain (A1)
+│   ├── Persistent IPC role "bridge": REGISTER_BRIDGE / BRIDGE_READY / GOODBYE
+│   └── USB FD + PTY owned inside bridge process only
+├── serial-discovery (client IPC): LIST_PORTS, short-lived connections
+├── SerialUSBManager (metadata only; RUN_COMMAND return path)
+└── Termux:API / termux-usb (permission + FD handoff unchanged)
+```
+
+**Supervision hierarchy (design):**
+
+1. **Bridge alive / PTY exportable:** persistent bridge socket + **BRIDGE_READY** + **10 s** reconnect grace ([A2](versioning_plan_v5_0A_done.md#bridge-registration-and-liveness-a2)).
+2. **Bridge stopped cleanly:** **SHUTDOWN_BRIDGE** → **GOODBYE** (preferred).
+3. **Launcher exited:** informative only if manager spawned **termux-usb**; does not alone prove bridge down (**G1-R**).
+4. **Forced kill:** **`SIGTERM`** only after **`(bridge_pid, bridge_starttime)`** **`/proc`** verify (**G1-R**); never kill by PID alone.
+
+### Assigned to G1-R (not G1-D)
+
+| Topic | Why runtime |
+|-------|-------------|
+| Manager-spawned **`waitpid(termux-usb_bash)`** semantics | Requires real **A7** spawn + tablet parentage check |
+| End-to-end **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE** | Requires **A8** + bridge hook |
+| **Half-open** socket vs **60 s** idle **PING** | Tablet soak |
+| **`ptyserial` outlives `termux-usb` bash** (category **C**) | Orphan reconcile under load |
+| **`$HOME` vs `$PREFIX/var` socket** if SELinux blocks | **A6** tablet experiment |
+| Safe **signal** shutdown after identity verify | **A8** |
+| **G1** acceptance criteria **4–8** | Explicitly **G1-R** ([archive table](versioning_plan_v5_0A_done.md#g1-acceptance-criteria-runtime)) |
+
+### A6 implementation boundaries (when coding starts)
+
+**In scope:**
+
+- Native manager binary under **`android_usb_serial`** (language per repo convention).
+- **Singleton:** lock, pidfile, socket bind, stale recovery per **D4–D6**.
+- **IPC v1 server:** **`PING`**, **`LIST_PORTS`** (`provision=false` default in **A6**), **`GET_STATUS`**; NDJSON framing; **30 s** / **2 s** timeouts.
+- **Stage 1 refresh:** invoke **`serialusb-list`** (or embed equivalent contract), **`CdcAcmClassifier`**, update internal **Candidate** / **Not serial-capable** rows — **no USB open**.
+- Persistent **state file** + in-memory machine skeleton (**A2** states); **no** Termux **`termux-usb -e`** spawn.
+- **Stub or noop** bridge-role accept path acceptable if documented (**G1-R** fills behavior in **A8**).
+- Launcher PID table structure (may be empty until **A7**).
+
+**Out of scope (later milestones):**
+
+- **A7:** `provision=true`, async **`termux-usb -e`**, permission UX, launcher **`waitpid`** trials.
+- **A8:** Bridge **`ptyserial`** socket integration, unplug teardown, **Stale** liveness proof.
+- **A9:** `sync_android.go`.
+- Changes to **IPC v1** schema, **bridge** transport, **Termux:API**, **SerialUSBManager** enumeration semantics.
+
+**A6 must not claim:** **G1-R** closed; lifecycle-complete supervision; production **`provision=true`** discovery path.
 
 ---
 
@@ -130,8 +214,73 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 ---
 
+## A6-A: Manager singleton, startup, shutdown, stale recovery
+
+**Status:** **COMPLETED** (2026-12-30). **A6-B** / **A6-C** tracked separately below. Full **A6** remains **open**.
+
+**Location:** `android_usb_serial/manager/` — C11 POSIX manager + integration tests.
+
+| Artifact | Role |
+|----------|------|
+| `bin/android_usb_serial_manager` | Foreground singleton process |
+| `bin/manager_a6a_test` | Tests **A–L** (temp run dir via `ANDROID_USB_SERIAL_RUN_DIR`) |
+| `$HOME/.android_usb_serial/run/` | Production run dir (**0700**): `manager.lock`, `manager.pid`, `manager.sock` |
+
+**Behavior:** `flock(LOCK_EX|LOCK_NB)` on **`manager.lock`** (authoritative); second instance **exit 2**, message *already running (manager.lock held)* — no **PING** probe until **A6-B**; stale **`manager.sock`** removed only **after** lock acquired; **`manager.pid`** rewrite via temp+rename; **`poll`** + accept/close (socket smoke only); **SIGTERM**/**SIGINT** → cleanup pid+sock, release lock.
+
+**Deviations:** G1-D allows second instance **PING** or exit — **A6-A** uses **exit only** (no IPC server). Stale non-socket in run dir: **not deleted** (test **L**).
+
+### Build and test
+
+| Environment | Command | Result |
+|-------------|---------|--------|
+| macOS host | `cd manager && make clean all test` | **PASS** — clang, all **A–L** |
+| Termux tablet (`ssh android-tablet`, **aarch64**, clang **21.1.8**) | `~/experiments/a6a-manager-20261230/manager` — same **`make clean all test`** | **PASS** — tests use `$PREFIX/tmp` (no `/tmp`) |
+| Tablet smoke | `ANDROID_USB_SERIAL_RUN_DIR=~/experiments/a6a-manager-20261230/run-smoke` | **PASS** — artifacts **0700** dir, singleton reject **exit 2**, graceful stop clears pid/sock |
+
+**Not tested:** Production run dir **`~/.android_usb_serial/run`** without override; SELinux **`$HOME` vs `$PREFIX/var`** socket path (**G1-R**).
+
+---
+
+## A6-B: Manager IPC v1 server
+
+**Status:** **COMPLETED** (2026-12-30). **A6-C** ( **`serialusb-list`** + **`CdcAcmClassifier`** refresh into manager state) **not started.** Bridge role / **REGISTER_BRIDGE** deferred to **A8**.
+
+**IPC v1 (client role):** NDJSON on **`manager.sock`**; line limit **65536**; **`ipc_version` 1**; methods **`PING`**, **`GET_STATUS`**, **`LIST_PORTS`**. Event loop: **`poll`**, up to **32** concurrent clients, non-blocking read/write, **30 s** incomplete-line timeout → **`timeout`**.
+
+| Method | A6-B behavior |
+|--------|----------------|
+| **PING** | `manager_version` **0.1.0**, `ipc_version` **1**, `uptime_sec` |
+| **GET_STATUS** | `devices:[]`, `summary.active/pending` **0**; filtered `usb_path` → **`not_found`** |
+| **LIST_PORTS** | `ports:[]`; `provision_batch` echoed when sent; **`provision=true`** returns immediately — **no** USB/auth ( **A7** ) |
+
+**Errors implemented:** `invalid_json`, `unsupported_ipc_version`, `message_too_large`, `invalid_request`, `unknown_method`, `not_found`, `timeout`, `not_implemented` (bridge **hello** line only). Spec-mandated close after `invalid_json` / `message_too_large` / `unsupported_ipc_version`.
+
+**Deviations:** `unknown_method` not enumerated in A2 table (smallest compatible snake_case). Bridge connections rejected with `not_implemented` (not full A2 bridge handshake). Minimal substring JSON parser — fields must match A2 shapes; no full JSON library.
+
+**Files added/updated:** `include/ipc_v1.h`, `include/ipc_server.h`, `src/ipc_v1.c`, `src/ipc_server.c`, `src/main.c`; `tests/a6b_ipc_test.c`, `tests/test_common.c`, `tests/test_common.h`; `Makefile`, `README.md`.
+
+### Build and test
+
+| Environment | Command | Result |
+|-------------|---------|--------|
+| macOS host | `cd android_usb_serial/manager && make clean all test` | **PASS** — **A6-A** + **A6-B** (`manager_a6a_test`, `manager_a6b_test`) |
+| Termux tablet (**aarch64**, clang **21.1.8**) | `~/experiments/a6b-manager-20261230/manager` — same | **PASS** — all tests **A–Q** (incl. **Q** via `make test` running **A6-A** suite) |
+
+**Tablet live smoke:** **PASS** — Python unix-socket **PING** on `~/experiments/a6b-manager-20261230/run-live3` (response matches **0.1.0** / `uptime_sec`). Termux has no **`nc`**; use Python or install netcat for ad-hoc CLI checks.
+
+**Production `~/.android_usb_serial/run`:** **Deferred** — not probed to avoid disturbing any future production manager.
+
+**Example PING response (host test):**
+
+```json
+{"ipc_version":1,"id":"a1","ok":true,"result":{"manager_version":"0.1.0","ipc_version":1,"uptime_sec":0}}
+```
+
+---
+
 ## Downstream milestones (summary)
-- **A6:** Singleton manager, **IPC v1** server, provisional **G1-D** supervision; no Stage 2 yet.
+- **A6:** **A6-A** + **A6-B done**; **A6-C** Stage-1 refresh; bridge IPC (**A8**); **G1-R** open.
 - **A7:** `provision=true` → async **`termux-usb -e`**; dedupe; no indefinite block.
 - **A8:** **PTY active** via bridge registration; unplug → **remove**; **Stale** via liveness (not **`waitpid(bridge_pid)`**).
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
@@ -150,7 +299,8 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 | **A4-T / G2-B** | **CLOSED** — production transport + tablet acceptance |
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
-| **Manager** | Not started |
+| **G1-D** | **CLOSED** — **A6 unblocked** (design) |
+| **Manager** | **A6-A** + **A6-B done** — IPC v1 client methods; **A6-C** outstanding |
 | **M1 serial-discovery slot** | Installed; replace at **A10** |
 | **adafruit:samd** for CPX FQBN | **TO VERIFY** |
 
@@ -158,7 +308,7 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 ## Open uncertainties (short)
 
-- **G1-D/G3-D** formal sign-off. **G1-R:** liveness, shutdown, manager-spawn **`waitpid(launcher)`**. **A4-T:** broadcast contract, stale-file detection, foreground-service need on Android 16. **G3-R:** Android compile + desktop linux regression.
+- **G3-D** formal sign-off. **G1-R:** liveness, shutdown, manager-spawn **`waitpid(launcher)`**, bridge registration runtime (**A6–A8**). **A4-T:** broadcast contract, stale-file detection, foreground-service need on Android 16. **G3-R:** Android compile + desktop linux regression.
 
 **Resolved (do not reopen without new evidence):** Termux launch chain; **`usb_enumeration` v1** on tablet; RUN_COMMAND cross-app return path; **`waitpid(bridge_pid)`** not viable from separate manager.
 
@@ -173,5 +323,8 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 - **Revised:** 2026-12-30 — **User `termux-usb -l`** post A4-T — **G2-B** item **11** **Pass**.
 - **Revised:** 2026-12-30 — **User bridge smoke** (`pong` / **Hello World**) — **G2-B** item **12** **Pass**; **G2-B CLOSED**.
 - **Revised:** 2026-12-30 — **A5** `CdcAcmClassifier` + fixtures/tests; acceptance via CPX fixture; live empty-bus smoke.
+- **Revised:** 2026-12-30 — **G1-D CLOSED** (design sign-off); **G1-R** open; **A6** unblocked per [G1-D](#g1-d-design-sign-off).
+- **Revised:** 2026-12-30 — **A6-A** native manager singleton, shutdown, stale recovery; host + Termux tests **PASS**; see [A6-A](#a6-a-manager-singleton-startup-shutdown-stale-recovery).
+- **Revised:** 2026-12-30 — **A6-B** IPC v1 **PING** / **GET_STATUS** / **LIST_PORTS**; host + Termux **`make test`** **PASS**; see [A6-B](#a6-b-manager-ipc-v1-server).
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
