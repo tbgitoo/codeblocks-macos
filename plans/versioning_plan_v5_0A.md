@@ -26,7 +26,7 @@ may legitimately **trigger Android USB permission dialogs** when supported seria
 1. Repository **`tbgitoo/android_usb_serial`** - The repo exists, as a sister folder to the present repo — singleton **manager** (Stages 1–2), **IPC**, **bridge supervision**, preserved **Termux-serial-tty** bridge behavior.
 2. **`tbgitoo/android_usb_serial`** — authoritative home for manager, IPC, bridge integration, and **`patches/serial-discovery-v1.5.2-android.patch`** (single patch copy; no duplicate authoritative patch in Code::Blocks repo).
 3. Stage 3 patch targets upstream **`arduino/serial-discovery` v1.5.2** @ **`fcbd39ac7c612a1dd8a9a300d0534324315e5908`**; built/installed as builtin **`serial-discovery`** only.
-4. **Termux:API detailed enumeration** (Stage 1) — required before CDC classification (**Gate G2**).
+4. **SerialUSBManager** Android app (Stage 1 metadata) in **`android_usb_serial/SerialUSBManager`** — permission-free USB enumeration (**Gate G2**); **Termux:API unchanged** (permission + FD only).
 5. Native install path: **`$HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery`** (name/version unchanged).
 
 ** Repo policies **
@@ -40,10 +40,10 @@ The Termux-serial-tty repo (`tbgitoo/Termux-serial-tty`), which is also a sister
 | Gate | Blocks | Status |
 |------|--------|--------|
 | **G1** Termux process ownership / supervision | **A6–A8** | **OPEN** — live tree captured (A3); IPC liveness + manager-spawn **waitpid** trial remain |
-| **G2** Permission-free USB metadata | **A5**, **A7+** | **OPEN** until **A4** runtime validation |
+| **G2** Permission-free USB metadata | **A5** (manager runtime), **A6+** (Stage 1 live) | **PARTIAL** — **G2-A CLOSED**; **G2-B OPEN** ([A4-T](#a4-t-serialusbmanager--termux-metadata-transport)) |
 | **G3** Android `serial-discovery` patch surface + protocol | **A9** implementation | **PARTIAL** — source + CLI **START_SYNC** documented (A1); Android build **A9** |
 
-**Status of this document:** PLANNING ONLY. No implementation, builds, tablet operations, or git commits.
+**Status of this document:** **A4 COMPLETED** / **G2-A CLOSED** (tablet validation recorded 2026-12-30); **A4-T** not started; no git commits.
 
 ---
 
@@ -99,7 +99,7 @@ v5.0 acceptance criteria **enabled in part** by v5.0A:
 | Termux:API **`listDevices()`** discards metadata beyond **`getDeviceName()`** | **Confirmed** |
 | Enumeration and authorization are **separate** paths in Termux:API | **Confirmed** |
 
-See [Termux:API metadata dependency](#termuxapi-metadata-dependency) for Stage 1.
+See [Gate G2](#gate-g2-permission-free-usb-metadata) and Stage 1 ([below](#stage-1-permission-free-usb-enumeration)).
 
 ### serial-discovery v1.5.2 (upstream)
 
@@ -144,7 +144,7 @@ Android serial discovery is split into three stages. Only **Stage 3** is impleme
 
 **Purpose:** Identify **plausible USB serial candidates**, not usable serial ports.
 
-The manager enumerates attached USB devices via the **existing Android USB host API** (through Termux:API today: **`termux-usb -l`** at minimum). It inspects metadata **without** requesting USB permission, **without** `openDevice`, and **without** transfers.
+The **SerialUSBManager** companion app (and eventually the native Termux **manager** via **A4-T** transport) enumerates attached USB devices with **`UsbManager.getDeviceList()`** and descriptor getters only. **`termux-usb -l`** remains a **path-only** cross-check; it does **not** supply interface metadata. Stage 1 **never** requests USB permission, **never** calls `openDevice()`, and **never** performs USB transfers. **Termux:API** is **not** modified for metadata.
 
 **Metadata to use (when available):**
 
@@ -198,7 +198,8 @@ Patched **`serial-discovery`** on Android:
 
 | Component | Repository | Responsibility |
 |-----------|------------|----------------|
-| **USB serial manager** | **`tbgitoo/android_usb_serial`** | Singleton process; Stage 1 + Stage 2; bridge supervision; device↔PTY map; IPC server |
+| **SerialUSBManager** | **`android_usb_serial/SerialUSBManager`** | Standalone Android app; permission-free USB descriptor enumeration (Stage 1 metadata); **does not** open devices or replace Termux:API |
+| **USB serial manager** | **`tbgitoo/android_usb_serial`** | Singleton **Termux** process; Stage 1 consume metadata (**A4-T**); Stage 2; bridge supervision; device↔PTY map; IPC server |
 | **USB→PTY bridge** | Vendored from **tbgitoo/Termux-serial-tty** inside `android_usb_serial` | CDC transport; PTY; owns USB I/O in process that received FD from Termux |
 | **Pluggable discovery** | Patch in **`android_usb_serial/patches/serial-discovery-v1.5.2-android.patch`** applied to **`arduino/serial-discovery`** @ pinned commit; build/install as **`serial-discovery@1.5.2`** | Stage 3 only |
 | **Arduino CLI** | Unchanged | Invokes builtin discovery; **`board list`** may trigger Stage 2 via discovery → manager |
@@ -221,18 +222,22 @@ Patched **`serial-discovery`** on Android:
         │ permission UI (Stage 2)                                      ▼
         │                                            ┌──────────────────────────────┐
         └──────────────────────────────────────────► │ android_usb_serial MANAGER   │
-                                                     │  S1: enumerate candidates    │
+                                                     │  S1: classify candidates    │
                                                      │  S2: auth + spawn bridges    │
                                                      │  IPC + state + supervision   │
-                                                     └──────────────┬───────────────┘
-                                                                    │ termux-usb -e
-                                                                    ▼
+                                                     └──────────┬─────────────────────┘
+                                            A4-T (metadata)     │ termux-usb -e (Stage 2)
+                                                               ▼
                                                      ┌──────────────────────────────┐
                                                      │ Termux:API (permission, FD)  │
                                                      └──────────────┬───────────────┘
-                                                                    │ one bridge / device
-                                                                    ▼
-                                                              bridge → /dev/pts/N
+                                                                    │
+                     ┌──────────────────┐                           │ one bridge / device
+                     │ SerialUSBManager │                           ▼
+                     │ (metadata only)  │                    bridge → /dev/pts/N
+                     └──────────────────┘
+                          ▲
+                          └── queried by manager (Stage 1); no USB open
 ```
 
 ---
@@ -265,33 +270,392 @@ termux-usb -e ./ptyserial /dev/bus/usb/001/002
 
 ---
 
-## Termux:API metadata dependency (Gate G2)
+## Gate G2: Permission-free USB metadata
 
-**Production requirement:** CDC-ACM **Candidate** classification before permission **requires** detailed metadata. **`termux-usb -l` alone is insufficient.**
+**Production requirement:** CDC-ACM **Candidate** classification before permission **requires** detailed USB descriptors. **`termux-usb -l` alone is insufficient** (path strings only; Termux:API discards interface data in **`listDevices()`**).
 
-**Plan decision:** Implement **A4** (Termux:API + CLI extension) **before** **A5** (CDC classifier). **Do not implement A5 before A4 is validated.**
+**Plan decision (2026-12-30 replan):** Implement **A4** as a **dedicated Android application** — **`android_usb_serial/SerialUSBManager`** — using framework **`UsbManager.getDeviceList()`** and **`UsbDevice` / `UsbInterface` / `UsbEndpoint`** getters. **Do not modify** installed **Termux:API** or **`termux-usb`**. **Do not implement A5 manager runtime consumption** until **G2-B** closes ([milestone **A4-T**](#a4-t-serialusbmanager--termux-metadata-transport)).
 
-Shell-only wrapper changes **without** APK **`UsbAPI`** changes **cannot** expose interface descriptors (metadata is discarded in Java `listDevices()` today).
+**Architectural split:**
 
-**A4 must define (future implementation):**
+| Role | Owner |
+|------|--------|
+| Permission-free descriptor enumeration | **SerialUSBManager** (A4) |
+| Metadata → Termux native manager | **A4-T** (deferred from A4 implementation) |
+| USB permission, `openDevice`, FD to bridge | **Termux:API** + **`termux-usb`** (unchanged) |
 
-1. Minimal Termux:API extension (new action, e.g. **`list-detail`**).
-2. **`termux-usb -l`** unchanged.
-3. Optional detailed action/flag for structured JSON.
-4. Schema: path, VID/PID, device class/subclass/protocol, per-interface class/subclass/protocol, endpoint metadata.
-5. **No** permission, **no** `openDevice()`, **no** transfers.
-6. CPX validation (0x239A:0x8018, CDC **0x02/0x02** + data **0x0A**).
+### G2 acceptance (split)
 
-**Deployment implications (investigate in A4):**
+| Sub-gate | Closes when | Blocks |
+|----------|-------------|--------|
+| **G2-A** | **SerialUSBManager** on tablet enumerates CPX (**0x239A:0x8018**) CDC comm + data interfaces and endpoints **without** USB permission dialog and **without** `openDevice()` | Declaring **A4** complete |
+| **G2-B** | Native **Termux manager** retrieves the **same metadata model** programmatically (via **A4-T**) | **A5** runtime in manager, **A6+** live Stage 1 enumeration |
 
-- **Termux:API APK** rebuild/install (version pin vs tablet `com.termux.api`).
-- **`termux-api-package`** CLI (`termux-usb.in`, `termux-api` @ **0.60.1** on tablet) — APK/CLI compatibility matrix.
-- Installation, rollback, upstream proposal path.
+| Sub-gate | Status (2026-12-30) |
+|----------|---------------------|
+| **G2-A** | **CLOSED** — user-validated on tablet ([A4 tablet validation](#a4-tablet-validation-runtime-2026-12-30)) |
+| **G2-B** | **OPEN** — **A4-T** not implemented |
+| **G2 overall** | **PARTIAL** (do not treat as fully closed until **G2-B** closes) |
 
-**G2 acceptance (runtime — OPEN until A4 tablet test):**
+**Co-requirements:** Installing **`com.tb.serialusbmanager`** side-by-side with **`com.termux.api`** was required; **`termux-usb -l`** / bridge regression was **not** re-exercised in the validation report that closed **G2-A** (no regression reported by user).
 
-- Detailed enumeration returns CPX metadata **without** permission dialog.
-- VID/PID and CDC interfaces correct; **`termux-usb -l`** still compatible.
+**Do not** claim **A5** can **consume** metadata in the manager until **G2-B** is satisfied. **A5** may use **fixtures** exported from **G2-A** (manual JSON capture or unit-test files) for classifier logic only.
+
+### SerialUSBManager — Android Studio project (read-only inspection, 2026-12-30)
+
+Inspected generated tree at **`android_usb_serial/SerialUSBManager`** (user deleted prior Termux:API vendor forks; **do not recreate**).
+
+| Item | Value |
+|------|--------|
+| **Project name** | `SerialUSBManager` (`settings.gradle`) |
+| **Application ID** | **`com.tb.serialusbmanager`** |
+| **Language** | **Java** (`MainActivity.java`; Kotlin not used for app code) |
+| **minSdk** | **25** |
+| **targetSdk** | **36** (`compileSdk` release **36**, minor API **1**) |
+| **versionName / versionCode** | **1.0** / **1** |
+| **Android Gradle Plugin** | **9.2.1** (`gradle/libs.versions.toml`) |
+| **Gradle wrapper** | **9.4.1** |
+| **Java language level** | **11** (`compileOptions`) |
+| **UI** | **AppCompat** + **Material** + **ConstraintLayout**; **EdgeToEdge** in `MainActivity` |
+| **Current UI** | USB inspector (post-A4): toolbar, Refresh, Copy JSON, scrollable descriptor list |
+| **Manifest** | Exported launcher **`MainActivity`**; **`android.hardware.usb.host`** required; **no** USB permission intent filters |
+| **Dependencies** | `activity-ktx`, `appcompat`, `constraintlayout`, `material` (versions in `libs.versions.toml`) |
+
+**Preserve** this Studio-generated layout unless a concrete technical reason appears during implementation (e.g. adding a non-Activity component for **A4-T** without restructuring the module).
+
+### A4 implementation (SerialUSBManager, 2026-12-30)
+
+**Status:** **COMPLETED** — source, build, unit tests, and **tablet runtime validation**. **G2-A:** **CLOSED**. **G2-B:** **OPEN** (no **A4-T**).
+
+**Source paths** (`android_usb_serial/SerialUSBManager`):
+
+| Path | Role |
+|------|------|
+| `app/src/main/java/com/tb/serialusbmanager/MainActivity.java` | UI, refresh, USB attach/detach receiver, clipboard JSON |
+| `app/src/main/java/com/tb/serialusbmanager/usb/UsbMetadataCollector.java` | `UsbManager.getDeviceList()` snapshot |
+| `app/src/main/java/com/tb/serialusbmanager/usb/UsbEnumeration*.java`, `DeviceRecord`, `InterfaceRecord`, `EndpointRecord`, `EndpointMapper`, `UsbEnumerationJson` | **`usb_enumeration` v1** model + JSON |
+| `app/src/main/res/layout/activity_main.xml` | Toolbar, Refresh, Copy JSON, scrollable list, empty state |
+| `app/src/main/AndroidManifest.xml` | `android.hardware.usb.host` **required**; launcher Activity only |
+| `app/src/test/java/.../UsbEnumerationJsonTest.java`, `EndpointMapperTest.java` | Unit tests |
+
+**Build:**
+
+```bash
+cd android_usb_serial/SerialUSBManager
+export ANDROID_HOME=$HOME/Library/Android/sdk
+./gradlew assembleDebug testDebugUnitTest --no-daemon
+```
+
+| Item | Value |
+|------|--------|
+| Exit code | **0** (`BUILD SUCCESSFUL`) |
+| Unit tests | **10** passed (`testDebugUnitTest`) |
+| APK | `app/build/outputs/apk/debug/app-debug.apk` (~6.9 MB) |
+| Application ID | **`com.tb.serialusbmanager`** |
+| SHA-256 | `544bb919c5d229eebd4dfd248e80af379c57f6e5653a309008f74b08a905cc83` |
+
+**Installation:** User built and installed via **Android Studio** on tablet (not via Cursor **`adb`** session).
+
+**Static assurance (source):** No `requestPermission`, `openDevice`, `UsbDeviceConnection`, or `getSerialNumber()` in app sources; enumeration path is **`UsbMetadataCollector` only**.
+
+### A4 tablet validation (runtime, 2026-12-30)
+
+**Evidence type:** User-observed UI on Android tablet after successful install and launch. No automated log capture in this closure task.
+
+**Permission behavior (user quote):** *“No, there was no USB permission dialogue, it went all smooth.”* — **SerialUSBManager** enumeration did **not** trigger Android USB **device authorization** UI.
+
+**Functional checks (user-confirmed):** Graphical UI operable; **UsbManager** enumeration of attached **Adafruit Circuit Playground Express**; path, VID/PID, device and interface classes, endpoints, directions, transfer types, max packet sizes, and attributes displayed.
+
+#### CPX application-mode descriptors (user-observed)
+
+| Level | Field | Value |
+|-------|--------|--------|
+| Device | VID / PID | **0x239A** / **0x8018** (decimal JSON: **9114** / **32792**) |
+| Device | class / subclass / protocol | **239** (0xEF) / **2** (0x02) / **1** (0x01) |
+| Interface **0** | class / subclass / protocol | **2** (0x02) / **2** (0x02) / **0** (0x00) |
+| Interface **0** endpoint | address | **129** (0x81) |
+| | direction / transfer type | **IN** / **INTERRUPT** |
+| | max packet / attributes | **16** / **3** (0x03) |
+| Interface **1** | class / subclass / protocol | **10** (0x0A) / **0** / **0** |
+| Interface **1** endpoint 1 | address | **2** (0x02) |
+| | direction / transfer type | **OUT** / **BULK** |
+| | max packet / attributes | **64** / **2** (0x02) |
+| Interface **1** endpoint 2 | address | **131** (0x83) |
+| | direction / transfer type | **IN** / **BULK** |
+| | max packet / attributes | **64** / **2** (0x02) |
+
+**A5 baseline fixture:** The above table is the authoritative **G2-A** reference for CPX **usb_enumeration** v1 fixtures (copy via app **Copy JSON** when capturing machine-readable form). **Do not** substitute values from datasheets or prior bridge notes.
+
+#### Technical interpretation (Stage 1 / A5 planning only)
+
+1. **Device-level class 0xEF** (Miscellaneous) does **not** alone identify CDC-ACM; **interface-level** inspection is required.
+2. **Interface 0** — CDC **communication**: class **0x02**, subclass **0x02** (ACM).
+3. **Interface 1** — CDC **data**: class **0x0A**.
+4. Bulk endpoints **0x02 OUT** and **0x83 IN** align with the previously verified USB→PTY bridge bulk pairing for this CPX profile (bridge path unchanged; not re-run here).
+5. **A5** CDC-ACM **Candidate** classification must use **interface** rules (and VID/PID), not device class alone. **A5 not started.**
+
+#### A4-T input contract
+
+Verified **A4** output shape remains **`usb_enumeration` `schema_version` 1** ([metadata model](#metadata-model-usb_enumeration-v1-transport-independent)). **A4-T** must expose **this** model to native Termux processes. The [ContentProvider recommendation](#android--termux-integration-options-planning--not-implemented-in-a4) is still a **proposal** — **Android→Termux IPC not verified**.
+
+### A4 functional scope (delivered)
+
+Bounded **A4** delivers **UI + in-process metadata model** inside **SerialUSBManager**:
+
+1. Enumerate via **`UsbManager.getDeviceList()`**.
+2. Display device **path** / name, **VID/PID**, device class/subclass/protocol, **interface_count**.
+3. Per-interface: **id**, class, subclass, protocol.
+4. Per-endpoint: **address**, **direction**, **transfer_type**, **max_packet_size**, raw **attributes** (integer).
+5. **Refresh** control (manual re-read).
+6. Clear **empty-device** state when no USB devices attached.
+7. **USB attach/detach:** register for **`ACTION_USB_DEVICE_ATTACHED`** / **`ACTION_USB_DEVICE_DETACHED`** (or periodic refresh on resume) to update the list — **no** `requestPermission()` for enumeration.
+
+**Explicit exclusions for A4:** no `openDevice()`, no USB transfers, no serial transport, no bridge/PTY, no Arduino CLI, no Termux package changes, no Connect/Disconnect UI.
+
+### Metadata model `usb_enumeration` v1 (transport-independent)
+
+Shared contract between **SerialUSBManager**, future **A4-T** transport, and **A5** classifier. **Not** tied to Termux JSON stdout.
+
+| Field | Type | Notes |
+|-------|------|--------|
+| `schema_version` | integer | **`1`** for this revision |
+| `devices` | array | Sorted by **`path`** ascending |
+| `devices[].path` | string | `UsbDevice.getDeviceName()` |
+| `devices[].vendor_id` | integer | Decimal VID |
+| `devices[].product_id` | integer | Decimal PID |
+| `devices[].device_class` | integer | USB class code |
+| `devices[].device_subclass` | integer | |
+| `devices[].device_protocol` | integer | |
+| `devices[].interface_count` | integer | Redundant with `interfaces.length`; aids UI |
+| `devices[].interfaces` | array | Android interface index order |
+| `interfaces[].id` | integer | `UsbInterface.getId()` |
+| `interfaces[].interface_class` | integer | |
+| `interfaces[].interface_subclass` | integer | |
+| `interfaces[].interface_protocol` | integer | |
+| `interfaces[].endpoint_count` | integer | |
+| `interfaces[].endpoints` | array | |
+| `endpoints[].address` | integer | |
+| `endpoints[].attributes` | integer | Full `bmAttributes` |
+| `endpoints[].max_packet_size` | integer | |
+| `endpoints[].direction` | string | `"in"` \| `"out"` \| `"unknown"` |
+| `endpoints[].transfer_type` | string | `"control"` \| `"isochronous"` \| `"bulk"` \| `"interrupt"` \| `"unknown"` |
+
+**Empty bus:** `{ "schema_version": 1, "devices": [] }`.
+
+**Implementation note:** Keep serialization (`toJson()` / parser) in a **non-UI** class so **A4-T** and **A5** reuse the same types.
+
+### Android → Termux integration options (planning — not implemented in A4)
+
+| Option | Termux invokes? | JSON to Termux? | Polling? | Root? | Foreground? | Survives Activity close? | Network? | Coexists with Termux:API? |
+|--------|-----------------|-----------------|----------|-------|-------------|--------------------------|----------|---------------------------|
+| **A. Exported `Service` + `am startservice`** | **Yes** — shell `am` (or Termux `am` when on `PATH`) | Requires result channel (file, provider, or log) — **not** stdout by default | Manager may poll file/cache | **No** | Service can run background | **Yes** if sticky/started service | **No** | **Yes** — separate package |
+| **B. `BroadcastReceiver` + `am broadcast`** | **Yes** | One-way unless ordered broadcast + `setResult` (fragile; size limits) | Often paired with provider/file | **No** | Receiver runs briefly | **Yes** for manifest receiver | **No** | **Yes** |
+| **C. Exported `ContentProvider` + `content query`** | **Yes** — Android **`cmd content query`** / `content` on many devices | **Yes** — cursor rows or single JSON column | Manager polls on Stage 1 refresh | **No** | Independent of Activity | **Yes** | **No** | **Yes** |
+| **D. Explicit Binder / AIDL from native tool** | **No** from shell alone — needs JNI helper in manager | **Yes** | N/A | **No** | Varies | **Yes** | **No** | **Yes** but heavier |
+| **E. Shared storage file (SAF / Downloads)** | Awkward from Termux; permissions UX poor | File read | Poll mtime | **No** | N/A | **Yes** | **No** | **Yes** but brittle |
+
+**Recommended smallest reliable mechanism for A4-T:** **C — exported `ContentProvider`** (read-only **`query`** returning one row or stream with **`usb_enumeration` v1 JSON**), plus optional explicit **`refresh`** via **`call`** method or **`am broadcast`** to invalidate cache. **Rationale:**
+
+1. Termux shell can **`content query --uri content://com.tb.serialusbmanager/...`** without rooting.
+2. Synchronous JSON retrieval without starting a visible Activity.
+3. No network listener; no conflict with Termux:API USB permission path.
+4. Caller restriction via **`Binder.getCallingUid()`** → allow only **`com.termux`** (and optionally the app itself) without a shared signature permission.
+
+**Alternatives if `content` unavailable on a device profile:** **A** — foreground **`Service`** writing atomically to a world-inaccessible path is insufficient cross-app; pair **Service** computation with **Provider** read path.
+
+**Defer implementation:** **A4-T** owns Provider/Service + Termux client helper; **not** part of **A4** bounded scope unless plan is revised.
+
+### A4 security (planning)
+
+| Topic | Decision |
+|-------|----------|
+| **Exported components** | **A4:** launcher **Activity** only (already exported). **A4-T:** at most one **read-only `ContentProvider`** (exported, caller-filtered) and/or non-exported **`Service`** backing cache |
+| **Who can read metadata?** | Default deny; **A4-T** restricts to **Termux** (`com.termux`) by UID/package check — metadata is not secret but reduces drive-by scanning |
+| **Serial numbers** | **Exclude** `UsbDevice.getSerialNumber()` — may require permission on newer API levels |
+| **USB host** | Declare **`android.hardware.usb.host`** `uses-feature` (not required=false) when implementing enumeration — documents host dependency |
+| **Runtime permissions** | **None** for A4 enumeration — **no** `USB_PERMISSION` request for metadata |
+| **USB open** | **Forbidden** in A4/A4-T metadata paths |
+
+### A4 validation (acceptance tests)
+
+| # | Criterion | Status |
+|---|-----------|--------|
+| 1 | Builds in Android Studio / Gradle | **Pass** (implementer session) |
+| 2 | Installs side-by-side **`com.tb.serialusbmanager`** / **`com.termux.api`** | **Pass** (user install) |
+| 3 | Empty bus UI | **Not reported** in closure task |
+| 4 | CPX **0x239A:0x8018** + CDC comm/data interfaces | **Pass** ([CPX table](#cpx-application-mode-descriptors-user-observed)) |
+| 5 | No USB **device** permission dialog | **Pass** (user quote) |
+| 6 | No `openDevice()` | **Pass** (static source + permission UX) |
+| 7 | Refresh / detach handling | **Not reported** in closure task |
+| 8–9 | **`termux-usb -l`** / bridge unchanged | **Not re-run** (no regression reported) |
+
+### A4-T: SerialUSBManager → Termux metadata transport
+
+**Objective:** Close **G2-B** — native manager obtains **`usb_enumeration` v1** without Termux:API changes.
+
+**Scope (future):** Implement recommended **ContentProvider** (+ cache refresh), thin Termux-side fetch (shell `content query` or small C++/Go helper), error handling when app not installed.
+
+**Dependencies:** **A4** complete (**G2-A** closed).
+
+**Blocks:** **A5** manager-integrated runtime; **A6** live Stage 1 polling — **not** A5 classifier unit tests on fixtures.
+
+**Exclusions:** No USB open; no bridge; no IPC v1 changes.
+
+---
+
+### SUPERSEDED — Termux:API modification strategy (historical)
+
+> **Status:** **SUPERSEDED** by **SerialUSBManager** (2026-12-30 replan). **Do not implement.** Preserved investigation evidence below.
+
+Previous plan: patch **`termux-api`** (`UsbAPI.java` **`list-detail`**) and **`termux-usb -d`**; deploy replaced F-Droid **`com.termux.api`**. Abandoned because F-Droid signing is incompatible with ad-hoc builds (uninstall loses USB grants). User **deleted** isolated vendor trees; replan uses separate app **`com.tb.serialusbmanager`**.
+
+#### A4 investigation (read-only, 2026-12-30) — historical
+
+**Tablet installs (confirmed):**
+
+| Component | Version / path |
+|-----------|----------------|
+| **`termux-api` Debian package** | **0.60.1** (`aarch64`) |
+| **`com.termux.api` APK** | **`versionName=0.54.1`**, **`versionCode=1004`**, **`compileSdk=35`**, **`targetSdk=28`** (Mac `aapt` on pulled `base.apk`, 2026-12-30) |
+| **Installed APK signature** | **F-Droid** (`CN=FDroid, OU=FDroid, O=fdroid.org`) — **not** replaceable by local debug/release keys without uninstall |
+| **Upstream F-Droid README (termux-api repo)** | Latest published **`v0.54.1`** (CLI may be newer than plugin — normal) |
+
+**Source pins for implementation (planning):**
+
+| Repo | Pin |
+|------|-----|
+| [termux-api-package](https://github.com/termux/termux-api-package) | tag **`v0.60.1`** → `scripts/termux-usb.in`, native **`termux-api.c`** / broadcast client |
+| [termux-api](https://github.com/termux/termux-api) | tag **`v0.54.1`** @ **`7d907a41…`** (F-Droid baseline) **or** master @ APK-matching tag once **`versionName`** verified |
+| [termux-packages](https://github.com/termux/termux-packages) | **`packages/termux-api/build.sh`** — **`TERMUX_PKG_VERSION=0.60.1`**, src = api-package tarball |
+
+**Current `list` path (source — `UsbAPI.java` / inner `UsbService`):**
+
+- Action **`list`** → **`runListAction`** → **`listDevices(JsonWriter)`**.
+- **`UsbManager.getDeviceList()`** only; JSON array of **device path strings** — **no** `openDevice`, **no** `requestPermission`.
+
+**Build / signing (upstream README + `app/build.gradle`):**
+
+- **Android:** Gradle, **`compileSdkVersion=35`**, **`minSdkVersion=24`**, **`targetSdkVersion=28`**, AndroidX.
+- **Signing:** Release uses project keys; debug uses **`testkey_untrusted.jks`** (public in repo for debug).
+- **Critical:** Termux:API must be signed with the **same key as the main Termux app**; **only Termux** may call plugin APIs. **Different signature builds cannot update the installed APK in place** — user must **uninstall** Termux:API (and per README, plugins) before installing another signing line.
+- **Do not assume** a locally signed APK replaces F-Droid **`com.termux.api`** without uninstall.
+
+**Isolated test APK (different `applicationId`):** **Not viable** for standard **`termux-api` / `termux-usb`** IPC — broadcasts target **`com.termux.api` / `TermuxApiReceiver`**; alternate package would not receive existing CLI traffic without duplicating the whole Termux plugin trust model.
+
+**Preserve USB open/FD:** Implement **`list-detail`** (or equivalent) as a **new `UsbService` action** only; **do not change** **`permission`**, **`open`**, **`ResultReturner.WithAncillaryFd`**, or **`termux-callback`** chain.
+
+**Rollback (deployment):** Backup **`base.apk`** path / install official [F-Droid Termux:API](https://f-droid.org/en/packages/com.termux.api/) + **`pkg install termux-api=0.60.1`**; **re-grant USB** permissions after APK replace.
+
+### A4 deployment options (comparison)
+
+| Option | Viable for G2 tablet test? | Risk to USB FD handoff | Rollback |
+|--------|----------------------------|-------------------------|----------|
+| **A — Update `com.termux.api` in place** | Only if APK is signed with **same key as installed** (typically **not** available for ad-hoc builds) | **High** if uninstall required — **USB grants lost** | Reinstall official F-Droid APK + restore CLI package |
+| **B — Side-by-side test APK** | **No** for `termux-usb` without breaking Termux trust model | N/A | N/A |
+| **C — Build/test off-tablet first** | **Yes** for JSON/schema/unit tests; emulator with debug keys **does not** prove tablet Termux IPC | **None** on production tablet | N/A |
+
+**Recommended strategy (least disruptive):** **C → then controlled A.**
+
+1. **C:** Implement patch in a fork; validate **`list-detail`** JSON via **instrumented tests / emulator** and static review; keep **`termux-usb -l`** unchanged.
+2. **Tablet:** Deploy only after **documented backup** of working **`com.termux.api`** + explicit user acceptance of reinstall; prefer **upstream PR + F-Droid** long-term; short-term tablet trial only with **rollback APK** staged and **no** overwrite of working USB until G2 passes on a **non-production** window.
+
+#### A4 API extension design (superseded)
+
+| Layer | Change |
+|-------|--------|
+| **APK** | Action **`list-detail`** in **`UsbService.onStartCommand`**; detail JSON writers — **`UsbManager.getDeviceList()`** getters only |
+| **CLI** | **`termux-usb -d`** → **`termux-api Usb -a list-detail`**; **`-l`** path unchanged |
+
+**JSON schema `termux_usb_list_detail` v1** (superseded by [`usb_enumeration` v1](#metadata-model-usb_enumeration-v1-transport-independent); same field semantics):
+
+```json
+{
+  "schema_version": 1,
+  "devices": [
+    {
+      "path": "/dev/bus/usb/001/002",
+      "vendor_id": 9114,
+      "product_id": 32792,
+      "device_class": 239,
+      "device_subclass": 2,
+      "device_protocol": 1,
+      "interface_count": 3,
+      "interfaces": [
+        {
+          "id": 0,
+          "interface_class": 2,
+          "interface_subclass": 2,
+          "interface_protocol": 0,
+          "endpoint_count": 1,
+          "endpoints": [
+            {
+              "address": 130,
+              "attributes": 2,
+              "max_packet_size": 64,
+              "direction": "in",
+              "transfer_type": "bulk"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- **VID/PID / class codes:** decimal integers (Android `UsbDevice` / `UsbInterface` getters). Manager (**A5+**) may format VID/PID as **`0xXXXX`** for IPC.
+- **`direction`:** `"in"` \| `"out"` \| `"unknown"` (from endpoint address mask).
+- **`transfer_type`:** `"control"` \| `"isochronous"` \| `"bulk"` \| `"interrupt"` \| `"unknown"` (from `attributes` xfer-type mask).
+- **Ordering:** `devices[]` sorted by **`path`** ascending; interface/endpoint order matches Android descriptor index order.
+- **Empty bus:** `{"schema_version":1,"devices":[]}`.
+
+#### A4 implementation attempt (isolated checkout, 2026-12-30 — superseded, trees deleted)
+
+**Checkout roots (not committed):** `android_usb_serial/vendor/termux-api`, `android_usb_serial/vendor/termux-api-package`.
+
+| Repo | Pin | Revision |
+|------|-----|----------|
+| [termux-api](https://github.com/termux/termux-api) | tag **`v0.54.1`** | **`7d907a41dc4812a0177c0afa1afe2263c7bd165c`** |
+| [termux-api-package](https://github.com/termux/termux-api-package) | tag **`v0.60.1`** | **`24e3583e6da0eab596a072f384630f58a9ea2278`** |
+
+**Files changed:**
+
+| Path | Change |
+|------|--------|
+| `vendor/termux-api/.../UsbAPI.java` | **+107** — `list-detail` action + detail JSON writers |
+| `vendor/termux-api-package/scripts/termux-usb.in` | **`-d`** flag, usage text, dispatch alongside **`-l`** |
+
+**Build (Mac host):**
+
+```bash
+export ANDROID_HOME=$HOME/Library/Android/sdk
+cd android_usb_serial/vendor/termux-api
+./gradlew assembleDebug --no-daemon
+```
+
+| Item | Value |
+|------|--------|
+| Gradle | **8.9** (wrapper) |
+| `compileSdk` / `targetSdk` / `minSdk` | **35** / **28** / **24** (from `gradle.properties`) |
+| Exit code | **0** (`BUILD SUCCESSFUL`) |
+| Artifact | `app/build/outputs/apk/debug/termux-api-app_v0.54.1+debug.apk` (~8.9 MB) |
+| Built APK signer | **Debug keystore** (`CN=APK Signer` — repo `testkey_untrusted.jks`) |
+
+**Source validation (static — no tablet deploy):**
+
+| # | Check | Result |
+|---|--------|--------|
+| 1 | **`list`** action unchanged | **Pass** — `runListAction` / `listDevices` untouched |
+| 2 | **`permission`** unchanged | **Pass** |
+| 3 | **`open`** / FD callback unchanged | **Pass** |
+| 4 | **`list-detail`** metadata-only | **Pass** — no `openDevice`, `requestPermission`, serial number |
+| 5 | Deterministic JSON | **Pass** — sorted device paths; structured `JsonWriter` |
+| 6 | Empty device list | **Pass** — valid object with empty `devices` |
+| 7 | Composite devices | **Pass** — iterates all interfaces/endpoints per device |
+
+**Deployment decision (historical):** **STOP — not deployed.** F-Droid vs debug signing incompatible. **Lesson retained:** avoid Termux:API replacement for metadata.
+
+**A4 milestone status (superseded fork attempt):** Abandoned Termux:API patch path. Current **SerialUSBManager** track: **COMPLETED** — see [A4 tablet validation](#a4-tablet-validation-runtime-2026-12-30).
 
 ---
 
@@ -358,7 +722,7 @@ User-started **A3** bridge (**PTY-S2 parity**: Hello World, ping→pong). **USB*
 | **20084** | 13423 | **20084** | 13423 | S+ | `bash …/termux-usb -e ./ptyserial /dev/bus/usb/001/002` |
 | **20085** | 20084 | 20084 | 13423 | S+ | `bash …/termux-callback 7` |
 | **20099** | 20085 | 20084 | 13423 | R+ | `./ptyserial 7` |
-| **20100** | 20099 | 20100 | 20100 | **Z** | `[ptyserial] <defunct>` (**`forkpty`** child zombie) |
+| **20100** | 20099 | 20100 | 20100 | **Z** | `[ptyserial] <defunct>` (**`forkpty`** child — **fixed** in vendor `ptyserial.cpp` 2026-12-30; see [zombie fix](#forkpty-child-zombie-fix-2026-12-30)) |
 
 †Parent **23934** not visible in `/proc` at inspect time (likely short-lived wrapper); launch was **manual under interactive shell**, not a future manager.
 
@@ -1009,15 +1373,16 @@ Wizard/maintainer ( **A11** ) retrieves **pinned `android_usb_serial` git revisi
 
 ## Milestones (A1–A11)
 
-**Order:** **A4 (metadata) → A5 (CDC) → … → A9 (discovery patch after G3)**. Gates: [G1](#gate-g1-termux-process-ownership-supervision), [G2](#termuxapi-metadata-dependency-gate-g2), [G3](#gate-g3-android-serial-discovery-compatibility).
+**Order:** **A4 (SerialUSBManager UI/metadata) → A4-T (transport) → A5 (CDC) → A6… → A9**. Gates: [G1](#gate-g1-termux-process-ownership-supervision), [G2](#gate-g2-permission-free-usb-metadata), [G3](#gate-g3-android-serial-discovery-compatibility).
 
 | Milestone | Focus | Gate |
 |-----------|--------|------|
 | **A1** | Process tree, bridge, protocol, **G1/G3** evidence | G1/G3 investigation |
 | **A2** | IPC v1 contract, state machine, lifecycle (**DESIGN COMPLETED**) | — |
 | **A3** | Bridge vendor into `android_usb_serial` | **COMPLETED** (build + PTY-S2 on A3 experiment binary) |
-| **A4** | Termux:API detailed USB enumeration | **G2** |
-| **A5** | CDC-ACM candidate classification | **G2** closed |
+| **A4** | **SerialUSBManager** permission-free USB enumeration (UI + model) | **COMPLETED** — **G2-A CLOSED** |
+| **A4-T** | Android → Termux metadata transport | **PLANNED** — **G2-B OPEN** |
+| **A5** | CDC-ACM candidate classification | **NOT STARTED** — fixtures available; runtime needs **G2-B** |
 | **A6** | Manager singleton + supervision | **G1** closed |
 | **A7** | Async authorization + provisioning | G1 |
 | **A8** | PTY registration + disconnect | G1 |
@@ -1086,7 +1451,7 @@ Wizard/maintainer ( **A11** ) retrieves **pinned `android_usb_serial` git revisi
 
 ### A3: Preserve and extract working bridge
 
-**Status:** **COMPLETED** (2026-12-30). Sources vendored, tablet build **SHA=c646cecb…**; PTY-S2 live on **`~/experiments/android_usb_serial-a3-20261230/bridge`** (user-verified Hello World / ping→pong).
+**Status:** **COMPLETED** (2026-12-30). Sources vendored; historical **A3** binary **SHA=c646cecb…**; **zombie-corrected** vendor source is the **preferred development baseline** (see [Verified bridge baseline](#verified-bridge-baseline)).
 
 **Objective:** Vendor **Termux-serial-tty @ 2fad53d** into sister repo **`android_usb_serial`**; preserve Termux / Arduino interface contracts; no manager.
 
@@ -1183,7 +1548,7 @@ make clean all ptyserial
 
 **Dynamic deps (`readelf -d`):** `libusbuart.so`, `libusb-1.0.so`, `libc++_shared.so`, `libdl.so`, `libm.so`, `libc.so` — **no glibc** (Bionic/Termux).
 
-**Runtime PTY-S2:** **UNVERIFIED** in A3 (no USB permission / bridge start). **Manual test:** from experiment dir, authorized CPX, `termux-usb -e ./ptyserial <dynamic_path>`, Hello World / ping→pong; confirm reference tree binary untouched.
+**Runtime PTY-S2 (original A3 experiment binary `c646cecb…`):** User-verified on tablet (Hello World, ping→pong) per A3 acceptance row — distinct from post-fix binary below.
 
 #### Acceptance checklist
 
@@ -1202,43 +1567,104 @@ make clean all ptyserial
 
 **Docs:** `android_usb_serial/bridge/README.md`, root `README.md`.
 
+#### forkpty child zombie fix (2026-12-30)
+
+**Root cause:** For **`argc <= 2`** (Termux **`termux-usb -e ./ptyserial <fd>`**), the **`forkpty`** child exits immediately; parent never **`waitpid()`**’d it; **`SIGCHLD`** handler only set **`terminated`**. One zombie per bridge while running ([G1 live capture](#g1-live-runtime-observation-tablet-read-only-2026-12-30--a3-bridge-active) PID **20100**).
+
+**Code change (`bridge/examples/ptyserial.cpp` only):**
+
+1. After parent **`forkpty`**, if **`argc <= 2`**: **`waitpid(pid, …, 0)`** with **`EINTR`** retry; then **`pid = -1`**.
+2. Reap runs **before** **`signal(SIGCHLD, doexit)`** and USB **`attach`** — child exit does not trip USB loop termination; wait ends as soon as the child exits (not part of long-lived loop).
+3. Error/shutdown paths: **`kill`/`waitpid`** only when **`pid > 0`** (**`argc > 2`** exec path unchanged).
+
+**Build (isolated):** `~/experiments/android_usb_serial-zombiefix-20261230/bridge`
+
+```sh
+cd ~/experiments/android_usb_serial-zombiefix-20261230/bridge
+make clean all ptyserial
+```
+
+**Result:** success; **ELF64 AArch64**; **`ptyserial`** SHA-256 **`4ac2f671b6f083381083360a123f89322ac24c210436f75a24f5d55fcf3ffcc8`** (differs from pre-fix **`c646cecb…`**).
+
+**Runtime validation (zombie-corrected build):**
+
+| Item | Status |
+|------|--------|
+| Build | **SUCCESS** — experiment **`~/experiments/android_usb_serial-zombiefix-20261230/bridge`** |
+| SHA-256 | **`4ac2f671b6f083381083360a123f89322ac24c210436f75a24f5d55fcf3ffcc8`** |
+| User confirmation | **“Yes, works”** — per user report after following zombiefix test instructions |
+| User-confirmed behavior | **No persistent zombie child**; bridge operational; **Hello World**; **`ping` + LF → `pong`** |
+| Agent-captured evidence | **None** for this run (no new PIDs / `ps` log recorded post-fix) |
+
+**Vendor source:** Fix merged in **`android_usb_serial/bridge/examples/ptyserial.cpp`** (reference **Termux-serial-tty** unchanged). Historical binaries **`c646cecb…`** (A3 experiment + reference checkout) **preserved** as baselines.
+
+**Remaining lifecycle note:** **`argc > 2`** exec path still uses **`SIGCHLD`** + shutdown **`kill`** (unchanged).
+
+#### Verified bridge baseline
+
+| Baseline | Role |
+|----------|------|
+| **Reference `Termux-serial-tty` @ 2fad53d** + tablet **`c646cecb…`** | Historical PTY-S2 proof; **do not overwrite** |
+| **A3 experiment binary `c646cecb…`** | Byte-identical to reference; archived evidence |
+| **Zombie-corrected vendor tree + `4ac2f671…`** | **Preferred** for future **`android_usb_serial`** work |
+
+**Preserved contracts:** Termux USB FD argv handoff; **`PTY_SLAVE=`**; dynamic **`/dev/pts/N`**; CPX **0x239a:0x8018**; USB I/O unchanged aside from child reap.
+
 ---
 
-### A4: Termux:API detailed metadata enumeration
+### A4: SerialUSBManager USB metadata enumeration
 
-**Objective:** Implement **G2** — permission-free structured USB metadata (**Stage 1 input**).
+**Status:** **COMPLETED** (2026-12-30). [Implementation](#a4-implementation-serialusbmanager-2026-12-30) + [tablet validation](#a4-tablet-validation-runtime-2026-12-30). **G2-A CLOSED.**
 
-**Existing evidence:** [Termux:API metadata dependency](#termuxapi-metadata-dependency-gate-g2).
+**Objective:** Close **G2-A** — permission-free structured USB metadata for Stage 1 / **A5** classifier fixtures; **Termux:API unchanged**. **Satisfied.**
 
-**Implementation scope (future):** **APK** `UsbAPI` + **`termux-usb.in`** / CLI; schema as in G2; deployment/rollback docs.
+**Delivered:** Model, UI, JSON copy, USB refresh paths; user-validated CPX descriptors.
 
-**Validation:** CPX connected — detailed action returns VID/PID/interfaces **without** dialog; **`termux-usb -l`** unchanged.
+**Dependencies:** A2 device-record shape (informational); **not** A4-T, A6.
 
-**Acceptance (G2):** All G2 acceptance bullets met.
+**Exclusions honored:** No **A4-T**, manager, bridge, Termux:API/`termux-usb` edits.
 
-**Rollback:** Reinstall prior Termux:API APK + `termux-api` package.
+**Acceptance:** [A4 validation](#a4-validation-acceptance-tests) — CPX + permission-free criteria **pass**.
 
-**Dependencies:** A2 (schema).
+---
 
-**Exclusions:** **Do not start A5** until G2 closed.
+### A4-T: SerialUSBManager → Termux metadata transport
+
+**Status:** **PLANNED** — **not started**. **Do not implement** until explicitly tasked.
+
+**Objective:** Close **G2-B** — native Termux manager reads **`usb_enumeration` v1** programmatically.
+
+**Input contract:** [A4 tablet validation](#a4-tablet-validation-runtime-2026-12-30) / [CPX descriptors](#cpx-application-mode-descriptors-user-observed) — same schema the app displays and copies to clipboard.
+
+**Implementation scope (future):** [Recommended integration](#android--termux-integration-options-planning--not-implemented-in-a4) (**ContentProvider** + Termux `content query` or helper) remains a **proposal only**; IPC **not verified**.
+
+**Dependencies:** **A4 COMPLETED** / **G2-A CLOSED**.
+
+**Blocks:** **A5** manager-integrated runtime; **A6** live Stage 1 (classifier + metadata fetch).
+
+**Exclusions:** No USB open; no IPC v1 schema change.
+
+**Acceptance:** Manager obtains CPX metadata JSON without UI interaction; Termux:API USB path unchanged.
 
 ---
 
 ### A5: CDC-ACM candidate classification
 
+**Status:** **NOT STARTED**.
+
 **Objective:** Manager Stage 1 classifier: **0x02/0x02** comm + **0x0A** data; CPX VID/PID; exclude non-serial.
 
 **Existing evidence:** A4 metadata contract; CPX profile 0x239A:0x8018.
 
-**Implementation scope:** Classifier module consuming A4 JSON only — **no permission**.
+**Implementation scope:** Classifier module consuming **`usb_enumeration` v1** only — **no permission**, **no** USB open.
 
-**Validation:** Unit tests on recorded A4 JSON; tablet CPX → **Candidate**.
+**Validation:** Unit tests on fixtures from **G2-A** (exported JSON); tablet **Candidate** only after **G2-B** feeds live metadata to manager.
 
 **Acceptance:** Non-CDC USB (if present) → **Not serial-capable**; no Termux open.
 
 **Rollback:** Disable classifier → no Stage 2 triggers.
 
-**Dependencies:** **A4 validated (G2 CLOSED)**. Not A6.
+**Dependencies:** **G2-A** for fixtures; **G2-B** / **A4-T** for manager runtime. Not A6.
 
 **Exclusions:** Vendor USB-serial chips (CH340/FTDI).
 
@@ -1258,7 +1684,7 @@ make clean all ptyserial
 
 **Rollback:** Stop manager.
 
-**Dependencies:** A2, A3, **G1 CLOSED**.
+**Dependencies:** A2, A3, **A5**, **A4-T** / **G2-B** (Stage 1 metadata source), **G1 CLOSED**.
 
 **Exclusions:** Stage 2.
 
@@ -1423,7 +1849,10 @@ Future validation (**A10** and cross-milestone):
 3. Safe **signal** shutdown after **`(pid,starttime)`** verification.  
 4. **`waitpid()` on `termux-usb` launcher** semantics vs live **`ptyserial`**.
 
-**G2:** Termux:API **list-detail** delivery (**A4**).
+**G2-A:** **CLOSED** — CPX descriptors recorded [above](#cpx-application-mode-descriptors-user-observed); permission-free enumeration user-confirmed.
+**G2-B:** **OPEN** — **A4-T** not started; Termux **`content query`** (or alternate transport) **not verified** on tablet.
+**Residual:** Empty-bus UI, unplug/replug refresh, and post-install **`termux-usb`** / bridge smoke **not** re-run in closure task.
+**A4-T:** Whether `cmd content query` is available from Termux shell on all target Android versions without adb.
 
 **G3:** Android **`sync_android.go`** compile; desktop linux regression (**A9/A10**).
 
@@ -1445,8 +1874,10 @@ Future validation (**A10** and cross-milestone):
 |------------|--------|
 | M1 **`serial-discovery@1.5.2`** install | **Done** (M1-G) — replaced at **A10** |
 | **Termux:API** + **`termux-usb`** FD handoff | **Verified** (PTY-S2) |
-| **Termux:API metadata (A4)** | **Required** — **G2 OPEN** until validated |
-| **A5 CDC classifier** | After **G2 CLOSED** |
+| **SerialUSBManager (A4)** | **COMPLETED** — tablet validated; **G2-A CLOSED** |
+| **Metadata transport (A4-T)** | **PLANNED** — **G2-B OPEN** |
+| **Bridge baseline** | **Zombie-corrected** `android_usb_serial/bridge` (**4ac2f671…** user-validated) |
+| **A5 CDC classifier** | **NOT STARTED** — CPX fixture documented; manager runtime after **G2-B** |
 | **tbgitoo/Termux-serial-tty** @ **2fad53d** | **Verified**; reference unchanged |
 | **`android_usb_serial/bridge`** | **A3 COMPLETED** — vendored + built + PTY-S2 runtime |
 | **android_usb_serial** manager | **Not started** |
@@ -1467,6 +1898,10 @@ Future validation (**A10** and cross-milestone):
 ## Document control
 
 - **Created:** 2026-12-30  
-- **Revised:** 2026-12-30 — **G1** live process tree (A3 bridge); **`waitpid(bridge_pid)` ECHILD** inference; A3 runtime verified by user  
+- **Revised:** 2026-12-30 — **A4 COMPLETED** / **G2-A CLOSED** — user tablet validation; CPX **0x239A:0x8018** descriptors recorded; **G2 PARTIAL**
+- **Revised:** 2026-12-30 — **A4 IMPLEMENTED:** **SerialUSBManager** enumeration UI + **`usb_enumeration` v1**; Gradle build OK
+- **Revised:** 2026-12-30 — **A4 replan:** **SerialUSBManager** replaces superseded Termux:API patch strategy; **G2-A** / **G2-B**; milestone **A4-T**
+- **Revised:** 2026-12-30 — **A4** `list-detail` attempt (**SUPERSEDED**); F-Droid signing lesson retained in plan history
+- **Revised:** 2026-12-30 — zombie-fix **user-validated**; verified bridge baseline; **A4** Termux signing/deploy investigation  
 - **Companion to:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)  
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [android/patches/ctag_regex_test.patch](../android/patches/ctag_regex_test.patch) (patch discipline exemplar)
