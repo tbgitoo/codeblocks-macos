@@ -244,7 +244,7 @@ Termux uid (single security domain)
 
 ## A6-B: Manager IPC v1 server
 
-**Status:** **COMPLETED** (2026-12-30). **A6-C** ( **`serialusb-list`** + **`CdcAcmClassifier`** refresh into manager state) **not started.** Bridge role / **REGISTER_BRIDGE** deferred to **A8**.
+**Status:** **COMPLETED** (2026-12-30). Bridge role / **REGISTER_BRIDGE** deferred to **A8**. **GET_STATUS** populated in **A6-C** (below).
 
 **IPC v1 (client role):** NDJSON on **`manager.sock`**; line limit **65536**; **`ipc_version` 1**; methods **`PING`**, **`GET_STATUS`**, **`LIST_PORTS`**. Event loop: **`poll`**, up to **32** concurrent clients, non-blocking read/write, **30 s** incomplete-line timeout → **`timeout`**.
 
@@ -279,8 +279,40 @@ Termux uid (single security domain)
 
 ---
 
+## A6-C: Stage 1 metadata refresh and classification
+
+**Status:** **COMPLETED** (2026-12-30) — **A6-C** only. **A6** milestone remains **open** until **A7** provisioning and **A8** bridge integration. **G1-R** open.
+
+**Pipeline:** `serialusb-list` (subprocess) → **`usb_enumeration` v1** parse → native **CDC-ACM** classifier (A5-equivalent) → in-memory device rows → **`GET_STATUS`**; **`devices.json`** under `$HOME/.android_usb_serial/state/` (**0600**). **`LIST_PORTS`** still **`ports:[]`** only.
+
+| Config | Default |
+|--------|---------|
+| `ANDROID_USB_SERIAL_SERIALUSB_LIST` | `$HOME/experiments/serialusb-a4t/serialusb-list`, else **`serialusb-list`** on **`PATH`** |
+| `ANDROID_USB_SERIAL_STATE_DIR` | `$HOME/.android_usb_serial/state` |
+| Refresh interval | **30 s** (`STAGE1_REFRESH_INTERVAL_SEC`; conservative — A2 archive does not fix a shorter cadence) |
+| Exec timeout | **15 s**; max JSON **262144** bytes |
+| Tests | `ANDROID_USB_SERIAL_DISABLE_REFRESH=1` for **A6-A/B** integration |
+
+**IPC states (A6-C):** `candidate`, `not_serial_capable`, `disconnected` (unplug); **`summary.active`/`pending`** remain **0**; no PTY/bridge fields.
+
+**Equivalence:** Same **A5** fixture JSON under `manager/tests/fixtures/`; C classifier tests **A–E** mirror **CdcAcmClassifierTest**; **`./gradlew :app:testDebugUnitTest`** still **PASS** (32 tests).
+
+**New/updated files:** `usb_enumeration.c`, `cdc_acm_classifier.c`, `device_state.c`, `stage1_refresh.c` + headers; `tests/a6c_stage1_test.c`, `tests/fixtures/*.json`, mock `serialusb-list` scripts; `main.c`, `ipc_v1.c`, `ipc_server.c`, `runtime_paths.c`, `Makefile`, `test_common.c`.
+
+### Build and test
+
+| Environment | Command | Result |
+|-------------|---------|--------|
+| macOS | `cd android_usb_serial/manager && make clean all test` | **PASS** — **A6-A**, **A6-B**, **A6-C** |
+| Tablet | `~/experiments/a6c-manager-20261230/manager` — **`make clean all test`** | **PASS** (unit suites; full log may be slow over SSH) |
+| Tablet **`manager_a6c_test`** | `./bin/manager_a6c_test` | **PASS** |
+
+**Live `serialusb-list` + manager GET_STATUS with CPX:** **Outstanding** in this session — `serialusb-list` blocks on RUN_COMMAND until timeout when no USB/app response; repeat with CPX connected using `ANDROID_USB_SERIAL_SERIALUSB_LIST=~/experiments/serialusb-a4t/serialusb-list`.
+
+---
+
 ## Downstream milestones (summary)
-- **A6:** **A6-A** + **A6-B done**; **A6-C** Stage-1 refresh; bridge IPC (**A8**); **G1-R** open.
+- **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A7** Stage 2 provision; **A8** bridge; **G1-R** open.
 - **A7:** `provision=true` → async **`termux-usb -e`**; dedupe; no indefinite block.
 - **A8:** **PTY active** via bridge registration; unplug → **remove**; **Stale** via liveness (not **`waitpid(bridge_pid)`**).
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
@@ -300,7 +332,7 @@ Termux uid (single security domain)
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
 | **G1-D** | **CLOSED** — **A6 unblocked** (design) |
-| **Manager** | **A6-A** + **A6-B done** — IPC v1 client methods; **A6-C** outstanding |
+| **Manager** | **A6-A/B/C done** — Stage 1 + IPC client; **A7** provision + **A8** bridge outstanding |
 | **M1 serial-discovery slot** | Installed; replace at **A10** |
 | **adafruit:samd** for CPX FQBN | **TO VERIFY** |
 
@@ -326,5 +358,6 @@ Termux uid (single security domain)
 - **Revised:** 2026-12-30 — **G1-D CLOSED** (design sign-off); **G1-R** open; **A6** unblocked per [G1-D](#g1-d-design-sign-off).
 - **Revised:** 2026-12-30 — **A6-A** native manager singleton, shutdown, stale recovery; host + Termux tests **PASS**; see [A6-A](#a6-a-manager-singleton-startup-shutdown-stale-recovery).
 - **Revised:** 2026-12-30 — **A6-B** IPC v1 **PING** / **GET_STATUS** / **LIST_PORTS**; host + Termux **`make test`** **PASS**; see [A6-B](#a6-b-manager-ipc-v1-server).
+- **Revised:** 2026-12-30 — **A6-C** Stage 1 **`serialusb-list`** + CDC-ACM + **`GET_STATUS`**; see [A6-C](#a6-c-stage-1-metadata-refresh-and-classification).
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
