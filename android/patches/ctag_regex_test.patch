@@ -1,0 +1,30 @@
+From: Android Arduino Wizard v5.0
+Subject: Fix obsolete regcomp AC_TRY_RUN probe for ISO C / Clang gnu23
+
+Upstream: https://github.com/arduino/ctags
+Tag: v5.8-arduino12
+Commit: 740e75e1dca4adaaae8e66f16fc1573220235107
+
+Apply from ctags repository root (directory containing configure.ac):
+  patch -p1 < /path/to/ctag_regex_test.patch
+
+Then regenerate Autoconf outputs before ./configure:
+  autoheader && autoconf
+
+diff --git a/configure.ac b/configure.ac
+--- a/configure.ac
++++ b/configure.ac
+@@ -448,9 +448,10 @@
+ 	AC_MSG_CHECKING(if regcomp works)
+ 	AC_TRY_RUN([
+ #include <sys/types.h>
++#include <stdlib.h>
+ #include <regex.h>
+-main() {
++int main(void) {
+ 	regex_t patbuf;
+-	exit (regcomp (&patbuf, "/hello/", 0) != 0);
++	return regcomp (&patbuf, "/hello/", 0) != 0;
+ }],regcomp_works=yes,regcomp_works=no,AC_DEFINE(CHECK_REGCOMP))
+ 	AC_MSG_RESULT($regcomp_works)
+ 	if test yes != "$regcomp_works"; then

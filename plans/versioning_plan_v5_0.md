@@ -311,9 +311,10 @@ M1 status update:
 - Mark M1-I as BUILTIN-TOOL INSTALLATION COMPLETED for `mdns-discovery@1.1.0` (**Outcome A — filesystem installedness**; Arduino CLI runtime recognition unverified).
 - Mark M1-J as NATIVE BUILD FEASIBILITY COMPLETED for `dfu-discovery@0.1.2` (**BUILD SUCCESS / STARTUP UNVERIFIED**).
 - Mark M1-K as BUILTIN-TOOL INSTALLATION COMPLETED for `dfu-discovery@0.1.2` (**Outcome A — filesystem installedness**; Arduino CLI runtime recognition unverified).
-- Mark M1-L as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `ctags@5.8-arduino12` (**Outcome A**).
-- Mark M1-M as **PLANNED** / **NOT EXECUTED** (`ctags` installation).
-- Overall M1: **STILL OPEN** until M1-M complete (or is explicitly deferred with evidence).
+- Mark M1-L as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `ctags@5.8-arduino12` (**Outcome A**; **POSIX regex disabled** — see regcomp probe / **M1-L2**).
+- Mark M1-L2 as **COMPLETED** (regcomp probe patch validated as part of **M1-M** build; no separate `arduino-ctags-m1l2` tree).
+- Mark M1-M as **COMPLETED SUCCESSFULLY** (`ctags` patched native build + filesystem install; **Outcome A**).
+- Overall M1: **FILESYSTEM PREPARATION COMPLETE** for all indexed builtin tools (M1-A through M1-M). **Arduino CLI runtime recognition remains UNVERIFIED** (M2). **M1 remains open** for deferred runtime evidence only if explicitly tracked elsewhere; toolchain install gate satisfied on tablet.
 - M2: **NOT STARTED**.
 
 Files/components involved
@@ -702,7 +703,7 @@ UNVERIFIED:
 | `serial-discovery` | 1.5.2 | M1-F Outcome A | M1-G confirmed | CONFIRMED | CONFIRMED (`loadBuiltinDiscoveries`) | No |
 | `mdns-discovery` | 1.1.0 | M1-H Outcome A | M1-I confirmed | CONFIRMED | CONFIRMED (`loadBuiltinDiscoveries`) | No |
 | `dfu-discovery` | 0.1.2 | M1-J build OK / startup unverified | M1-K confirmed (filesystem) | CONFIRMED | No for default platforms (TO VERIFY per installed core) | No for CPX serial upload path |
-| `ctags` | 5.8-arduino12 | M1-L Outcome A | M1-M **PLANNED** | CONFIRMED | No | CONFIRMED (builder preprocessing; exact invocation TO VERIFY in M6) |
+| `ctags` | 5.8-arduino12 | M1-L unpatched baseline; M1-M patched build **+regex** | M1-M confirmed | CONFIRMED | No | CONFIRMED (builder preprocessing; exact invocation TO VERIFY in M6) |
 
 Arduino CLI runtime recognition for any installed binary remains **UNVERIFIED** until M2.
 
@@ -1081,33 +1082,215 @@ Established (M1-L)
 
 Not established (M1-L)
 - Arduino CLI sketch preprocessing / `arduino-cli compile` integration
-- Regex/tag correctness with `regcomp works... no` configure result
+- Regex/tag correctness with `regcomp works... no` configure result (**root cause documented under M1-L2**; false negative — probe compile failure under Clang/`gnu23`, not Bionic `regcomp` failure)
 - Byte-identical match to Arduino-hosted `linux_arm64` static release archives
+
+Known limitation (M1-L artifact `$HOME/experiments/arduino-ctags-m1l/ctags-m1l`)
+- `config.h` defines **`REGCOMP_BROKEN`** → **`HAVE_REGEX` unset** → no `--regex-<LANG>` support; `--version` shows **`+wildcards` only** (no `+regex`).
+- **Do not** install this artifact into Arduino CLI builtin layout by default; **M1-M** gates on **M1-L2**.
 
 Exclusions honored
 - No install into `$HOME/packages/builtin/tools/`; no Arduino CLI; no Termux package changes; no source patches.
 
-### M1-M: `ctags` 5.8-arduino12 installation verification
+### M1-L2: Minimal version-pinned regcomp test patch (COMPLETED via M1-M)
 
-Status: **PLANNED** / **NOT EXECUTED**
+Status: **COMPLETED** (patch applied and validated in `$HOME/experiments/arduino-ctags-m1m`; not a separate milestone directory)
 
-Preconditions
-- M1-L Outcome **A**.
+Objective
+- Fix the obsolete Autoconf **`AC_TRY_RUN` regcomp probe** in Arduino `ctags` **`v5.8-arduino12`** so native Termux **Clang 21.x** / default **`gnu23`** can compile and run the probe, avoiding erroneous **`REGCOMP_BROKEN`** and restoring **`HAVE_REGEX`** without lowering the C standard or using `regcomp_works=yes` cache overrides.
 
-Expected layout
-- Version directory string must match package index relaxed version exactly (**TO VERIFY**): likely `5.8-arduino12`.
+Pinned upstream (only revision this patch targets)
+- Repository: https://github.com/arduino/ctags
+- Tag: `v5.8-arduino12` (lightweight)
+- Commit: `740e75e1dca4adaaae8e66f16fc1573220235107`
+
+Root cause (read-only investigation; CONFIRMED on tablet M1-L `config.log`)
+- `checking for regcomp` **yes** (symbol links).
+- `checking if regcomp works` **no** because the generated `conftest.c` **failed to compile** (never executed):
+  - K&R `main()` without return type → error under ISO C/`gnu23`.
+  - `exit()` used without `#include <stdlib.h>`.
+- Configure then defines **`REGCOMP_BROKEN`**; `general.h` withholds **`HAVE_REGEX`**; production sources are unchanged but regex features are compiled out.
+
+Canonical patch file (version-pinned): **`android/patches/ctag_regex_test.patch`** (not applied on tablet until M1-L2).
+
+Only file modified: **`configure.ac`** (probe fixture inside `AC_TRY_RUN`, lines ~449–454 at pinned commit).
+
+```diff
+--- a/configure.ac
++++ b/configure.ac
+@@ -447,9 +447,10 @@ if test no != "$with_posix_regex"; then
+ 	AC_MSG_CHECKING(if regcomp works)
+ 	AC_TRY_RUN([
+ #include <sys/types.h>
++#include <stdlib.h>
+ #include <regex.h>
+-main() {
++int main(void) {
+ 	regex_t patbuf;
+-	exit (regcomp (&patbuf, "/hello/", 0) != 0);
++	return regcomp (&patbuf, "/hello/", 0) != 0;
+ }],regcomp_works=yes,regcomp_works=no,AC_DEFINE(CHECK_REGCOMP))
+ 	AC_MSG_RESULT($regcomp_works)
+ 	if test yes != "$regcomp_works"; then
+```
+
+Semantics preserved
+- Exit status **0** when `regcomp("/hello/", …)` succeeds; **non-zero** when it fails (same as original `exit(regcomp != 0)`).
+- Does **not** force `regcomp_works=yes`, disable the test, or alter `lregex.c` / production regex code.
+
+Autoconf regeneration strategy (recommended: **option A**)
+
+| Option | Verdict |
+|--------|---------|
+| **A. `configure.ac` only + regenerate** | **Recommended.** Tag ships **`configure.ac`**, not `configure`. M1-L already runs **`autoheader`** + **`autoconf`** before `./configure`. |
+| B. Patch both `configure.ac` and `configure` | Rejected — duplicates logic; `configure` is large and autoconf-version-sensitive. |
+| C. Patch generated `configure` only | Rejected — breaks reproducibility and upstream identity; bypasses canonical source. |
+
+Regeneration procedure (after patch apply, per provisioning run)
+- Tools (already on tablet, **pin versions in wizard logs**): `autoconf` **2.73**, `autoheader` **2.73** (Termux).
+- Working directory: fresh checkout root (e.g. `$HOME/experiments/arduino-ctags-m1l2/ctags`).
+```bash
+autoheader
+autoconf
+```
+- **Do not** commit regenerated `configure`/`config.h.in` into upstream; treat them as **build-time generated** (same as M1-L). Optional: record SHA-256 of generated `configure` in experiment log for reproducibility auditing.
+
+**Important:** Patching **`configure.ac` alone does not change an already-generated `configure`** from a prior run; wizard must **always** autogen after patch and before `./configure`.
+
+Patch application strategy (automated provisioning)
+
+1. **Obtain source:** `git clone --depth 1 --branch v5.8-arduino12 https://github.com/arduino/ctags <dir>`
+2. **Verify commit:** `test "$(git rev-parse HEAD)" = 740e75e1dca4adaaae8e66f16fc1573220235107"` or **STOP** (upstream drift).
+3. **Pre-patch fingerprint (fail if mismatch):** expect obsolete probe substring in `configure.ac`, e.g. lines matching `main() {` immediately after `#include <regex.h>` in the regcomp `AC_TRY_RUN` block. Optionally SHA-256 the `configure.ac` file at pinned commit: record at M1-L2 execution time.
+4. **Apply patch:** from ctags checkout root, `patch -p1 < $REPO/android/patches/ctag_regex_test.patch` (or `git apply --check` / `git apply` on that file). **STOP** if hunks reject.
+5. **Detect already applied:** `grep -q '#include <stdlib.h>' configure.ac` in the regcomp block **and** `grep -q 'int main(void)' configure.ac` in same block — skip apply if both true **and** obsolete `main() {` absent.
+6. **Regenerate:** `autoheader && autoconf` (required).
+7. **Build:** same native commands as M1-L (`./configure CC=clang CFLAGS="-O2" LDFLAGS=""`, `make ctags` with `PROGRAM_VERSION`), output e.g. `$HOME/experiments/arduino-ctags-m1l2/ctags-m1l2`.
+
+Experiment layout (proposed)
+- Directory: `$HOME/experiments/arduino-ctags-m1l2` (do **not** reuse or overwrite `arduino-ctags-m1l`).
+- Log: `$HOME/experiments/arduino-ctags-m1l2/build.log`
+
+Validation procedure (M1-L2 execution — **not run in this planning task**)
+
+1. Fresh isolated checkout at pinned commit; apply patch; autogen; build with Termux Clang (**no** `-std=gnu89` / no package installs).
+2. **`config.log`:** `checking if regcomp works...` → **`yes`** (program compiled **and** ran).
+3. **`config.h`:** `#define HAVE_REGCOMP 1`; **`REGCOMP_BROKEN` must not be defined**; typically **`CHECK_REGCOMP` unset** on native successful run (unlike cross-build `CHECK_REGCOMP` path in CI).
+4. **Binary:** `readelf -h` AArch64; harmless **`ctags-m1l2 --version`** exit `0`, version string `5.8-arduino12`.
+5. **Regex feature:** `--version` **optional compiled features** includes **`regex`** (see `options.c` `featureList` under `HAVE_REGEX`); `--help` lists **`--regex-<LANG>=…`**.
+6. **Compare M1-L vs M1-L2:** document SHA-256 difference; M1-L shows `+wildcards` only; M1-L2 should show `+regex` (and `+wildcards`). Core tag parsers unchanged; regex path re-enabled.
+
+Expected outcome classification
+- **Outcome A** if build + configure `regcomp works yes` + no `REGCOMP_BROKEN` + `+regex` in `--version`.
+- **Outcome B** if build succeeds but probe or feature checks fail.
+- **Outcome C / P** per M1-L taxonomy if build blocked.
+
+Remaining uncertainties (after M1-L2, still out of scope for M1)
+- Arduino CLI / builder exact `ctags` invocation and whether sketch preprocess **requires** `--regex` (M6).
+- Behavioral equivalence vs Arduino static `linux_arm64` release binary (linking still dynamic on Termux vs CI `-static`).
+
+Exclusions (M1-L2 execution, when run)
+- Patch file exists in dev repo only until M1-L2 applies it on tablet; no configure/make/install/CLI until that milestone runs.
+
+### M1-M: `ctags` 5.8-arduino12 patched build + installation (COMPLETED)
+
+Status: **COMPLETED SUCCESSFULLY**
+
+Classification: **OUTCOME A** (patched build, regex enabled, filesystem installedness)
+
+Remote execution: `ssh android-tablet`
+
+Experiment directory (fresh; M1-L tree untouched): `$HOME/experiments/arduino-ctags-m1m`
+
+Pinned upstream (verified)
+- Repository: https://github.com/arduino/ctags
+- Tag: `v5.8-arduino12` (lightweight)
+- Commit: `740e75e1dca4adaaae8e66f16fc1573220235107`
+- Checkout: `$HOME/experiments/arduino-ctags-m1m/ctags`
+
+Patch (approved; dev repo `android/patches/ctag_regex_test.patch`)
+- Copied to tablet: `$HOME/experiments/arduino-ctags-m1m/ctag_regex_test.patch`
+- SHA-256: `943dab5805f7604362581677d9a30155dc81f03973bc77195f315ac838e97264` (recorded in `$HOME/experiments/arduino-ctags-m1m/patch.sha256`)
+- Application: `patch -p1 < "$HOME/experiments/arduino-ctags-m1m/ctag_regex_test.patch"` from checkout root
+- Result: **only `configure.ac` modified** (tracked `git diff --name-only`); hunk succeeded (GNU patch reported fuzz 1, offset 1 line)
+- M1-L experiment `$HOME/experiments/arduino-ctags-m1l` **not modified**
+
+Autoconf regeneration (exit **0** both)
+- `autoconf` (GNU Autoconf) **2.73**; `autoheader` **2.73**
+```bash
+cd "$HOME/experiments/arduino-ctags-m1m/ctags"
+autoheader
+autoconf
+```
+
+Native build (Termux Clang **21.1.8**; **no** package installs)
+```bash
+./configure CC=clang CFLAGS="-O2" LDFLAGS=""
+# configure exit 0 — configure transcript: $HOME/experiments/arduino-ctags-m1m/configure.full.out
+make -j8 CFLAGS="-O2 -DPROGRAM_VERSION=\"5.8-arduino12\"" ctags
+# make exit 0 (see note below on first attempt)
+cp -p ctags "$HOME/experiments/arduino-ctags-m1m/ctags-m1m"
+chmod 0755 "$HOME/experiments/arduino-ctags-m1m/ctags-m1m"
+```
+- Combined log: `$HOME/experiments/arduino-ctags-m1m/build.log` (first `make` in same session failed when `PROGRAM_VERSION` macro lost string quotes; successful build used escaped quotes as in M1-L).
+- **`checking if regcomp works... yes`** (in `configure.full.out`)
+
+Regex / `config.h` (patched build)
+- `#define HAVE_REGCOMP 1`
+- **`REGCOMP_BROKEN` not defined** (`/* #undef REGCOMP_BROKEN */` only)
+- `HAVE_REGEX` enabled via `general.h` (`HAVE_REGCOMP && !REGCOMP_BROKEN`)
+
+Executable validation (`$HOME/experiments/arduino-ctags-m1m/ctags-m1m`)
+- ELF64 **AArch64**; **DYN**; `NEEDED`: `libdl.so`, `libc.so`; Termux RUNPATH; no `GLIBC_` strings observed
+- `--version` exit **0**; line: `Exuberant Ctags 5.8-arduino12`; optional features: **`+wildcards, +regex`** (M1-L artifact had `+wildcards` only)
+- `--help` lists `--regex-<LANG>=/line_pattern/name_pattern/[flags]`
+
+Comparison M1-L vs M1-M artifacts
+- M1-L: `$HOME/experiments/arduino-ctags-m1l/ctags-m1l` (unpatched; regex disabled)
+- M1-M: `$HOME/experiments/arduino-ctags-m1m/ctags-m1m` SHA-256: `887374242095dac584ec643e98dcf8cfe097c0e5cfa4d2f46e873f4e9e39d7d4`
+
+Package index / data directory
+- `builtin` tool `ctags` version **`5.8-arduino12`** (flat `tools[]` entry on tablet)
+- `directories.data` → `$HOME` (unchanged)
+
+Installation
 - Destination: `$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags`
+- Pre-install: destination absent; other builtin tools present (serial-monitor, serial-discovery, mdns-discovery, dfu-discovery)
+```bash
+mkdir -p "$HOME/packages/builtin/tools/ctags/5.8-arduino12"
+cp -p "$HOME/experiments/arduino-ctags-m1m/ctags-m1m" \
+      "$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags"
+chmod 0755 "$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags"
+```
+- Permissions **0755**; directory contains only `ctags`
+- SHA-256(source) == SHA-256(destination) == `887374242095dac584ec643e98dcf8cfe097c0e5cfa4d2f46e873f4e9e39d7d4`
+- Installed `--version`: **`+regex`** retained
 
-Installation / verification
-- Same pattern as M1-G (no overwrite, SHA-256, permissions, harmless `--version`).
+Established (M1-M)
+- Patched `ctags@5.8-arduino12` native build with POSIX regex support restored on Termux
+- Filesystem `ToolRelease.IsInstalled()` condition satisfied for final builtin tool
 
-Recognition
-- Filesystem layout **CONFIRMED** target per `ToolRelease.IsInstalled()`.
-- Arduino CLI compile-time use of installed `ctags` remains **UNVERIFIED** until M6.
+Not established (M1-M)
+- Arduino CLI runtime recognition / `arduino-cli` init (M2)
+- Sketch preprocess / compile integration (M6)
+- DFU/USB runtime (unchanged from M1-J/K)
+
+Wizard provisioning (design only — implement in wizard, not M1-M)
+1. Clone `v5.8-arduino12` @ commit `740e75e1dca4adaaae8e66f16fc1573220235107`
+2. Verify commit + obsolete `configure.ac` probe fingerprint
+3. Apply `android/patches/ctag_regex_test.patch` (verify SHA-256)
+4. `autoheader && autoconf` (Autoconf **2.73**)
+5. `./configure CC=clang CFLAGS="-O2" LDFLAGS=""`
+6. `make ctags` with `CFLAGS="-O2 -DPROGRAM_VERSION=\"5.8-arduino12\""`
+7. Assert `regcomp works... yes` and `+regex` in `--version`
+8. Install to `$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags`
+
+Exclusions honored
+- No Arduino CLI execution; no M1-L tree changes; no Termux package changes; no upstream production `.c` patches
 
 ### M2 handoff (builtin toolchain on tablet; planning only)
 
-After M1-D/G/I/K and pending M1-M (when executed), the native Android builtin set under `$HOME/packages/builtin/tools/` is:
+After M1-D through M1-M, the native Android builtin set under `$HOME/packages/builtin/tools/` is:
 
 | Tool | Version | Status |
 |------|---------|--------|
@@ -1115,7 +1298,7 @@ After M1-D/G/I/K and pending M1-M (when executed), the native Android builtin se
 | `serial-discovery` | 1.5.2 | Installed (M1-G) |
 | `mdns-discovery` | 1.1.0 | Installed (M1-I) |
 | `dfu-discovery` | 0.1.2 | Installed (M1-K) |
-| `ctags` | 5.8-arduino12 | **PLANNED** (M1-M) |
+| `ctags` | 5.8-arduino12 | Installed (M1-M, patched **+regex**) |
 
 Preferred direction (unchanged):
 - Native upstream source builds on Android/Termux using Arduino CLI’s existing builtin layout.
@@ -1129,7 +1312,7 @@ M2 should assume filesystem-installed natives for all indexed builtin tools befo
 
 **Contingency only (not co-primary):** Android→Linux **prebuilt flavor** reuse would require per-tool compatibility evidence (Bionic vs glibc, CGO/libusb, static vs dynamic linking). M1-J CGO build success on-device argues against assuming Linux ARM64 archives are interchangeable.
 
-Remaining M1 work: M1-M (`ctags` filesystem install).
+Remaining M1 toolchain install work: **none** (all six builtin tools filesystem-installed). Runtime / CLI validation deferred to M2+.
 
 M2 failure/rollback sketch (NOT executed in M1)
 1. If a tool cannot be built natively and Linux artifacts fail loader/runtime checks, stop and reassess (source fork or tool-specific Android packaging) before wizard integration.
@@ -1148,8 +1331,8 @@ Explicit out-of-scope items in M1
 
 ### Unresolved runtime experiments (remaining after M1-B through M1-J)
 1. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY provided by the USB->PTY bridge?
-2. Arduino CLI runtime recognition for filesystem-installed builtin tools — **UNVERIFIED** until M2 (filesystem installs through M1-K confirmed for `serial-monitor`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`).
-3. Remaining M1 toolchain closure: `ctags` install (M1-M).
+2. Arduino CLI runtime recognition for filesystem-installed builtin tools — **UNVERIFIED** until M2 (all six builtin tools installed through **M1-M**, including patched `ctags`).
+3. M1 toolchain filesystem closure: **complete** through M1-M (incl. patched `ctags`).
 4. Post-startup discovery behavior on Android (mDNS multicast, libusb DFU, serial/uevent) — **UNVERIFIED**; M1-H/J build/install gates do not exercise discovery protocols.
 
 Acceptance criteria for M1
@@ -1157,7 +1340,7 @@ Acceptance criteria for M1
 2. A recommended implementation strategy supported by source evidence (how Arduino CLI selects/installs builtin tools on Android).
 3. Identification of unresolved runtime experiments (what must be proven on the tablet).
 4. Exact implementation scope for M2 (which tools/steps will be executed there).
-5. Bounded experiment definitions for M1-H through M1-M: **M1-H through M1-L executed**; **M1-M remains** (`ctags` install).
+5. Bounded experiment definitions for M1-H through M1-M: **all executed** (M1-L2 patch validated within M1-M).
 6. Explicit approval gate before beginning M2.
 
 ========================================================
@@ -1197,7 +1380,7 @@ Proposed implementation
    - `serial-discovery@1.5.2` — M1-F build + M1-G install.
    - `mdns-discovery@1.1.0` — M1-H build (Outcome A) + M1-I install (filesystem Outcome A).
    - `dfu-discovery@0.1.2` — M1-J native build + M1-K install (filesystem Outcome A).
-   - `ctags@5.8-arduino12` — M1-L Outcome A; **M1-M install pending**.
+   - `ctags@5.8-arduino12` — M1-M patched build + install (**+regex**); M1-L unpatched baseline retained in experiment dir only.
    - Arduino CLI runtime recognition remains **unverified** for all installed tools.
    - Do not repeat completed M1 build/install experiments in M2 unless a regression is suspected.
 2. Determine and implement Arduino CLI builtin tool integration strategy (configuration/packaging-first; prefer no source/CLI changes):
@@ -1230,7 +1413,7 @@ Failure/rollback procedure
 
 Dependencies
 - M1-A through M1-G completed for `serial-monitor@0.15.0` and `serial-discovery@1.5.2` (native build + filesystem install).
-- M1-M **recommended** (or explicitly deferred with rationale) before M2 validation: Arduino CLI init attempts to install **all** missing `builtin` tools from `package_index.json` (`commands/instances.go`). All builtin tools except **`ctags` install** are filesystem-complete through M1-K; **M1-L** closed native `ctags` build.
+- **M1-M complete** before M2: all six builtin tools filesystem-installed on tablet (M1-D through M1-M). M2 may proceed to Arduino CLI init experiments when approved; runtime recognition still **UNVERIFIED**.
 - Tablet `package_index.json` builtin versions verified to match install directory names (especially `ctags` relaxed semver directory).
 
 ### M2 prerequisites (planning)
@@ -1713,7 +1896,7 @@ Critical path order:
 
 | Risk | Impact | Likelihood | Mitigation |
 |------|--------|------------|------------|
-| R1: Linux builtin tools cannot run on Android | High: blocks M2/M3 | Medium | M1-B–M1-L show all six builtin tools **build** natively on Termux; five **installed** (M1-D–K); **M1-M** (`ctags` install) remains for full filesystem closure |
+| R1: Linux builtin tools cannot run on Android | High: blocks M2/M3 | Medium | All six builtins built and installed natively (M1-B–M1-M); `ctags` uses **`ctag_regex_test.patch`** for regex; M2 must confirm CLI accepts layout |
 | R2: PTY discovery cannot be filtered well | Medium/High: dropdown noise or empty | Medium | Use explicit marker design (M4 investigation); keep manual port fallback from M3 |
 | R3: monitor requires fqbn/protocol to avoid board list | Medium: monitor fails even with init working | High | M3 modifies monitor invocation to pass `--protocol serial` and `--fqbn` if possible |
 | R4: upload requires real tty device, not PTY | High: upload fails after compile success | Medium | M7 requires upload logs to detect transport mismatch; adjust port selection strategy if needed |
@@ -1758,8 +1941,8 @@ Explicit manual tests (not automated in this plan):
 3. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY produced by the USB->PTY bridge?
 4. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI source)?
    - UPDATED: filesystem installedness/layout is confirmed by M1-D; Arduino CLI runtime recognition is still unverified.
-5. (PARTIALLY RESOLVED) All indexed `builtin` tools must be filesystem-installed for init without download. **Completed installs:** `serial-monitor`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`. **Remaining:** `ctags` (M1-L/M1-M).
-6. (MOSTLY RESOLVED) Builtin tool native feasibility on Termux: all six tools including Arduino `ctags` (**M1-L Outcome A**, autoconf + dynamic link). **Remaining:** `ctags` M1-M install; `dfu-discovery` USB/DFU runtime; Arduino CLI recognition (M2).
+5. (RESOLVED for filesystem layout) All indexed `builtin` tools filesystem-installed on tablet through **M1-M** (`serial-monitor`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`). **Remaining:** Arduino CLI runtime recognition (M2).
+6. (RESOLVED for native build) All six builtins build on Termux including patched `ctags` (**M1-M**). **Remaining:** DFU/USB runtime; compile-time `ctags` behavior (M6); Arduino CLI recognition (M2).
 
 ## Explicitly excluded work
 - Bootloader replacement or OpenOCD programming.
@@ -1813,7 +1996,7 @@ Arduino CLI builtin init/discovery (evidence for M1-H–M1-M planning):
 Builtin tools (remaining / completed native build experiments):
 - `arduino/mdns-discovery` (tag `v1.1.0` @ `435f0445a9d70f48d7bbd4910da23394e8a44bf9`; M1-H Outcome A; `-v`/`--version` probes exit `0`)
 - `arduino/dfu-discovery` (tag `v0.1.2` @ `d8474a7eb0279e7afb30ebd0a5f5de97fbb29530`; M1-J native CGO build exit `0`; M1-K filesystem install Outcome A; DFU protocol/USB runtime UNVERIFIED)
-- `arduino/ctags` (tag `v5.8-arduino12` @ `740e75e1dca4adaaae8e66f16fc1573220235107`; M1-L Outcome A native Termux build; artifact `$HOME/experiments/arduino-ctags-m1l/ctags-m1l`)
+- `arduino/ctags` (tag `v5.8-arduino12` @ `740e75e1dca4adaaae8e66f16fc1573220235107`; patch `android/patches/ctag_regex_test.patch`; installed `$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags`; M1-L unpatched baseline `$HOME/experiments/arduino-ctags-m1l/ctags-m1l`)
 Previous v4.x plans:
 - `plans/versioning_plan_v4_10A.md`
 - `plans/versioning_plan_v4_10B.md`
