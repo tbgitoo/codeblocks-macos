@@ -302,6 +302,9 @@ Runtime behavior on Android PTYs remains unverified.
 M1 status update:
 - Mark M1-A as SOURCE-LEVEL INVESTIGATION COMPLETED.
 - Mark M1-B as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED (Outcome A).
+- Mark M1-C as Arduino CLI local builtin-tool registration mechanism investigated (source evidence; runtime recognition unverified here).
+- Mark M1-D as BUILTIN-TOOL INSTALLATION FEASIBILITY COMPLETED (filesystem installedness confirmed; Arduino CLI runtime recognition unverified).
+- Mark M1-E as SOURCE INVESTIGATION COMPLETED for `builtin:serial-discovery@1.5.2` (Android Go source selection corrected; native build/runtime compatibility not yet tested).
 - Do not mark the entire M1 milestone completed (other builtin tools remain uninvestigated in this task).
 
 Files/components involved
@@ -371,6 +374,165 @@ Outcome
   - This confirms native compilation + startup feasibility for this tool/version.
   - It does not confirm full PTY modem-control correctness or Arduino CLI integration.
 
+### M1-D (install native serial-monitor builtin tool): filesystem installedness check (OUTCOME A filesystem; B runtime unverified)
+
+Objective
+- Install the already-built native Arduino builtin `serial-monitor` v0.15.0 executable into Arduino CLI’s actual builtin tool directory layout.
+- Determine whether the tool is present in the exact location/filename required by `ToolRelease.IsInstalled()`.
+- Do not demonstrate Arduino CLI runtime recognition unless a safe diagnostic is available without triggering builtin-tool downloads.
+
+Experiment identity
+- Experiment: `M1-D - Install and verify native serial-monitor builtin tool`
+- Tablet execution: `ssh android-tablet`
+- Source binary:
+  - `$HOME/experiments/arduino-serial-monitor-m1b/serial-monitor-m1b`
+  - Verified at install time:
+    - commit `13b8e8058fd5c3eb24e97cba091f3a897aa20afb`
+    - AArch64 ELF
+
+Expected installation layout (from M1-C source inspection)
+- `${directories.data}/packages/builtin/tools/serial-monitor/0.15.0/serial-monitor`
+- With this experiment’s resolved `directories.data = $HOME`, destination was:
+  - `$HOME/packages/builtin/tools/serial-monitor/0.15.0/serial-monitor`
+
+Filesystem installation steps (no source/config changes)
+1. Pre-checks:
+   - confirmed destination binary did not already exist
+   - confirmed source binary exists and is executable
+2. Installation:
+   - created only:
+     - `$HOME/packages/builtin/tools/serial-monitor/0.15.0`
+   - copied executable (no overwrite) and ensured it is executable
+3. Verification:
+   - destination exists and is executable
+   - destination ELF is AArch64
+   - SHA-256(source) == SHA-256(destination)
+   - `"$DEST/serial-monitor" -v` succeeds
+
+Result classification
+- OUTCOME A (filesystem):
+  - The filesystem condition required by `ToolRelease.IsInstalled()` is satisfied for `serial-monitor@0.15.0`.
+- OUTCOME B (Arduino CLI runtime recognition):
+  - UNVERIFIED here because Arduino CLI `Init()` may attempt to install other missing builtin tools (download/host-flavor failure risk), and no safe builtin-free CLI diagnostic was executed under the experiment constraints.
+
+### M1-E: Arduino serial-discovery 1.5.2 (Source Investigation; NATIVE BUILD NOT YET TESTED)
+
+Status
+- SOURCE INVESTIGATION COMPLETED.
+- NATIVE BUILD NOT YET TESTED.
+
+Upstream repository:
+- https://github.com/arduino/serial-discovery
+
+Tag:
+- v1.5.2
+
+Reported short commit:
+- fcbd39a
+
+IMPORTANT:
+- Only the short commit was captured.
+- The complete commit hash must be verified before any native build experiment.
+
+Go module:
+- github.com/arduino/serial-discovery
+
+Go version requirement:
+- 1.26.0
+
+Relevant dependencies:
+- github.com/arduino/pluggable-discovery-protocol-handler/v2
+- github.com/s-urbaniak/uevent
+- go.bug.st/serial
+
+Source-to-packaged-binary identity:
+- UNVERIFIED.
+
+Corrected Android build-tag conclusion (source selection only)
+- Official rule: `GOOS=android` matches Linux build tags/files in addition to Android tags/files.
+- Therefore, for `GOOS=android` and `GOARCH=arm64`, Linux build-tag requirements are satisfied.
+- `sync/sync_default.go` has constraint:
+  - `//go:build !linux && !windows && !darwin && !freebsd`
+- Because `linux` is satisfied under Go build-selection rules for `GOOS=android`, `sync/sync_default.go` is excluded.
+- Therefore, `sync/sync_linux.go` is included.
+
+CONFIRMED:
+- Android selects the existing Linux discovery implementation under Go source-selection rules.
+
+NOT ESTABLISHED:
+- This does not prove compilation or runtime compatibility on Android/Termux.
+
+Discovery architecture (source-level)
+main.go
+- `SerialDiscovery.StartSync(...)` calls `sync.Start(...)`.
+
+sync/sync_linux.go
+- Initial enumeration uses `enumerator.GetDetailedPortsList(...)`.
+- Continuous monitoring uses `uevent.NewReader()` and event decoding.
+- Event loop filters for `evt.Subsystem == "tty"`.
+- Device paths are constructed as `"/dev/" + evt.Vars["DEVNAME"]`.
+
+sync/sync.go
+- `processUpdates(...)` emits discovery `add/remove` events based on port list diffs.
+- `toDiscoveryPort(...)` records ports with protocol `"serial"`.
+- `activeUSBProbeFilter` includes an Arduino VID 2341-specific condition; this alone does not prove exclusion of all non-Arduino devices—full enumeration/filtering behavior must be established separately.
+
+Android runtime limitations (UNVERIFIED risks; not confirmed blockers)
+Potential issues (hypotheses without execution evidence):
+1. Netlink/uevent socket restrictions.
+2. Kernel TTY device metadata availability.
+3. Access to `/dev` and `/sys`.
+4. USB device enumeration under Termux authorization boundaries.
+5. Correct device-added/device-removed notifications.
+6. Behavior when uevent monitoring cannot start.
+
+PTY discovery limitations
+Existing bridge exposes `/dev/pts/N` with dynamically assigned N.
+The inspected Linux discovery implementation does not identify any explicit PTY registration mechanism.
+
+CONFIRMED:
+- No PTY-specific registration mechanism was identified in the inspected source.
+
+SUPPORTED INFERENCE:
+- The existing discovery implementation is unlikely to expose bridge-owned PTYs automatically.
+
+UNVERIFIED:
+- Actual discovery behavior on Android/Termux.
+
+Architectural preference preserved (M4)
+- Prefer extending existing Arduino serial-discovery infrastructure with narrowly scoped Android support.
+- Do not enumerate all PTYs.
+- Do not design/implement the extension now.
+
+### M1-F: Native serial-discovery 1.5.2 build feasibility (PROPOSED; NOT EXECUTED)
+
+This experiment has NOT been executed.
+
+Objective
+- Determine whether unmodified upstream `serial-discovery v1.5.2` compiles and can start natively on Android ARM64/Termux.
+
+Before building
+1. Verify the full Git commit hash for v1.5.2.
+2. Verify exact upstream build instructions.
+3. Confirm the required Go toolchain is available.
+
+Candidate build command (TO VERIFY against upstream instructions)
+- `GOOS=android GOARCH=arm64 go build -o serial-discovery-m1f .`
+
+Expected executable name (verify in source)
+- `serial-discovery`
+
+Harmless startup tests (no START/LIST yet)
+- `./serial-discovery-m1f -v`
+- `./serial-discovery-m1f --version` (verify supported flags before execution)
+
+Acceptance
+- Exact source revision verified.
+- Native compilation result recorded.
+- Harmless startup result recorded.
+- Any failure captured exactly.
+- No upstream source modifications.
+
 ### Architecture decision (M1 investigation only; no PTY/runtime protocol execution)
 Recommended implementation strategy options (M2 execution; no tool builds/installs in M1):
 1. Android->Linux flavor mapping (smallest code change):
@@ -395,9 +557,10 @@ Explicit out-of-scope items in M1
 - No upload experiments yet
  - No PTY communication testing / Arduino CLI builtin integration validation in M1
 
-### Unresolved runtime experiments (remaining after M1-B)
+### Unresolved runtime experiments (remaining after M1-B and M1-D)
 1. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY provided by the USB->PTY bridge?
 2. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI)?
+   - UPDATED: filesystem installedness/layout is confirmed by M1-D; Arduino CLI runtime recognition still unverified.
 3. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
 
 Acceptance criteria for M1
@@ -937,7 +1100,7 @@ Critical path order:
    - do not assume Linux built executables run on Bionic.
 2. Guard platform logic:
    - C++: `__ANDROID__`
-   - Go: runtime.GOOS checks, and build tags must explicitly include `android`.
+   - Go: runtime.GOOS checks are still needed for runtime identity (`runtime.GOOS == "android"`), but `GOOS=android` also satisfies Linux build-tag/file selection rules; don't require an explicit `android` build tag for Linux `_linux.go`-style sources.
 3. Avoid broad discovery changes:
    - do not enumerate all PTYs.
    - ensure filtering is bridge-specific.
@@ -990,6 +1153,7 @@ Explicit manual tests (not automated in this plan):
 2. (RESOLVED by M1-B) Does the resulting executable run correctly under Termux without immediate loader/runtime failures? Yes: version startup probes executed successfully.
 3. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY produced by the USB->PTY bridge?
 4. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI source)?
+   - UPDATED: filesystem installedness/layout is confirmed by M1-D; Arduino CLI runtime recognition is still unverified.
 5. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
 
 ## Explicitly excluded work
