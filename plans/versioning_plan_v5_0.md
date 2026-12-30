@@ -181,7 +181,7 @@ Impact:
 
 | Milestone | Outcome gate | Investigation | Implementation | Validation |
 |-----------:|--------------|---------------|------------------|------------|
-| M1 | builtin tools compatibility strategy chosen | Yes | None (architecture recommendation only) | Yes (source evidence + native `serial-monitor` build/startup smoke; PTY/runtime protocol + CLI init deferred to M2/M3) |
+| M1 | builtin tools compatibility strategy chosen; native Android builds for required builtin tools | Yes | None (tool build/install experiments only) | Yes (per-tool native build/install + filesystem installedness; Arduino CLI init deferred to M2) |
 | M2 | `arduino-cli board list` initializes on Android | Yes | Implement | Yes (init only) |
 | M3 | `arduino-cli monitor` can communicate via explicit PTY | Yes | Implement | Yes (Hello World, ping/pong) |
 | M4 | discovery lists only bridge PTYs | Yes | Implement | Yes (dropdown contents) |
@@ -304,8 +304,17 @@ M1 status update:
 - Mark M1-B as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED (Outcome A).
 - Mark M1-C as Arduino CLI local builtin-tool registration mechanism investigated (source evidence; runtime recognition unverified here).
 - Mark M1-D as BUILTIN-TOOL INSTALLATION FEASIBILITY COMPLETED (filesystem installedness confirmed; Arduino CLI runtime recognition unverified).
-- Mark M1-E as SOURCE INVESTIGATION COMPLETED for `builtin:serial-discovery@1.5.2` (Android Go source selection corrected; native build/runtime compatibility not yet tested).
-- Do not mark the entire M1 milestone completed (other builtin tools remain uninvestigated in this task).
+- Mark M1-E as SOURCE INVESTIGATION COMPLETED for `builtin:serial-discovery@1.5.2` (Android Go source selection corrected; source-level only in M1-E).
+- Mark M1-F as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `serial-discovery@1.5.2` (Outcome A).
+- Mark M1-G as BUILTIN-TOOL INSTALLATION COMPLETED for `serial-discovery@1.5.2` (filesystem installedness confirmed; Arduino CLI runtime recognition unverified).
+- Mark M1-H as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `mdns-discovery@1.1.0` (Outcome A).
+- Mark M1-I as BUILTIN-TOOL INSTALLATION COMPLETED for `mdns-discovery@1.1.0` (**Outcome A — filesystem installedness**; Arduino CLI runtime recognition unverified).
+- Mark M1-J as NATIVE BUILD FEASIBILITY COMPLETED for `dfu-discovery@0.1.2` (**BUILD SUCCESS / STARTUP UNVERIFIED**).
+- Mark M1-K as BUILTIN-TOOL INSTALLATION COMPLETED for `dfu-discovery@0.1.2` (**Outcome A — filesystem installedness**; Arduino CLI runtime recognition unverified).
+- Mark M1-L as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `ctags@5.8-arduino12` (**Outcome A**).
+- Mark M1-M as **PLANNED** / **NOT EXECUTED** (`ctags` installation).
+- Overall M1: **STILL OPEN** until M1-M complete (or is explicitly deferred with evidence).
+- M2: **NOT STARTED**.
 
 Files/components involved
 - Arduino CLI (tablet):
@@ -415,11 +424,11 @@ Result classification
 - OUTCOME B (Arduino CLI runtime recognition):
   - UNVERIFIED here because Arduino CLI `Init()` may attempt to install other missing builtin tools (download/host-flavor failure risk), and no safe builtin-free CLI diagnostic was executed under the experiment constraints.
 
-### M1-E: Arduino serial-discovery 1.5.2 (Source Investigation; NATIVE BUILD NOT YET TESTED)
+### M1-E: Arduino serial-discovery 1.5.2 (Source Investigation)
 
 Status
-- SOURCE INVESTIGATION COMPLETED.
-- NATIVE BUILD NOT YET TESTED.
+- SOURCE INVESTIGATION COMPLETED (M1-E scope).
+- Native build/startup feasibility **verified later in M1-F** (Outcome A); M1-E records source/layout only.
 
 Upstream repository:
 - https://github.com/arduino/serial-discovery
@@ -504,46 +513,626 @@ Architectural preference preserved (M4)
 - Do not enumerate all PTYs.
 - Do not design/implement the extension now.
 
-### M1-F: Native serial-discovery 1.5.2 build feasibility (PROPOSED; NOT EXECUTED)
+### M1-F: Native serial-discovery 1.5.2 build feasibility (COMPLETED; VERIFIED)
 
-This experiment has NOT been executed.
+Status
+- COMPLETED SUCCESSFULLY
 
-Objective
-- Determine whether unmodified upstream `serial-discovery v1.5.2` compiles and can start natively on Android ARM64/Termux.
+Classification
+- OUTCOME A
 
-Before building
-1. Verify the full Git commit hash for v1.5.2.
-2. Verify exact upstream build instructions.
-3. Confirm the required Go toolchain is available.
+Experiment
+- M1-F - Native serial-discovery 1.5.2 build feasibility
 
-Candidate build command (TO VERIFY against upstream instructions)
-- `GOOS=android GOARCH=arm64 go build -o serial-discovery-m1f .`
+Upstream repository
+- https://github.com/arduino/serial-discovery
 
-Expected executable name (verify in source)
-- `serial-discovery`
+Tag
+- v1.5.2
 
-Harmless startup tests (no START/LIST yet)
-- `./serial-discovery-m1f -v`
-- `./serial-discovery-m1f --version` (verify supported flags before execution)
+Full verified commit
+- fcbd39ac7c612a1dd8a9a300d0534324315e5908
 
-Acceptance
-- Exact source revision verified.
-- Native compilation result recorded.
-- Harmless startup result recorded.
-- Any failure captured exactly.
-- No upstream source modifications.
+Commit resolution/checkout verification
+- The commit was resolved using authoritative `git ls-remote` metadata.
+- After checkout:
+  - `git rev-parse HEAD` matched the full commit exactly.
+  - `git status --porcelain` was clean.
+- No upstream source modifications were made.
+
+Go module
+- github.com/arduino/serial-discovery
+
+Go version requirement
+- 1.26.0
+
+Environment
+- Android ARM64 / native Termux / Bionic libc
+- Remote execution: `ssh android-tablet`
+
+Go toolchain observed on tablet
+- go1.27.5 android/arm64
+- GOOS=android
+- GOARCH=arm64
+
+Available disk space
+- 79 GB free on the HOME filesystem
+
+Go module cache
+- GOMODCACHE=/data/data/com.termux/files/home/go/pkg/mod
+- Observed cache size: 544 MB
+
+Exact build experiment
+- Experiment directory:
+  - $HOME/experiments/arduino-serial-discovery-m1f
+- Source checkout:
+  - $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery
+- Upstream README build instruction:
+  - `go build`
+- No CGO directives were found during inspection.
+
+Exact build command executed from the source checkout
+- `GOOS=android GOARCH=arm64 go build -o $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery-m1f .`
+
+Build result
+- SUCCESS
+- Exit code: 0
+- Build log: $HOME/experiments/arduino-serial-discovery-m1f/build.log
+- Source status after build:
+  - `git status --porcelain` remained clean.
+
+Executable validation
+- Output executable:
+  - $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery-m1f
+- File permissions observed:
+  - `-rwx------`
+- ELF inspection:
+  - ELF64
+  - Machine: AArch64
+- Dynamic linking inspection:
+  - `readelf -d` showed a dynamic section but no NEEDED entries
+  - strings search found no GLIBC_ symbols
+- Harmless startup probe:
+  - `./serial-discovery-m1f -v`
+  - Exit code: 0
+  - Output:
+    - `serial-discovery-m1f Version: Commit: Date:`
+  - Version output captured in:
+    - $HOME/experiments/arduino-serial-discovery-m1f/version_output.txt
+
+M1-F result classification
+- OUTCOME A - CONFIRMED
+
+This does NOT establish
+- Successful Arduino CLI integration
+- Successful discovery START/LIST operation
+- Working Android uevent/netlink access
+- Correct serial device enumeration
+- Recognition of bridge-owned PTYs
+- Successful Arduino CLI initialization
+
+### M1-G: Install and verify native serial-discovery 1.5.2
+
+Status
+- COMPLETED SUCCESSFULLY
+
+Classification
+- OUTCOME A - FILESYSTEM INSTALLEDNESS
+
+Remote execution
+- ssh android-tablet
+
+HOME
+- /data/data/com.termux/files/home
+
+Source checkout
+- $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery
+
+Verified Git HEAD
+- fcbd39ac7c612a1dd8a9a300d0534324315e5908
+
+Source checkout status
+- Clean
+
+Verified executable before installation
+- $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery-m1f
+- Executable (AArch64) and version probe exited 0
+
+Expected installation destination
+- $HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery
+
+Installation commands executed
+- mkdir -p $HOME/packages/builtin/tools/serial-discovery/1.5.2
+- cp -p $HOME/experiments/arduino-serial-discovery-m1f/serial-discovery-m1f $HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery
+- chmod 0755 $HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery
+
+No overwrite semantics were violated
+- Destination did not exist before copying
+- No symbolic links created
+- No Arduino CLI configuration changes
+- No rebuild performed during M1-G
+
+Verification results
+- Destination file exists
+- Destination file is executable
+- Permissions observed: -rwxr-xr-x
+- ELF architecture: AArch64
+- Destination directory contains only serial-discovery
+- SHA-256(source) == SHA-256(destination)
+  - e2892aa0e114f4a35ad3566b6be5d1ba0cb72c29656927eeef061cc9d5f0a682
+- Harmless startup command
+  - $HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery -v
+  - Exit code: 0
+  - Output:
+    - serial-discovery Version: Commit: Date:
+
+Minor verification-script issue
+- The first combined installation+verification script encountered a quoting error while extracting SHA-256 values.
+- The executable was already copied successfully.
+- A subsequent read-only verification confirmed correct hashes and version probe success.
+
+Recognition status
+- CONFIRMED: filesystem installedness condition satisfied.
+- UNVERIFIED: Arduino CLI runtime recognition (no Arduino CLI init/discovery commands were executed during M1-G).
+
+### Builtin tool requirement classification (arduino-cli @ `969ba18d7fe0fa5deb77f8f6859936814e008e78`; source-level)
+
+CONFIRMED (instance initialization):
+- `commands/instances.go` (instance init): for each tool in the loaded `builtin` package, the latest indexed release must satisfy `ToolRelease.IsInstalled()` or Arduino CLI attempts to download/install it during init (`builtinToolsToInstall` loop).
+- Therefore **every** builtin tool/version present in the tablet’s `package_index.json` (and not already filesystem-installed) is a **prerequisite to pass init without download/flavor failures**, not only discovery tools.
+
+CONFIRMED (discovery processes started at init):
+- `internal/arduino/cores/packagemanager/loader.go` `loadBuiltinDiscoveries()` always loads:
+  - `builtin:serial-discovery`
+  - `builtin:mdns-discovery`
+- Default platform properties (same file, ≈302–304) set `pluggable_discovery.required.0/1` to those two tools when a platform does not define its own discovery set.
+
+SUPPORTED INFERENCE (role separation):
+- `builtin:dfu-discovery` is a **builtin package tool** (must be installable/installed for init) but is **not** loaded by `loadBuiltinDiscoveries()`; it is used when a platform references DFU discovery (DFU upload paths), not for the default serial+MDNS board-list path.
+- `builtin:ctags` is a **builtin package tool** used by the compile/build pipeline (sketch preprocessing), not a pluggable discovery/monitor process. It is still subject to the init “missing builtin tool” install gate above.
+
+UNVERIFIED:
+- Exact latest builtin tool versions pinned in the tablet’s current `package_index.json` (verify on tablet before each install milestone; plan targets below match v5.0 baseline list).
+
+### M1 builtin tool compatibility matrix (living document)
+
+| Tool | Version (plan target) | Native build (M1) | Filesystem install (M1) | Required for CLI init install gate | Required for `board list` discovery start | Required for CPX compile (M6) |
+|------|----------------------:|-------------------|---------------------------|--------------------------------------|--------------------------------------------|--------------------------------|
+| `serial-monitor` | 0.15.0 | M1-B Outcome A | M1-D confirmed | CONFIRMED | No (monitor subprocess) | No (monitor only) |
+| `serial-discovery` | 1.5.2 | M1-F Outcome A | M1-G confirmed | CONFIRMED | CONFIRMED (`loadBuiltinDiscoveries`) | No |
+| `mdns-discovery` | 1.1.0 | M1-H Outcome A | M1-I confirmed | CONFIRMED | CONFIRMED (`loadBuiltinDiscoveries`) | No |
+| `dfu-discovery` | 0.1.2 | M1-J build OK / startup unverified | M1-K confirmed (filesystem) | CONFIRMED | No for default platforms (TO VERIFY per installed core) | No for CPX serial upload path |
+| `ctags` | 5.8-arduino12 | M1-L Outcome A | M1-M **PLANNED** | CONFIRMED | No | CONFIRMED (builder preprocessing; exact invocation TO VERIFY in M6) |
+
+Arduino CLI runtime recognition for any installed binary remains **UNVERIFIED** until M2.
+
+### M1-H: `mdns-discovery` 1.1.0 native build feasibility (COMPLETED)
+
+Status: **COMPLETED SUCCESSFULLY**
+
+Classification: **OUTCOME A**
+
+Experiment identity
+- M1-H — Native mdns-discovery 1.1.0 build feasibility
+- Remote execution: `ssh android-tablet`
+- Experiment directory (did not exist before run): `$HOME/experiments/arduino-mdns-discovery-m1h`
+
+Source identity (verified at execution)
+- Repository: https://github.com/arduino/mdns-discovery
+- Tag: `v1.1.0`
+- Tag kind: **lightweight** (`git ls-remote` returned commit on `refs/tags/v1.1.0`; no `^{}` peel line)
+- Full verified commit: `435f0445a9d70f48d7bbd4910da23394e8a44bf9` (matches plan)
+- Source checkout: `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery`
+- After checkout: `git rev-parse HEAD` matched; `git status --porcelain` empty (clean)
+- Go module: `github.com/arduino/mdns-discovery`
+- Upstream `go.mod` requires Go `1.25.2`
+- Source-to-packaged-binary identity: **UNVERIFIED**
+- No upstream source modifications
+
+Environment
+- Go: `go1.27.5 android/arm64`
+- `GOOS=android`, `GOARCH=arm64`
+
+Exact build experiment
+- Working directory: `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery`
+- Command (executed from that directory):
+  - `GOOS=android GOARCH=arm64 go build -o $HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h .`
+- Exit code: `0`
+- Build log: `$HOME/experiments/arduino-mdns-discovery-m1h/build.log`
+- Go module downloads during build (from log): `github.com/cmaglie/mdns`, `golang.org/x/net`, `github.com/miekg/dns`, `golang.org/x/sys`
+- `git status --porcelain` after build: empty (no tracked file changes)
+
+Executable validation (harmless probes only)
+- Output: `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h`
+- Permissions: `-rwx------`
+- ELF64, Machine: AArch64 (`readelf -h`)
+- Dynamic linking (`readelf -d`):
+  - `NEEDED`: `libdl.so`, `libc.so`
+  - `RUNPATH`: Termux `usr/lib` tree (Bionic Termux layout)
+- `strings` search: no `GLIBC_` symbols observed
+- Version probes (per `args.go`):
+  - `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h -v` → exit `0`
+  - `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h --version` → exit `0`
+  - Output line (both): `mdns-discovery unknown (build timestamp: unknown)` — expected without upstream version ldflags; not a startup failure
+- Probe transcript: `$HOME/experiments/arduino-mdns-discovery-m1h/version_probes.txt`
+
+Established (M1-H)
+- Unmodified upstream v1.1.0 compiles for Android/arm64 on Termux.
+- AArch64 executable produced; harmless `-v` / `--version` probes succeed.
+
+Not established (M1-H)
+- Multicast UDP / mDNS discovery on Android
+- Android network permissions for discovery
+- IPv6 / link-local mDNS behavior
+- Arduino CLI builtin recognition or initialization
+- Pluggable-discovery `START` / `LIST` / `START_SYNC` operation
+
+Exclusions honored
+- No install into `$HOME/packages/builtin/tools/`
+- No Arduino CLI execution; no USB/PTY; no discovery protocol sessions
+
+### M1-I: `mdns-discovery` 1.1.0 installation verification (COMPLETED)
+
+Status: **COMPLETED SUCCESSFULLY**
+
+Classification: **OUTCOME A — FILESYSTEM INSTALLEDNESS**
+
+Remote execution: `ssh android-tablet`
+
+HOME: `/data/data/com.termux/files/home`
+
+Preconditions (verified)
+- M1-H Outcome **A** satisfied.
+- Source executable: `$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h`
+- Source checkout HEAD: `435f0445a9d70f48d7bbd4910da23394e8a44bf9` (clean)
+- Source AArch64; `-v` exit `0` before install.
+
+Package index verification
+- Tablet `$HOME/package_index.json` contains `builtin` tool `mdns-discovery` release **`1.1.0`** (Python JSON parse).
+- Executable name: `mdns-discovery`; version directory: `1.1.0`.
+
+Data directory evidence
+- No `directories.data` override in `$HOME/arduino-cli.yaml`; no `ARDUINO*` env vars.
+- Installs under `$HOME/packages/builtin/tools/` (same layout as M1-D/M1-G).
+
+Installation destination
+- `$HOME/packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery`
+
+Commands executed
+- `mkdir -p "$HOME/packages/builtin/tools/mdns-discovery/1.1.0"`
+- `cp -p "$HOME/experiments/arduino-mdns-discovery-m1h/mdns-discovery-m1h" "$HOME/packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery"`
+- `chmod 0755 "$HOME/packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery"`
+
+Installation constraints
+- Destination did not exist before copy (no overwrite).
+- No rebuild; no symlinks; no Arduino CLI config changes.
+
+Verification results
+- Destination exists; permissions `-rwxr-xr-x`
+- ELF: AArch64
+- Directory contains only `mdns-discovery`
+- SHA-256(source) == SHA-256(destination) == `dcf400b09c0d77c01a239e03cd75add0c4c523843c4e07a6c213fccbfc3acadd`
+- Installed probe: `$HOME/packages/builtin/tools/mdns-discovery/1.1.0/mdns-discovery -v` → exit `0`, output `mdns-discovery unknown (build timestamp: unknown)`
+
+Preservation
+- `serial-monitor@0.15.0` and `serial-discovery@1.5.2` installs remain present.
+
+Recognition
+- **CONFIRMED**: filesystem condition for `ToolRelease.IsInstalled()` (`mdns-discovery` executable in version directory).
+- **UNVERIFIED**: Arduino CLI runtime recognition (no `arduino-cli` init in M1-I).
+
+### M1-J: `dfu-discovery` 0.1.2 native build feasibility (COMPLETED)
+
+Status: **COMPLETED** (build succeeded; startup not classified as Outcome A)
+
+Classification: **BUILD SUCCESS / STARTUP UNVERIFIED**  
+(Do not treat as proof of working DFU discovery or firmware upload.)
+
+Experiment identity
+- M1-J — Native dfu-discovery 0.1.2 build feasibility
+- Remote execution: `ssh android-tablet`
+- Experiment directory (created fresh): `$HOME/experiments/arduino-dfu-discovery-m1j`
+
+Source identity (verified)
+- Repository: https://github.com/arduino/dfu-discovery
+- Tag: `v0.1.2` (**lightweight**)
+- Full commit: `d8474a7eb0279e7afb30ebd0a5f5de97fbb29530` (matches plan)
+- Checkout clean for **tracked** files (`git status --porcelain` empty); `.gitignore` excludes prepared dfu-util artifacts
+- Source-to-packaged-binary identity: **UNVERIFIED**
+
+Source checkout (executed once; experiment dir created fresh)
+```bash
+BASE="$HOME/experiments/arduino-dfu-discovery-m1j"
+git clone --depth 1 --branch v0.1.2 https://github.com/arduino/dfu-discovery "$BASE/dfu-discovery"
+cd "$BASE/dfu-discovery"
+git rev-parse HEAD   # d8474a7eb0279e7afb30ebd0a5f5de97fbb29530
+```
+
+Build-system findings
+- Go **+ CGO** (`main.go` `#cgo` includes libusb and dfu-util C sources).
+- Upstream README expects Docker + `task`; **`go-task` not installed** on tablet (manual prep substituted).
+- **Prerequisites already present** (no Termux package install during M1-J):
+  - Go `go1.27.5 android/arm64`
+  - `clang` 21.1.8, `gcc` present
+  - `pkg-config` finds `libusb-1.0`
+  - Termux `PREFIX=/data/data/com.termux/files/usr` with `include/libusb-1.0/libusb.h` and `lib/libusb-1.0.so`
+
+dfu-util 0.11 source preparation (executed; equivalent to upstream `task download-dfu-util`)
+- Working directory: `$HOME/experiments/arduino-dfu-discovery-m1j/dfu-discovery`
+- Download URL: `https://dfu-util.sourceforge.net/releases/dfu-util-0.11.tar.gz`
+- `go-task` / `task` **not available** → manual branch of upstream `download-dfu-util` executed in subshell with stdout/stderr redirected to `$HOME/experiments/arduino-dfu-discovery-m1j/prepare.log` (file length **0** bytes; silent success).
+- Commands executed (equivalent to manual branch in M1-J SSH session):
+```bash
+BASE="$HOME/experiments/arduino-dfu-discovery-m1j"
+( cd "$BASE/dfu-discovery" && \
+  curl -fsSL "https://dfu-util.sourceforge.net/releases/dfu-util-0.11.tar.gz" | tar xz && \
+  cp dfu-util-0.11/src/dfuse_mem.c dfu-util_dfuse_mem.c && \
+  cp dfu-util-0.11/src/dfu_util.c dfu-util_dfu_util.c && \
+  cp dfu-util-0.11/src/quirks.c dfu-util_quirks.c && \
+  chmod -x dfu-util_quirks.c ) >"$BASE/prepare.log" 2>&1
+```
+- Preparation exit code (session echo `manual prepare exit=`): **`0`**
+- Extracted tree: `dfu-util-0.11/` (includes `dfu-util-0.11/src/`)
+- Copied artifacts in checkout root (per upstream Taskfile naming):
+  - `dfu-util-0.11/src/dfuse_mem.c` → `dfu-util_dfuse_mem.c`
+  - `dfu-util-0.11/src/dfu_util.c` → `dfu-util_dfu_util.c`
+  - `dfu-util-0.11/src/quirks.c` → `dfu-util_quirks.c`
+- Tracked `git status --porcelain` remained empty (paths listed in `.gitignore`).
+
+Exact native CGO build (executed; succeeded)
+- Session variables (as executed on tablet):
+  - `BASE="$HOME/experiments/arduino-dfu-discovery-m1j"`
+  - `SRC="$BASE/dfu-discovery"` (checkout used in `-I$SRC/dfu-util-0.11/src`)
+  - `PREFIX=/data/data/com.termux/files/usr` (Termux default in SSH session)
+  - `OUT="$BASE/dfu-discovery-m1j"`
+- Working directory: `$SRC`
+- Commands executed:
+```bash
+BASE="$HOME/experiments/arduino-dfu-discovery-m1j"
+SRC="$BASE/dfu-discovery"
+OUT="$BASE/dfu-discovery-m1j"
+cd "$SRC"
+export CGO_ENABLED=1
+export GOOS=android
+export GOARCH=arm64
+export CC=clang
+export CGO_CPPFLAGS="-DHAVE_UNISTD_H -DHAVE_NANOSLEEP -DHAVE_ERR -I. -I$SRC/dfu-util-0.11/src -I$PREFIX/include/libusb-1.0"
+export CGO_CFLAGS="$CGO_CPPFLAGS -Wall"
+export CGO_LDFLAGS="-L$PREFIX/lib -lusb-1.0"
+go build -o "$OUT" . >"$BASE/build.log" 2>&1
+```
+- Build exit code: **`0`** (session variable `BUILD_RC=0`)
+- Build log: `$HOME/experiments/arduino-dfu-discovery-m1j/build.log` (Go module downloads; one C warning in `dfu-util_dfuse_mem.c` unused variable)
+- `GOOS=android`, `GOARCH=arm64`, `CGO_ENABLED=1`, `CC=clang`
+
+Executable validation
+- Output: `$HOME/experiments/arduino-dfu-discovery-m1j/dfu-discovery-m1j` (~4.5 MB, `-rwx------`)
+- ELF64, Machine: **AArch64** (`readelf -h`)
+- Dynamic deps (`readelf -d`):
+  - `NEEDED`: `libusb-1.0.so`, `libdl.so`, `libc.so`
+  - `RUNPATH`: `/data/data/com.termux/files/usr/bin/../../usr/lib`
+- No `GLIBC_` strings observed in binary
+- Referenced `libusb-1.0.so` resolvable under existing Termux `$PREFIX/lib`
+
+Startup / protocol validation (not Outcome A)
+- **No** upstream `-v` / `--version` / `--help` implementation; dfu-discovery is stdio pluggable-discovery only.
+- Unsupported CLI probes with closed stdin (`timeout 2` wrapper in M1-J session; transcripts under `$HOME/experiments/arduino-dfu-discovery-m1j/probe_*.out`):
+  - Example: `timeout 2 "$OUT" -v </dev/null` → exit **`1`** (`probe__v.out`)
+  - Same pattern for `-h`, `--help`, `--version` (`probe__h.out`, `probe___help.out`, `probe___version.out`)
+  - Observed JSON (example `probe__v.out`):
+    - `{"eventType":"command_error","message":"EOF","error":true}` plus stderr `Error: EOF`
+  - **No** `START`, `LIST`, `START_SYNC`, USB, or DFU enumeration invoked.
+- Interpretation: process **starts** and parses pluggable-discovery framing; **successful harmless version probe does not exist**; classification remains **BUILD SUCCESS / STARTUP UNVERIFIED** (not reclassified as Outcome A).
+
+Not established (M1-J)
+- Successful discovery protocol operation beyond immediate EOF error path
+- USB DFU enumeration, `START` / `LIST` / `START_SYNC`
+- Arduino CLI builtin recognition / init
+- Runtime libusb behavior on Android USB permission model
+
+Exclusions honored
+- No install into `$HOME/packages/builtin/tools/`; no Arduino CLI; no USB/DFU operations; no Termux package changes; no source patches.
+
+### M1-K: `dfu-discovery` 0.1.2 installation verification (COMPLETED)
+
+Status: **COMPLETED SUCCESSFULLY**
+
+Classification: **OUTCOME A — FILESYSTEM INSTALLEDNESS**
+
+Remote execution: `ssh android-tablet`
+
+HOME: `/data/data/com.termux/files/home`
+
+Source executable (M1-J artifact; not rebuilt)
+- `$HOME/experiments/arduino-dfu-discovery-m1j/dfu-discovery-m1j`
+
+Source checkout (verified before install)
+- `$HOME/experiments/arduino-dfu-discovery-m1j/dfu-discovery`
+- `git rev-parse HEAD`: `d8474a7eb0279e7afb30ebd0a5f5de97fbb29530` (tag `v0.1.2`)
+- No **tracked** modifications (`git status --porcelain` empty for tracked paths; ignored dfu-util C copies expected from M1-J).
+
+Indexed tool (tablet `$HOME/package_index.json`)
+- Package: `builtin`
+- Tool: `dfu-discovery`
+- Version: `0.1.2` (flat `tools[]` entry — matches Arduino CLI index shape on tablet)
+- Executable name: `dfu-discovery`
+
+Data directory
+- No `directories.data` override in `$HOME/arduino-cli.yaml`; resolves to **`$HOME`** (same evidence as M1-I).
+
+Pre-installation checks (all passed)
+- Source binary present and executable.
+- `readelf -h`: ELF64 **AArch64**.
+- `readelf -d` NEEDED: `libusb-1.0.so`, `libdl.so`, `libc.so`; RUNPATH Termux `usr/lib`.
+- `libusb-1.0.so` present at `$PREFIX/lib/libusb-1.0.so` (`PREFIX=/data/data/com.termux/files/usr`).
+- `libdl.so` / `libc.so`: no separate `libdl.so` file under `$PREFIX/lib`; **loader resolution verified** by bounded source-binary run (exit `1`, not loader failure `126`/`127`).
+- Destination **did not exist** before install (no overwrite).
+- Preserved installs present: `serial-monitor@0.15.0`, `serial-discovery@1.5.2`, `mdns-discovery@1.1.0`.
+
+Installation destination
+- `$HOME/packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery`
+
+Commands executed
+```bash
+mkdir -p "$HOME/packages/builtin/tools/dfu-discovery/0.1.2"
+cp -p "$HOME/experiments/arduino-dfu-discovery-m1j/dfu-discovery-m1j" \
+      "$HOME/packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery"
+chmod 0755 "$HOME/packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery"
+```
+
+Verification results
+- Destination exists; permissions **0755** (`-rwxr-xr-x`).
+- ELF64 **AArch64**.
+- Version directory contains **only** `dfu-discovery`.
+- SHA-256(source) == SHA-256(destination) == `67266beb8cd5ba24360ce2696feb79d755ec6107687e15ffc94da534e6d67f0b`.
+- Destination dynamic deps match source (`libusb-1.0.so`, `libdl.so`, `libc.so`; same RUNPATH).
+- M1-J experiment binary unchanged (same SHA-256).
+- Other builtin installs unchanged (SHA-256 unchanged vs pre-install check).
+
+Optional EOF startup probe (installed binary; not a version probe)
+```bash
+timeout 2 "$HOME/packages/builtin/tools/dfu-discovery/0.1.2/dfu-discovery" -v </dev/null
+```
+- Exit code: **`1`**
+- Output: JSON `{"eventType":"command_error","message":"EOF","error":true}` and stderr `Error: EOF` (matches M1-J closed-stdin behavior).
+- No `START` / `LIST` / USB / DFU enumeration.
+
+Established (M1-K)
+- Filesystem condition for `ToolRelease.IsInstalled()` satisfied for `dfu-discovery@0.1.2`.
+- Installed executable is the M1-J native AArch64 build (SHA-256 match).
+
+Not established (M1-K)
+- Arduino CLI runtime recognition / initialization
+- Successful DFU discovery protocol operation
+- Android USB permissions and DFU enumeration
+- Firmware upload compatibility
+
+Exclusions honored
+- No rebuild; no Arduino CLI execution; no USB/DFU/discovery protocol; no Termux package changes; no config changes; no other builtin tools modified.
+
+### M1-L: `ctags` 5.8-arduino12 native build feasibility (COMPLETED)
+
+Status: **COMPLETED SUCCESSFULLY**
+
+Classification: **OUTCOME A**
+
+Remote execution: `ssh android-tablet`
+
+Experiment directory (created fresh): `$HOME/experiments/arduino-ctags-m1l`
+
+Upstream identity (verified at execution)
+- Repository: https://github.com/arduino/ctags
+- Tag: `v5.8-arduino12` (**lightweight**; `git ls-remote` — no `^{}` peel line)
+- Full commit: `740e75e1dca4adaaae8e66f16fc1573220235107` (matches plan)
+- Checkout: `$HOME/experiments/arduino-ctags-m1l/ctags`
+- `git rev-parse HEAD` matches; **no tracked modifications** after build (`git status --porcelain` empty; generated `configure`, `Makefile`, `ctags`, `*.o` listed in `.gitignore`)
+- Source-to-packaged-binary identity: **UNVERIFIED**
+
+Build-system findings
+- Upstream tree at tag ships **`configure.ac`** but **not** a pre-generated `configure` (generate with `autoheader` + `autoconf` per `.github/workflows/build.yml`).
+- Install instructions: `INSTALL` (classic autoconf `./configure` + `make`).
+- Arduino CI sets `PROJECT_VERSION` from tag name (strip leading `v`) and passes **`PROGRAM_VERSION` via `make CFLAGS`**, not `configure` (avoids polluting configure test programs).
+- CI Linux matrix uses `LDFLAGS="-static"` and often cross `--host=…`; **not used** on native Termux (dynamic PIE/DYN binary produced).
+- Upstream does **not** use Termux `pkg` ctags.
+
+Prerequisites on tablet (present; **no package install during M1-L**)
+- `autoconf` 2.73, `automake` 1.20, `autoheader`, `libtoolize`, `make` 4.4.1
+- `clang` / `gcc` wrapper 21.1.8
+- External `sort` utility (selected by `configure` on Termux)
+
+Native build (executed)
+- Working directory: `$HOME/experiments/arduino-ctags-m1l/ctags`
+- `PROJECT_VERSION=5.8-arduino12`
+- `VERSION_DEFINE=-DPROGRAM_VERSION=\"5.8-arduino12\"`
+
+```bash
+cd "$HOME/experiments/arduino-ctags-m1l/ctags"
+autoheader
+autoconf
+./configure CC=clang CFLAGS="-O2" LDFLAGS=""
+make -j8 CFLAGS="-O2 -DPROGRAM_VERSION=\"5.8-arduino12\"" ctags
+cp -p "$HOME/experiments/arduino-ctags-m1l/ctags/ctags" \
+      "$HOME/experiments/arduino-ctags-m1l/ctags-m1l"
+chmod 0755 "$HOME/experiments/arduino-ctags-m1l/ctags-m1l"
+```
+
+- Full transcript: `$HOME/experiments/arduino-ctags-m1l/build.log`
+- `configure` exit: **`0`**; `make ctags` exit: **`0`**
+- `configure` notes: **not cross-compiling**; `regcomp` present but **`checking if regcomp works... no`** (CI sets `regcomp_works=yes` for cross builds; native Termux run did not override). Build still completed with warnings only.
+
+Artifact
+- `$HOME/experiments/arduino-ctags-m1l/ctags-m1l` (~302 KiB)
+
+Executable validation
+- ELF64 **AArch64**; type **DYN** (dynamically linked PIE-style executable, not CI-style static)
+- `NEEDED`: `libdl.so`, `libc.so`
+- `RUNPATH`: Termux `usr/lib` tree
+- No `GLIBC_` strings observed
+
+Startup validation
+- Command: `$HOME/experiments/arduino-ctags-m1l/ctags-m1l --version`
+- Exit code: **`0`**
+- stdout (first line): `Exuberant Ctags 5.8-arduino12, Copyright (C) 1996-2009 Darren Hiebert`
+- stderr: empty
+
+Established (M1-L)
+- Unmodified upstream `v5.8-arduino12` builds natively on Termux ARM64 with autogen + configure + make.
+- Harmless `--version` probe succeeds with Arduino package version string.
+
+Not established (M1-L)
+- Arduino CLI sketch preprocessing / `arduino-cli compile` integration
+- Regex/tag correctness with `regcomp works... no` configure result
+- Byte-identical match to Arduino-hosted `linux_arm64` static release archives
+
+Exclusions honored
+- No install into `$HOME/packages/builtin/tools/`; no Arduino CLI; no Termux package changes; no source patches.
+
+### M1-M: `ctags` 5.8-arduino12 installation verification
+
+Status: **PLANNED** / **NOT EXECUTED**
+
+Preconditions
+- M1-L Outcome **A**.
+
+Expected layout
+- Version directory string must match package index relaxed version exactly (**TO VERIFY**): likely `5.8-arduino12`.
+- Destination: `$HOME/packages/builtin/tools/ctags/5.8-arduino12/ctags`
+
+Installation / verification
+- Same pattern as M1-G (no overwrite, SHA-256, permissions, harmless `--version`).
+
+Recognition
+- Filesystem layout **CONFIRMED** target per `ToolRelease.IsInstalled()`.
+- Arduino CLI compile-time use of installed `ctags` remains **UNVERIFIED** until M6.
+
+### M2 handoff (builtin toolchain on tablet; planning only)
+
+After M1-D/G/I/K and pending M1-M (when executed), the native Android builtin set under `$HOME/packages/builtin/tools/` is:
+
+| Tool | Version | Status |
+|------|---------|--------|
+| `serial-monitor` | 0.15.0 | Installed (M1-D) |
+| `serial-discovery` | 1.5.2 | Installed (M1-G) |
+| `mdns-discovery` | 1.1.0 | Installed (M1-I) |
+| `dfu-discovery` | 0.1.2 | Installed (M1-K) |
+| `ctags` | 5.8-arduino12 | **PLANNED** (M1-M) |
+
+Preferred direction (unchanged):
+- Native upstream source builds on Android/Termux using Arduino CLI’s existing builtin layout.
+- Prefer configuration/packaging over Arduino CLI source forks.
+- **Architectural decision (wizard automation):** the Android Arduino Wizard should eventually **automate** native source builds and installation into this layout; do **not** treat shipping precompiled Android binaries as the default distribution model. Detailed wizard provisioning design is deferred until M2+ proves CLI initialization; **do not implement automation in M1**.
+
+M2 should assume filesystem-installed natives for all indexed builtin tools before running `arduino-cli board list --format json`; flavor/download bypass is the goal (runtime recognition still must be demonstrated in M2).
 
 ### Architecture decision (M1 investigation only; no PTY/runtime protocol execution)
-Recommended implementation strategy options (M2 execution; no tool builds/installs in M1):
-1. Android->Linux flavor mapping (smallest code change):
-   - treat `android/arm64` as compatible with existing `linux/arm64` tool artifacts for builtin tools.
-   - Determine whether this mapping would be safe for each required tool; if not safe, M2 will fall back to android-native tools.
-2. Native Termux builds for required builtin tools:
-   - Determine which required tool binaries must be available for `GOOS=android` and `GOARCH=arm64`.
-   - Identify what the M2 install/registration steps would need to be so Arduino CLI considers them installed.
+**Primary strategy (evidence from M1-B through M1-J):** native Termux compilation of upstream builtin tool sources, installed into Arduino CLI’s existing `packages/builtin/tools/<tool>/<version>/<tool-name>` layout (wizard automation deferred).
+
+**Contingency only (not co-primary):** Android→Linux **prebuilt flavor** reuse would require per-tool compatibility evidence (Bionic vs glibc, CGO/libusb, static vs dynamic linking). M1-J CGO build success on-device argues against assuming Linux ARM64 archives are interchangeable.
+
+Remaining M1 work: M1-M (`ctags` filesystem install).
 
 M2 failure/rollback sketch (NOT executed in M1)
-1. If mapped Linux artifacts fail to execute (dynamic loader error, syscall mismatch, termios failure), stop and switch to native android builds for those tools.
+1. If a tool cannot be built natively and Linux artifacts fail loader/runtime checks, stop and reassess (source fork or tool-specific Android packaging) before wizard integration.
 2. Never change wizard/plugin behavior until M2 initialization is confirmed to work.
 
 Dependencies
@@ -557,18 +1146,19 @@ Explicit out-of-scope items in M1
 - No upload experiments yet
  - No PTY communication testing / Arduino CLI builtin integration validation in M1
 
-### Unresolved runtime experiments (remaining after M1-B and M1-D)
+### Unresolved runtime experiments (remaining after M1-B through M1-J)
 1. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY provided by the USB->PTY bridge?
-2. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI)?
-   - UPDATED: filesystem installedness/layout is confirmed by M1-D; Arduino CLI runtime recognition still unverified.
-3. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
+2. Arduino CLI runtime recognition for filesystem-installed builtin tools — **UNVERIFIED** until M2 (filesystem installs through M1-K confirmed for `serial-monitor`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`).
+3. Remaining M1 toolchain closure: `ctags` install (M1-M).
+4. Post-startup discovery behavior on Android (mDNS multicast, libusb DFU, serial/uevent) — **UNVERIFIED**; M1-H/J build/install gates do not exercise discovery protocols.
 
 Acceptance criteria for M1
-1. A documented compatibility matrix for the builtin tools and their exact versions.
+1. A documented compatibility matrix for the builtin tools and their exact versions (see **M1 builtin tool compatibility matrix** above; update as M1-H–M1-M execute).
 2. A recommended implementation strategy supported by source evidence (how Arduino CLI selects/installs builtin tools on Android).
 3. Identification of unresolved runtime experiments (what must be proven on the tablet).
 4. Exact implementation scope for M2 (which tools/steps will be executed there).
-5. Explicit approval gate before beginning M2.
+5. Bounded experiment definitions for M1-H through M1-M: **M1-H through M1-L executed**; **M1-M remains** (`ctags` install).
+6. Explicit approval gate before beginning M2.
 
 ========================================================
 M2: Arduino CLI initialization on Android
@@ -602,9 +1192,14 @@ Files/components involved
 
 ### Implementation
 Proposed implementation
-1. Use the known-working baseline from M1-B:
-   - `serial-monitor` v0.15.0 native build/startup (Outcome A) already exists in an isolated tablet experiment directory.
-   - Do not repeat the M1-B build experiment in M2.
+1. Use the known-working baseline from completed M1 build/install milestones:
+   - `serial-monitor@0.15.0` — M1-B build + M1-D install (Outcome A build; filesystem installed).
+   - `serial-discovery@1.5.2` — M1-F build + M1-G install.
+   - `mdns-discovery@1.1.0` — M1-H build (Outcome A) + M1-I install (filesystem Outcome A).
+   - `dfu-discovery@0.1.2` — M1-J native build + M1-K install (filesystem Outcome A).
+   - `ctags@5.8-arduino12` — M1-L Outcome A; **M1-M install pending**.
+   - Arduino CLI runtime recognition remains **unverified** for all installed tools.
+   - Do not repeat completed M1 build/install experiments in M2 unless a regression is suspected.
 2. Determine and implement Arduino CLI builtin tool integration strategy (configuration/packaging-first; prefer no source/CLI changes):
    - Determine Arduino CLI builtin tool installation directory structure.
    - Determine how Arduino CLI recognizes an already-installed matching tool.
@@ -634,7 +1229,15 @@ Failure/rollback procedure
    - adjust tool compatibility strategy (M1).
 
 Dependencies
-- M1-A and M1-B evidence collected; compatibility approach for `serial-monitor@0.15.0` established.
+- M1-A through M1-G completed for `serial-monitor@0.15.0` and `serial-discovery@1.5.2` (native build + filesystem install).
+- M1-M **recommended** (or explicitly deferred with rationale) before M2 validation: Arduino CLI init attempts to install **all** missing `builtin` tools from `package_index.json` (`commands/instances.go`). All builtin tools except **`ctags` install** are filesystem-complete through M1-K; **M1-L** closed native `ctags` build.
+- Tablet `package_index.json` builtin versions verified to match install directory names (especially `ctags` relaxed semver directory).
+
+### M2 prerequisites (planning)
+1. Filesystem-installed native AArch64 executables for each builtin tool/version referenced by the tablet index (minimum set in compatibility matrix).
+2. No assumption that Linux `linuxaarch64` prebuilt archives run on Bionic Termux.
+3. First M2 validation command remains `arduino-cli board list --format json` (init + discovery start); acceptance allows empty `detected_ports`.
+4. Arduino CLI configuration/data directory preservation rules from M1-C/M1-D still apply.
 
 Explicit out-of-scope items
 - do not attempt PTY discovery extensions (M4)
@@ -1098,6 +1701,7 @@ Critical path order:
 ## Android-specific compatibility strategy (guidance for implementers)
 1. Distinguish Android from desktop Linux:
    - do not assume Linux built executables run on Bionic.
+   - **Prefer** native Termux builds (`GOOS=android`, `GOARCH=arm64`) into Arduino CLI’s `packages/builtin/tools/` layout (M1 evidence). Treat Android→Linux prebuilt flavor reuse as a **contingency** requiring per-tool loader/link/runtime proof.
 2. Guard platform logic:
    - C++: `__ANDROID__`
    - Go: runtime.GOOS checks are still needed for runtime identity (`runtime.GOOS == "android"`), but `GOOS=android` also satisfies Linux build-tag/file selection rules; don't require an explicit `android` build tag for Linux `_linux.go`-style sources.
@@ -1109,7 +1713,7 @@ Critical path order:
 
 | Risk | Impact | Likelihood | Mitigation |
 |------|--------|------------|------------|
-| R1: Linux builtin tools cannot run on Android | High: blocks M2/M3 | Medium | M1-B confirms native Android build/startup feasibility for `serial-monitor@0.15.0`; other builtin tools still need evidence (may require native Termux tool builds) |
+| R1: Linux builtin tools cannot run on Android | High: blocks M2/M3 | Medium | M1-B–M1-L show all six builtin tools **build** natively on Termux; five **installed** (M1-D–K); **M1-M** (`ctags` install) remains for full filesystem closure |
 | R2: PTY discovery cannot be filtered well | Medium/High: dropdown noise or empty | Medium | Use explicit marker design (M4 investigation); keep manual port fallback from M3 |
 | R3: monitor requires fqbn/protocol to avoid board list | Medium: monitor fails even with init working | High | M3 modifies monitor invocation to pass `--protocol serial` and `--fqbn` if possible |
 | R4: upload requires real tty device, not PTY | High: upload fails after compile success | Medium | M7 requires upload logs to detect transport mismatch; adjust port selection strategy if needed |
@@ -1154,7 +1758,8 @@ Explicit manual tests (not automated in this plan):
 3. Do the termios raw-mode behavior and DTR/RTS modem-control ioctls work correctly on the PTY produced by the USB->PTY bridge?
 4. How should a locally built Android `builtin:serial-monitor` be registered/installed so Arduino CLI can execute it (without modifying Arduino CLI source)?
    - UPDATED: filesystem installedness/layout is confirmed by M1-D; Arduino CLI runtime recognition is still unverified.
-5. Which other builtin tools (e.g. `serial-discovery`, `mdns-discovery`, `dfu-discovery`, `ctags`) are required for successful Arduino CLI initialization on Android?
+5. (PARTIALLY RESOLVED) All indexed `builtin` tools must be filesystem-installed for init without download. **Completed installs:** `serial-monitor`, `serial-discovery`, `mdns-discovery`, `dfu-discovery`. **Remaining:** `ctags` (M1-L/M1-M).
+6. (MOSTLY RESOLVED) Builtin tool native feasibility on Termux: all six tools including Arduino `ctags` (**M1-L Outcome A**, autoconf + dynamic link). **Remaining:** `ctags` M1-M install; `dfu-discovery` USB/DFU runtime; Arduino CLI recognition (M2).
 
 ## Explicitly excluded work
 - Bootloader replacement or OpenOCD programming.
@@ -1192,6 +1797,23 @@ Builtin tools (serial-monitor / go-serial evidence for M1-A):
   - `serial.go` (`serial.Open` delegates to `nativeOpen`)
   - `serial_unix.go` (build constraint `linux || darwin || freebsd || openbsd`; `nativeOpen` uses `O_RDWR|O_NOCTTY|O_NDELAY`; sets raw mode and initializes `TIOCM_DTR`/`TIOCM_RTS`)
   - `serial_linux.go` (baud rate tables / termios helpers)
+
+Builtin tool (serial-discovery evidence for M1-F/M1-G):
+- `arduino/serial-discovery` (tag `v1.5.2` @ `fcbd39ac7c612a1dd8a9a300d0534324315e5908`)
+  - README: plain `go build` produces `serial-discovery`
+  - M1-F: native Android build target `GOOS=android GOARCH=arm64` produced an AArch64 executable; `-v` probe exit code `0`
+  - M1-G: installed to `$HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery` with SHA-256 verified match; installed binary `-v` probe exit code `0`
+
+Arduino CLI builtin init/discovery (evidence for M1-H–M1-M planning):
+- `arduino/arduino-cli` @ `969ba18d7fe0fa5deb77f8f6859936814e008e78`
+  - `commands/instances.go` — `builtinToolsToInstall` / install loop during instance init
+  - `internal/arduino/cores/packagemanager/loader.go` — default `pluggable_discovery.required.*`; `loadBuiltinDiscoveries()` (`serial-discovery`, `mdns-discovery`)
+  - `internal/arduino/cores/tools.go` — `ToolRelease.IsInstalled()` / `GetCompatibleFlavour()` (`runtime.GOOS` / `GOARCH`)
+
+Builtin tools (remaining / completed native build experiments):
+- `arduino/mdns-discovery` (tag `v1.1.0` @ `435f0445a9d70f48d7bbd4910da23394e8a44bf9`; M1-H Outcome A; `-v`/`--version` probes exit `0`)
+- `arduino/dfu-discovery` (tag `v0.1.2` @ `d8474a7eb0279e7afb30ebd0a5f5de97fbb29530`; M1-J native CGO build exit `0`; M1-K filesystem install Outcome A; DFU protocol/USB runtime UNVERIFIED)
+- `arduino/ctags` (tag `v5.8-arduino12` @ `740e75e1dca4adaaae8e66f16fc1573220235107`; M1-L Outcome A native Termux build; artifact `$HOME/experiments/arduino-ctags-m1l/ctags-m1l`)
 Previous v4.x plans:
 - `plans/versioning_plan_v4_10A.md`
 - `plans/versioning_plan_v4_10B.md`
