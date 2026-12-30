@@ -15,7 +15,9 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **A1–A4** | **COMPLETED** — see [archive](versioning_plan_v5_0A_done.md) |
 | **A4-T** | **COMPLETED** (runtime) — **`serialusb-list`** + CPX snapshot **user-verified** |
 | **G2-A** | **CLOSED** |
-| **G2-B** | **CLOSED** (2026-12-30) — **G2** **PARTIAL** until manager consumes metadata in **A5+** |
+| **G2-B** | **CLOSED** (2026-12-30) |
+| **A5** | **COMPLETED** (classifier + tests; fixtures + live empty bus) |
+| **G2 overall** | **PARTIAL** until manager **consumes** classifier in **A6+** |
 | **G1-D / G1-R** | Design partial (sign-off open) / runtime **OPEN** |
 | **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
 
@@ -40,7 +42,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | Milestone | Focus | Prerequisite / status |
 |-----------|--------|------------------------|
 | **A4-T** | **`serialusb-list`** + RUN_COMMAND transport | **COMPLETED** — **G2-B CLOSED** |
-| **A5** | CDC-ACM classifier | **NOT STARTED** — fixtures anytime; **live** metadata via **A4-T** **unblocked** |
+| **A5** | CDC-ACM classifier | **COMPLETED** — see [A5](#a5-cdc-acm-classifier) |
 | **A6** | Manager singleton + IPC | **G1-D**; **A5**; **A4-T** for live metadata |
 | **A7** | Async authorization + bridge | **A6**; advances **G1-R** |
 | **A8** | PTY registration, unplug, stale | **A7**; **G1-R** |
@@ -100,13 +102,35 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 
 **G2-B overall:** **CLOSED** (2026-12-30). Residual: item **9** tablet error matrix not exhaustive (host unit tests cover envelope policy).
 
-**Unblocks:** **A5** manager-integrated live metadata; **A6+** Stage 1 **`serialusb-list`** source (still needs **G1-D** for **A6** start).
+**Unblocks:** **A5** classifier + live **`serialusb-list`** input; **A6** still needs **G1-D**.
+
+---
+
+## A5: CDC-ACM classifier
+
+**Status:** **COMPLETED** (2026-12-30). Stage 1 classifier only — no manager, IPC, USB open, or bridge.
+
+**Location:** `android_usb_serial/SerialUSBManager/.../usb/` — `CdcAcmClassifier`, `DeviceClassification`, `EnumerationClassification`, `SerialCapability`; **`UsbEnumerationJson.parse`** for fixture/live JSON input. **`usb_enumeration` v1 schema unchanged.**
+
+**Rules (interface-level):** CDC **communication** class **0x02** + subclass **0x02** (ACM) and CDC **data** class **0x0A** on the same device → **`CDC_ACM_CANDIDATE`**; else **`NOT_SERIAL_CAPABLE`**. Device-level **0xEF** alone does not qualify. First matching comm/data interface ids recorded; full **`DeviceRecord`** preserved.
+
+**Fixtures:** `app/src/test/resources/fixtures/` — CPX application JSON (**G2-A** / user **`serialusb-list`** capture), empty bus, HID-only, misc-class without CDC, CPX+HID multi-device.
+
+**Tests:** `CdcAcmClassifierTest`, `UsbEnumerationJsonParseTest` — **32** unit tests total (`:app:testDebugUnitTest` **BUILD SUCCESSFUL**).
+
+| Acceptance | Result |
+|------------|--------|
+| CPX **0x239A:0x8018** → candidate (ifaces **0** + **1**) | **Pass** (fixture) |
+| HID / incomplete CDC → not capable | **Pass** |
+| Multiple devices independent | **Pass** |
+| Malformed / wrong `schema_version` JSON | **Pass** (rejected) |
+| Live **`serialusb-list`** | **Partial** — agent capture empty bus (0 candidates); CPX via **same JSON as live** in fixture; optional test `SERIALUSB_LIVE_JSON=…` |
+
+**Untested / not in scope:** CH340/FTDI; composite CDC with >2 data interfaces; manager wiring (**A6**).
 
 ---
 
 ## Downstream milestones (summary)
-
-- **A5:** Classify CDC-ACM from **`usb_enumeration` v1** (fixtures from **G2-A**); no USB open.
 - **A6:** Singleton manager, **IPC v1** server, provisional **G1-D** supervision; no Stage 2 yet.
 - **A7:** `provision=true` → async **`termux-usb -e`**; dedupe; no indefinite block.
 - **A8:** **PTY active** via bridge registration; unplug → **remove**; **Stale** via liveness (not **`waitpid(bridge_pid)`**).
@@ -148,5 +172,6 @@ IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_
 - **Revised:** 2026-12-30 — **User unplug/replug** recorded — empty `devices:[]` then CPX restored; **G2-B** item **7** **Pass**.
 - **Revised:** 2026-12-30 — **User `termux-usb -l`** post A4-T — **G2-B** item **11** **Pass**.
 - **Revised:** 2026-12-30 — **User bridge smoke** (`pong` / **Hello World**) — **G2-B** item **12** **Pass**; **G2-B CLOSED**.
+- **Revised:** 2026-12-30 — **A5** `CdcAcmClassifier` + fixtures/tests; acceptance via CPX fixture; live empty-bus smoke.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
