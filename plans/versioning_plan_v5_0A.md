@@ -43,7 +43,7 @@ The Termux-serial-tty repo (`tbgitoo/Termux-serial-tty`), which is also a sister
 | **G2** Permission-free USB metadata | **A5** (manager runtime), **A6+** (Stage 1 live) | **PARTIAL** — **G2-A CLOSED**; **G2-B OPEN** ([A4-T](#a4-t-serialusbmanager--termux-metadata-transport)) |
 | **G3** Android `serial-discovery` patch surface + protocol | **A9** implementation | **PARTIAL** — source + CLI **START_SYNC** documented (A1); Android build **A9** |
 
-**Status of this document:** **A4 COMPLETED** / **G2-A CLOSED** (tablet validation recorded 2026-12-30); **A4-T** not started; no git commits.
+**Status of this document:** **A4 COMPLETED** / **G2-A CLOSED**; **A4-T** **TRANSPORT FEASIBILITY VERIFIED** (RUN_COMMAND hello round-trip on TB336FU, user-confirmed); **production A4-T PENDING**; **G2-B OPEN**; no git commits.
 
 ---
 
@@ -294,7 +294,7 @@ termux-usb -e ./ptyserial /dev/bus/usb/001/002
 | Sub-gate | Status (2026-12-30) |
 |----------|---------------------|
 | **G2-A** | **CLOSED** — user-validated on tablet ([A4 tablet validation](#a4-tablet-validation-runtime-2026-12-30)) |
-| **G2-B** | **OPEN** — **A4-T** not implemented |
+| **G2-B** | **OPEN** — transport feasibility verified; production **`usb_enumeration` v1** delivery pending |
 | **G2 overall** | **PARTIAL** (do not treat as fully closed until **G2-B** closes) |
 
 **Co-requirements:** Installing **`com.tb.serialusbmanager`** side-by-side with **`com.termux.api`** was required; **`termux-usb -l`** / bridge regression was **not** re-exercised in the validation report that closed **G2-A** (no regression reported by user).
@@ -325,7 +325,7 @@ Inspected generated tree at **`android_usb_serial/SerialUSBManager`** (user dele
 
 ### A4 implementation (SerialUSBManager, 2026-12-30)
 
-**Status:** **COMPLETED** — source, build, unit tests, and **tablet runtime validation**. **G2-A:** **CLOSED**. **G2-B:** **OPEN** (no **A4-T**).
+**Status:** **COMPLETED** — source, build, unit tests, and **tablet runtime validation**. **G2-A:** **CLOSED**. **G2-B:** **OPEN** (production **A4-T** metadata delivery pending).
 
 **Source paths** (`android_usb_serial/SerialUSBManager`):
 
@@ -396,7 +396,7 @@ export ANDROID_HOME=$HOME/Library/Android/sdk
 
 #### A4-T input contract
 
-Verified **A4** output shape remains **`usb_enumeration` `schema_version` 1** ([metadata model](#metadata-model-usb_enumeration-v1-transport-independent)). **A4-T** must expose **this** model to native Termux processes. The [ContentProvider recommendation](#android--termux-integration-options-planning--not-implemented-in-a4) is still a **proposal** — **Android→Termux IPC not verified**.
+Verified **A4** output shape remains **`usb_enumeration` `schema_version` 1** ([metadata model](#metadata-model-usb_enumeration-v1-transport-independent)). **A4-T** must expose **this** model to native Termux processes. **Android→Termux return path feasibility is verified** via Termux **`RUN_COMMAND`** ([A4-T](#a4-t-serialusbmanager--termux-metadata-transport)); **production delivery of full metadata pending**.
 
 ### A4 functional scope (delivered)
 
@@ -454,7 +454,7 @@ Shared contract between **SerialUSBManager**, future **A4-T** transport, and **A
 | **D. Explicit Binder / AIDL from native tool** | **No** from shell alone — needs JNI helper in manager | **Yes** | N/A | **No** | Varies | **Yes** | **No** | **Yes** but heavier |
 | **E. Shared storage file (SAF / Downloads)** | Awkward from Termux; permissions UX poor | File read | Poll mtime | **No** | N/A | **Yes** | **No** | **Yes** but brittle |
 
-**Recommended smallest reliable mechanism for A4-T:** **C — exported `ContentProvider`** (read-only **`query`** returning one row or stream with **`usb_enumeration` v1 JSON**), plus optional explicit **`refresh`** via **`call`** method or **`am broadcast`** to invalidate cache. **Rationale:**
+**Planning recommendation (2026-12-30, superseded for Termux-on-tablet):** **C — exported `ContentProvider`** was the initial smallest-**pull** design. **Tablet probes rejected Termux→app pull** (attribution). **Selected return channel (feasibility verified):** Termux **`am broadcast`** (request) + SerialUSBManager **`RUN_COMMAND`** (response JSON via **`RUN_COMMAND_STDIN`**). Historical **ContentProvider** rationale:
 
 1. Termux shell can **`content query --uri content://com.tb.serialusbmanager/...`** without rooting.
 2. Synchronous JSON retrieval without starting a visible Activity.
@@ -469,7 +469,7 @@ Shared contract between **SerialUSBManager**, future **A4-T** transport, and **A
 
 | Topic | Decision |
 |-------|----------|
-| **Exported components** | **A4:** launcher **Activity** only (already exported). **A4-T:** at most one **read-only `ContentProvider`** (exported, caller-filtered) and/or non-exported **`Service`** backing cache |
+| **Exported components** | **A4:** launcher **Activity** only (already exported). **A4-T (planned):** minimal exported **broadcast receiver** (request) + Termux **`RUN_COMMAND`** (response); no ContentProvider in current repo |
 | **Who can read metadata?** | Default deny; **A4-T** restricts to **Termux** (`com.termux`) by UID/package check — metadata is not secret but reduces drive-by scanning |
 | **Serial numbers** | **Exclude** `UsbDevice.getSerialNumber()` — may require permission on newer API levels |
 | **USB host** | Declare **`android.hardware.usb.host`** `uses-feature` (not required=false) when implementing enumeration — documents host dependency |
@@ -493,7 +493,7 @@ Shared contract between **SerialUSBManager**, future **A4-T** transport, and **A
 
 **Objective:** Close **G2-B** — native manager obtains **`usb_enumeration` v1** without Termux:API changes.
 
-**Scope (future):** Implement recommended **ContentProvider** (+ cache refresh), thin Termux-side fetch (shell `content query` or small C++/Go helper), error handling when app not installed.
+**Scope (future):** Implement production **RUN_COMMAND** transport per [A4-T specification](#a4-t-serialusbmanager--termux-metadata-transport); replace hello POC payload with **`UsbMetadataCollector`** output; retain existing A4 GUI enumeration.
 
 **Dependencies:** **A4** complete (**G2-A** closed).
 
@@ -1381,7 +1381,7 @@ Wizard/maintainer ( **A11** ) retrieves **pinned `android_usb_serial` git revisi
 | **A2** | IPC v1 contract, state machine, lifecycle (**DESIGN COMPLETED**) | — |
 | **A3** | Bridge vendor into `android_usb_serial` | **COMPLETED** (build + PTY-S2 on A3 experiment binary) |
 | **A4** | **SerialUSBManager** permission-free USB enumeration (UI + model) | **COMPLETED** — **G2-A CLOSED** |
-| **A4-T** | Android → Termux metadata transport | **PLANNED** — **G2-B OPEN** |
+| **A4-T** | Android → Termux metadata transport | **FEASIBILITY VERIFIED** — production **PENDING**; **G2-B OPEN** |
 | **A5** | CDC-ACM candidate classification | **NOT STARTED** — fixtures available; runtime needs **G2-B** |
 | **A6** | Manager singleton + supervision | **G1** closed |
 | **A7** | Async authorization + provisioning | G1 |
@@ -1630,21 +1630,106 @@ make clean all ptyserial
 
 ### A4-T: SerialUSBManager → Termux metadata transport
 
-**Status:** **PLANNED** — **not started**. **Do not implement** until explicitly tasked.
+**Status:** **TRANSPORT FEASIBILITY VERIFIED** — **RUN_COMMAND** hello round-trip **user-confirmed** on Lenovo **TB336FU** / **Android 16** (Termux **0.118.3**, uid **10258** ↔ SerialUSBManager uid **10325**). **Production implementation PENDING.** **G2-B OPEN** until live **`usb_enumeration` v1** is delivered (not hello JSON).
 
-**Objective:** Close **G2-B** — native Termux manager reads **`usb_enumeration` v1** programmatically.
+**Objective:** Close **G2-B** — native Termux manager reads **`usb_enumeration` v1** programmatically (Activity optional; no USB permission dialog).
 
-**Input contract:** [A4 tablet validation](#a4-tablet-validation-runtime-2026-12-30) / [CPX descriptors](#cpx-application-mode-descriptors-user-observed) — same schema the app displays and copies to clipboard.
+#### Verified success (user-confirmed, tablet)
 
-**Implementation scope (future):** [Recommended integration](#android--termux-integration-options-planning--not-implemented-in-a4) (**ContentProvider** + Termux `content query` or helper) remains a **proposal only**; IPC **not verified**.
+After user grant of **Run commands in Termux environment** to SerialUSBManager and **`allow-external-apps = true`** in `~/.termux/termux.properties` (with settings reload), **`~/a4t-runcommand-probe`** produced:
+
+```text
+Broadcast sent without waiting for result
+a4t-runcommand-probe: broadcast sent; waiting for observation file...
+a4t-runcommand-probe: payload file:
+{"test":"hello"}
+```
+
+This demonstrates: Termux → explicit broadcast → SerialUSBManager (uid **10325**) → Termux **`RunCommandService`** → fixed native receiver → observation file read back **inside Termux uid **10258**** — **no root**, **no shared app UID**, **no Termux:API change**, **no USB permission**, **no SerialUSBManager Activity**.
+
+#### Working architecture (async request–response)
+
+```text
+Termux caller (native workflow)
+  |
+  |  $PREFIX/bin/am broadcast (explicit component)
+  v
+SerialUSBManager A4tOrderedBroadcastProbeReceiver
+  |
+  |  startForegroundService: com.termux.RUN_COMMAND
+  |  RUN_COMMAND_STDIN = JSON payload
+  |  RUN_COMMAND_PATH = fixed script (not from Intent extras)
+  v
+com.termux.app.RunCommandService → TermuxService (background)
+  |
+  |  executes fixed ~/a4t-runcommand-receiver.sh
+  v
+$HOME/.a4t-runcommand-observe-<request_id>.json  (Termux-private only)
+  |
+  v
+Same Termux process waits / reads file (uid 10258 internal handoff)
+```
+
+**Not cross-app shared storage:** SerialUSBManager **does not** read Termux’s `$HOME`. The observation file is an **in-UID** correlation artifact, not a world-readable transport between apps.
+
+#### Security prerequisites (production A4-T)
+
+| Prerequisite | Purpose |
+|--------------|---------|
+| **`com.termux.permission.RUN_COMMAND`** granted to SerialUSBManager | User opt-in: authorized app may request Termux command execution |
+| **`allow-external-apps = true`** in `~/.termux/termux.properties` + reload | Termux policy gate for third-party `RUN_COMMAND` |
+| `<queries><package android:name="com.termux" /></queries>` | Package visibility for `targetSdk` ≥ 30 callers |
+
+**Production rules:** **Fixed, trusted** Termux executable path only; JSON and **`request_id`** are **data** (stdin + argv), never shell-concatenated from USB descriptors or broadcast extras; bounded timeouts and request IDs; minimal exported receiver surface; **no** arbitrary remote command execution API.
+
+#### Proof-of-concept artifacts retained (repo)
+
+| Piece | Path |
+|-------|------|
+| Broadcast receiver | `A4tOrderedBroadcastProbeReceiver.java` |
+| RUN_COMMAND sender | `A4tRunCommandDeliveryProbe.java` |
+| Termux launcher | `scripts/a4t-runcommand-probe` |
+| Termux receiver script | `scripts/a4t-runcommand-receiver.sh` |
+| Manifest | `RUN_COMMAND_DELIVERY_PROBE` receiver, `com.termux.permission.RUN_COMMAND`, `<queries>` |
+
+**Build:**
+
+```bash
+cd android_usb_serial/SerialUSBManager
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
+
+**Removed (2026-12-30 cleanup):** ContentProvider transport (`UsbMetadataProvider`, contract, caller policy), `termux-query` / `serialusb-list` / `app_process` helpers, Binder/TCP/Unix/ordered-broadcast probe code and scripts, **`android.permission.INTERNET`** (unused after TCP probe removal).
+
+#### Historical transport attempts (TB336FU / Android 16 only)
+
+Failures below are **not** claimed universal on all Android devices; they document this test configuration.
+
+| ID | Mechanism | Outcome |
+|----|-----------|---------|
+| A | **ContentProvider** | OK via **adb shell**; ordinary Termux blocked by caller-package attribution |
+| B | **Ordered broadcast results** | Delivery OK; **termux-am 0.8.1** does not return result extras on API > 33 |
+| C | **Abstract Unix socket** | Broadcast OK; cross-UID **`LocalSocket.connect` → Permission denied** |
+| D | **Bound Service / Binder** | **`bindService`** rejected before **`onBind`** (`app_process` not AMS-registered) |
+| E | **TCP loopback** | Termux binds **`127.0.0.1`**; app **`Socket.connect` timeout** (root cause not conclusive) |
+| F | **Termux:API comparison** | Termux + Termux:API share uid **10258**; abstract socket callback works **in shared UID only** |
+| **G** | **`RUN_COMMAND`** | **VERIFIED** hello round-trip with user opt-in (this section) |
+
+#### Production A4-T specification (next implementation — not started)
+
+1. Reuse **`UsbMetadataCollector`** and **`usb_enumeration` `schema_version` 1** unchanged.  
+2. Termux → broadcast request with unique **`request_id`**; SerialUSBManager enumerates (no USB open).  
+3. Deliver metadata JSON via **`RUN_COMMAND_STDIN`** to **fixed** native receiver (same pattern as POC).  
+4. Native client correlates **`request_id`**; bounded wait/timeout; distinguish **transport failure** vs **successful empty list**.  
+5. Activity-independent; no world-readable files; no arbitrary shell; Termux:API and bridge unchanged.
+
+**G2-B closure still requires:** live **`usb_enumeration` v1** at Termux manager; CPX descriptor parity with **G2-A**; detach/reattach refresh; transport vs empty-bus errors — **not** satisfied by hello JSON alone.
 
 **Dependencies:** **A4 COMPLETED** / **G2-A CLOSED**.
 
-**Blocks:** **A5** manager-integrated runtime; **A6** live Stage 1 (classifier + metadata fetch).
+**Blocks:** **A5** manager-integrated runtime; **A6** live Stage 1.
 
-**Exclusions:** No USB open; no IPC v1 schema change.
-
-**Acceptance:** Manager obtains CPX metadata JSON without UI interaction; Termux:API USB path unchanged.
+**Exclusions:** Production A4-T not implemented in cleanup task; no USB open; no bridge; no IPC v1 schema change.
 
 ---
 
@@ -1850,7 +1935,7 @@ Future validation (**A10** and cross-milestone):
 4. **`waitpid()` on `termux-usb` launcher** semantics vs live **`ptyserial`**.
 
 **G2-A:** **CLOSED** — CPX descriptors recorded [above](#cpx-application-mode-descriptors-user-observed); permission-free enumeration user-confirmed.
-**G2-B:** **OPEN** — **A4-T** not started; Termux **`content query`** (or alternate transport) **not verified** on tablet.
+**G2-B:** **OPEN** — RUN_COMMAND **hello** round-trip verified; full **`usb_enumeration` v1** delivery and CPX refresh tests **pending**.
 **Residual:** Empty-bus UI, unplug/replug refresh, and post-install **`termux-usb`** / bridge smoke **not** re-run in closure task.
 **A4-T:** Whether `cmd content query` is available from Termux shell on all target Android versions without adb.
 
@@ -1875,7 +1960,7 @@ Future validation (**A10** and cross-milestone):
 | M1 **`serial-discovery@1.5.2`** install | **Done** (M1-G) — replaced at **A10** |
 | **Termux:API** + **`termux-usb`** FD handoff | **Verified** (PTY-S2) |
 | **SerialUSBManager (A4)** | **COMPLETED** — tablet validated; **G2-A CLOSED** |
-| **Metadata transport (A4-T)** | **PLANNED** — **G2-B OPEN** |
+| **Metadata transport (A4-T)** | **FEASIBILITY VERIFIED** (RUN_COMMAND); **production PENDING** — **G2-B OPEN** |
 | **Bridge baseline** | **Zombie-corrected** `android_usb_serial/bridge` (**4ac2f671…** user-validated) |
 | **A5 CDC classifier** | **NOT STARTED** — CPX fixture documented; manager runtime after **G2-B** |
 | **tbgitoo/Termux-serial-tty** @ **2fad53d** | **Verified**; reference unchanged |
@@ -1902,6 +1987,9 @@ Future validation (**A10** and cross-milestone):
 - **Revised:** 2026-12-30 — **A4 IMPLEMENTED:** **SerialUSBManager** enumeration UI + **`usb_enumeration` v1**; Gradle build OK
 - **Revised:** 2026-12-30 — **A4 replan:** **SerialUSBManager** replaces superseded Termux:API patch strategy; **G2-A** / **G2-B**; milestone **A4-T**
 - **Revised:** 2026-12-30 — **A4** `list-detail` attempt (**SUPERSEDED**); F-Droid signing lesson retained in plan history
-- **Revised:** 2026-12-30 — zombie-fix **user-validated**; verified bridge baseline; **A4** Termux signing/deploy investigation  
+- **Revised:** 2026-12-30 — zombie-fix **user-validated**; verified bridge baseline; **A4** Termux signing/deploy investigation
+- **Revised:** 2026-12-30 — **A4-T** bounded probes: Binder + **loopback TCP callback NOT FEASIBLE** (TB336FU / Android 16); **G2-B OPEN**
+- **Revised:** 2026-12-30 — **A4-T** **Termux RUN_COMMAND** investigation: **PLAUSIBLE** (permission + `allow-external-apps` not enabled); **G2-B OPEN**
+- **Revised:** 2026-12-30 — **A4-T** **RUN_COMMAND hello round-trip user-verified**; failed IPC experiments removed from repo; **transport feasibility closed**, **G2-B OPEN** (production metadata pending)
 - **Companion to:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)  
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [android/patches/ctag_regex_test.patch](../android/patches/ctag_regex_test.patch) (patch discipline exemplar)
