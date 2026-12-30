@@ -39,7 +39,7 @@ The Termux-serial-tty repo (`tbgitoo/Termux-serial-tty`), which is also a sister
 
 | Gate | Blocks | Status |
 |------|--------|--------|
-| **G1** Termux process ownership / supervision | **A6–A8** manager supervision | **OPEN** — A1 source chain verified; **runtime tree + liveness/shutdown** evidence required |
+| **G1** Termux process ownership / supervision | **A6–A8** | **OPEN** — live tree captured (A3); IPC liveness + manager-spawn **waitpid** trial remain |
 | **G2** Permission-free USB metadata | **A5**, **A7+** | **OPEN** until **A4** runtime validation |
 | **G3** Android `serial-discovery` patch surface + protocol | **A9** implementation | **PARTIAL** — source + CLI **START_SYNC** documented (A1); Android build **A9** |
 
@@ -297,7 +297,7 @@ Shell-only wrapper changes **without** APK **`UsbAPI`** changes **cannot** expos
 
 ## Gate G1: Termux process ownership (supervision)
 
-**Status: OPEN** — **A1 source investigation complete** (2026-12-30). **Do not close G1** from source inspection alone. **A6–A8** blocked until [G1 acceptance](#g1-acceptance-criteria-runtime) is met.
+**Status: OPEN** — **A1 source** + **live A3 tree** (2026-12-30). Criteria **1–3** met; **`waitpid(bridge_pid)` rejected** for separate manager; **A6–A8** blocked until [G1 acceptance](#g1-acceptance-criteria-runtime) **5–8** (+ manager-spawn **waitpid** trial).
 
 ### A1 investigation scope (mandatory)
 
@@ -338,16 +338,73 @@ Inspect end-to-end:
 | PTY master | **`ptyserial`** parent side (`master` in `ptyserial.cpp`) |
 | PTY slave path | Kernel-allocated; reported as **`PTY_SLAVE=`** |
 
-### A1 runtime observation (tablet, read-only, 2026-12-30)
+### A1 runtime observation (tablet, read-only, 2026-12-30 — no bridge)
 
 | Check | Result |
 |-------|--------|
 | **`ptyserial` / bridge running** | **No** — `ps` showed no `ptyserial` or `termux-usb` bridge |
 | Other Termux:API | `termux-api BatteryStatus` only |
-| **`$HOME/git/Termux-serial-tty/pty.log`** | Present; recent **`usbuart` channel cleanup** lines → **prior** bridge runs; **not** live PTY |
-| Live **pstree** / parent chain | **Not obtained** (no bridge running; **`pstree` not installed** per constraint) |
+| Live **pstree** / parent chain | **Not obtained** (no bridge running) |
 
-**Minimal manual test to close G1 runtime gap (requires separate USB approval):** With CPX authorized and **`termux-usb -e ./ptyserial …`** running in one session, second SSH session: **`ps -ef`**, **`readlink /proc/<pid>/exe`**, **`/proc/<pid>/stat`** for **`ptyserial`**, its parent **`termux-callback`**, and ancestor **`termux-usb` bash**; confirm **PTY** under **`/dev/pts/`** from log line **`PTY_SLAVE=`**.
+### G1 live runtime observation (tablet, read-only, 2026-12-30 — A3 bridge active)
+
+User-started **A3** bridge (**PTY-S2 parity**: Hello World, ping→pong). **USB** `/dev/bus/usb/001/002`, **PTY slave** `/dev/pts/1`. Investigation from a **second SSH session**; bridge **not** interrupted.
+
+#### Measured process tree
+
+| PID | PPID | PGID | SID | Stat | Command |
+|-----|------|------|-----|------|---------|
+| **13423** | 23934† | 13423 | 13423 | Ss | `bash -l` (login shell, **`/dev/pts/0`**) |
+| **20084** | 13423 | **20084** | 13423 | S+ | `bash …/termux-usb -e ./ptyserial /dev/bus/usb/001/002` |
+| **20085** | 20084 | 20084 | 13423 | S+ | `bash …/termux-callback 7` |
+| **20099** | 20085 | 20084 | 13423 | R+ | `./ptyserial 7` |
+| **20100** | 20099 | 20100 | 20100 | **Z** | `[ptyserial] <defunct>` (**`forkpty`** child zombie) |
+
+†Parent **23934** not visible in `/proc` at inspect time (likely short-lived wrapper); launch was **manual under interactive shell**, not a future manager.
+
+**`termux-api` / native client:** **absent** at runtime — consistent with **`execl(termux-callback)`** replacing the native image inside the open subshell (A1 source).
+
+```text
+bash -l (13423, session leader)
+  └── termux-usb bash (20084, PGID leader)
+        └── termux-callback bash (20085)
+              └── ptyserial (20099)  ← bridge_pid for registration
+                    └── [zombie ptyserial child] (20100)
+```
+
+**Parentage:** **`ptyserial` is not** a direct child of **`termux-usb`**; it is a **descendant** (callback bash → subprocess). **Not reparented** to `init` (PPid **20085** stable).
+
+**Bridge identity (for IPC registration):**
+
+| Field | Value |
+|-------|--------|
+| **`bridge_pid`** | **20099** |
+| **`bridge_starttime`** (`/proc/20099/stat` field 22) | **29768444** |
+| USB FD argv | **7** → `/dev/bus/usb/001/002` |
+| Binary | `~/experiments/android_usb_serial-a3-20261230/bridge/ptyserial` |
+
+#### `/proc` ownership (PID **20099**)
+
+| FD | Target | Role |
+|----|--------|------|
+| **3** | `/dev/ptmx` | **PTY master** (parent after **`forkpty`**) |
+| **4** | `/dev/pts/1` | **PTY slave** (opened in parent per `ptyserial.cpp`) |
+| **7** | `/dev/bus/usb/001/002` | **Authorized USB device** (Termux-delivered FD) |
+
+Stderr/stdout tied to **`/dev/pts/0`** (launch terminal), not the bridge slave.
+
+#### `waitpid()` and manager supervision (runtime conclusion)
+
+| Target PID | If future **manager** `fork/exec` **`termux-usb`** | **`waitpid(bridge_pid)`** from separate manager |
+|------------|-----------------------------------------------------|--------------------------------------------------|
+| **`termux-usb` bash (20084)** | **Category A** — direct child of manager **only when manager spawned 20084**; **`waitpid(20084)`** blocks until **entire** open pipeline exits (including **`ptyserial`**) | N/A |
+| **`ptyserial` (20099)** | **Category B** — **not** manager’s direct child | **`ECHILD`** expected — confirmed by PPID chain under user shell (**20085**), not manager |
+
+**Registered `bridge_pid` (20099)** does **not** become waitable by a **separate** manager process. **Primary supervision remains IPC liveness (A2)** + **`(bridge_pid, starttime)`** identity; optional **`waitpid(launcher_pid)`** only on **category A** when manager spawned **`termux-usb`**.
+
+**Process group:** **`PGID 20084`** (`termux-usb` bash). **`kill(-20084, …)`** *might* affect the whole provision tree — **not tested** (read-only); treat as **UNVERIFIED** teardown shortcut.
+
+**Category C (`ptyserial` outlives `termux-usb`):** **Not observed** — wrappers **20084** / **20085** still alive while **`ptyserial`** runs.
 
 ### Process supervision taxonomy (A1 — verified vs proposed)
 
@@ -357,7 +414,7 @@ Distinguish three process categories for manager design:
 |----------|----------|------------------------|
 | **A — Direct children of manager** | Optional: **`termux-usb` bash** (or wrapper script) if manager **`fork`/`exec`** or **`system()`** spawns provisioning | **`waitpid()`** applies **only** here, for PIDs the manager actually forked |
 | **B — Descendants via Termux chain** | **`termux-api` → `execl` → `termux-callback` bash → `ptyserial` subprocess** inside **`$()`** substitution | **Not** guaranteed to be manager direct children; **ptyserial** is at least a **grandchild** of the **`termux-usb`** subshell (A1 source) |
-| **C — Survive launcher exit** | **`ptyserial`** may outlive **`termux-usb` bash** if wrappers exit while bridge keeps running — **UNVERIFIED** at runtime; design assumes bridges can **orphan** after manager crash |
+| **C — Survive launcher exit** | **Not seen** in live capture (wrappers alive with bridge); still **possible** after manager crash — design keeps **orphan reconcile** |
 
 **POSIX rule (planning):** **`waitpid()`** normally reaps **child processes of the calling process only**. A **`bridge_pid`** obtained through **IPC self-registration does not** by itself make **`ptyserial` waitable** by the manager. If **`ptyserial` is not a direct child**, **`waitpid(bridge_pid, …)` may fail with `ECHILD`**. **Do not** present **`waitpid()` on the registered bridge PID** as a **confirmed** primary supervision mechanism.
 
@@ -392,18 +449,20 @@ Manager must associate (via registration + state store):
 
 ### G1 acceptance criteria (runtime)
 
-**G1 stays OPEN** until **all** of the following have **tablet/runtime evidence** (not source-only):
+**G1 status: OPEN** — tree / ownership / **waitpid(bridge_pid)** inference **documented** (live A3 capture); IPC liveness, shutdown, unplug, and manager-spawned **waitpid** trials **outstanding**.
 
-1. **Live process-tree** capture (`ps`, **`/proc/*/stat`**) while bridge running — parent chain through **`termux-callback`** → **`ptyserial`**.
-2. **Bridge parentage** relative to manager — which PIDs are **category A** direct children vs **category B** descendants.
-3. **USB FD and PTY ownership** confirmed on device (consistent with A1 source).
-4. **`waitpid()` usability** — for **manager forked launcher** only; explicit test whether **`waitpid(registered_bridge_pid)`** is legal (**expect `ECHILD`** if not direct child).
-5. **Bridge self-registration** feasibility — bridge can reach manager socket and send registration payload after **`PTY_SLAVE`**.
-6. **Chosen liveness mechanism** — persistent connection **or** heartbeat validated under unplug / bridge crash / manager restart.
-7. **Safe shutdown and cleanup** — explicit shutdown + fallback signals; no duplicate PTY ghosts; **USB unplug** path verified.
-8. **Manager restart reconciliation** — adopt live bridges, drop stale rows, no duplicate provisioning for same device.
+| # | Criterion | Evidence |
+|---|-----------|----------|
+| 1 | Live process-tree | **Done** — [G1 live runtime observation](#g1-live-runtime-observation-tablet-read-only-2026-12-30--a3-bridge-active) |
+| 2 | Bridge parentage vs manager | **Done** for manual launch — **B**: `termux-usb` → `termux-callback` → **`ptyserial`**; **A** applies only if **manager** spawns **`termux-usb`** (**not yet tested** with manager) |
+| 3 | USB FD + PTY ownership | **Done** — FD **7** → USB path; FD **3** `ptmx`, FD **4** `/dev/pts/1` on **`ptyserial`** |
+| 4 | **`waitpid()` usability** | **Partial** — **`waitpid(20099)`** from separate manager **expected `ECHILD`** (PPid **20085**); manager-spawned **`waitpid(termux-usb_bash)`** **not exercised** |
+| 5 | Bridge self-registration | **Open** — no manager socket in A3 run |
+| 6 | Liveness mechanism | **Open** |
+| 7 | Safe shutdown / USB unplug | **Open** |
+| 8 | Manager restart reconcile | **Open** |
 
-Until closed: **A6–A8 blocked**. **A2 may proceed** (IPC design) but **must not** treat any supervision detail as **validated**.
+Until **5–8** close (and **4** manager-spawn trial): **A6–A8 blocked**. IPC supervision model **strengthened** by runtime tree; not **validated** end-to-end.
 
 ---
 
@@ -956,7 +1015,7 @@ Wizard/maintainer ( **A11** ) retrieves **pinned `android_usb_serial` git revisi
 |-----------|--------|------|
 | **A1** | Process tree, bridge, protocol, **G1/G3** evidence | G1/G3 investigation |
 | **A2** | IPC v1 contract, state machine, lifecycle (**DESIGN COMPLETED**) | — |
-| **A3** | Bridge vendor into `android_usb_serial` | — |
+| **A3** | Bridge vendor into `android_usb_serial` | **COMPLETED** (build + PTY-S2 on A3 experiment binary) |
 | **A4** | Termux:API detailed USB enumeration | **G2** |
 | **A5** | CDC-ACM candidate classification | **G2** closed |
 | **A6** | Manager singleton + supervision | **G1** closed |
@@ -1027,21 +1086,121 @@ Wizard/maintainer ( **A11** ) retrieves **pinned `android_usb_serial` git revisi
 
 ### A3: Preserve and extract working bridge
 
-**Objective:** Vendor **Termux-serial-tty @ 2fad53d** into **`android_usb_serial`**; preserve PTY-S2.
+**Status:** **COMPLETED** (2026-12-30). Sources vendored, tablet build **SHA=c646cecb…**; PTY-S2 live on **`~/experiments/android_usb_serial-a3-20261230/bridge`** (user-verified Hello World / ping→pong).
 
-**Existing evidence:** Makefile, `ptyserial.cpp`, CPX deltas.
+**Objective:** Vendor **Termux-serial-tty @ 2fad53d** into sister repo **`android_usb_serial`**; preserve Termux / Arduino interface contracts; no manager.
 
-**Implementation scope:** Repo skeleton, LICENSE, build docs.
+#### Source provenance and inventory
 
-**Validation:** **TO VERIFY** — tablet build + manual **`termux-usb -e`**.
+| Location | `HEAD` | Working tree |
+|----------|--------|----------------|
+| Dev **`../Termux-serial-tty`** | `2fad53d70a3d0f56397549f5c9b748967c4103bd` | **Clean** (matches pin) |
+| Tablet **`~/git/Termux-serial-tty`** | Same | **Dirty:** `ptyserial`, `bin/libusbuart.so`, `examples/ptyserial.o`; **untracked:** `pty.log` (~38 MB) |
 
-**Acceptance:** Parity with PTY-S2 without manager.
+**Necessary sources for `ptyserial` + `libusbuart.so`:** `include/usbuart.h`; `src/{capi,cdc_acm,ch34x,core,ftdi,generic,log,pl2303}.{cpp,inc}` + `usbuart.hpp`, `vector_lock.hpp`; `examples/ptyserial.cpp`; `LICENSE` (LGPL-2.1 USBUART); `Makefile` (adjusted copy in vendor tree).
 
-**Rollback:** Standalone fork still usable.
+**Excluded from vendor tree:** `endplist/`, `examples/uartcat.cpp`, `ptybash`/`ptyslirp`, all prebuilt **`ptyserial`** / **`bin/libusbuart.so`** / `*.o`, `pty.log`, `.DS_Store`.
 
-**Dependencies:** A1.
+**CPX-specific:** `src/cdc_acm.cpp` — VID **0x239a** PID **0x8018**, bulk **0x83** IN / **0x02** OUT.
 
-**Exclusions:** Manager, Termux:API, discovery patch.
+**Licensing:** USBUART Library — **GNU LGPL v2** (`bridge/LICENSE`); retain attribution to Eugene Hutorny / Termux-serial-tty fork.
+
+#### Termux USB launch contract (preserved)
+
+| # | Behavior |
+|---|----------|
+| 1 | **`-r <usb_path>`** — `ACTION=permission`, `--ez request true`; Android permission UI; no FD to shell |
+| 2 | **`-e ./ptyserial <usb_path>`** — `ACTION=open`, `TERMUX_CALLBACK=./ptyserial`; blocking `termux-api Usb -a open` |
+| 3 | Callback binary from **`termux-callback`** bash: `$TERMUX_CALLBACK "$@"` → **`ptyserial`** subprocess |
+| 4 | Authorized USB FD via **`execl(termux-callback, "<fd>")`** chain → **last argv integer** to **`ptyserial`** (not manager cross-process FD) |
+| 5 | **`-E`** / **`TERMUX_USB_FD`** env — **not** used in PTY-S2 baseline; argv path only |
+| 6 | **`ptyserial`** owns USB FD + **PTY master**; stderr **`PTY_SLAVE=/dev/pts/N`** |
+| 7 | **CWD / `LD_LIBRARY_PATH`** — run from bridge dir with **`LD_LIBRARY_PATH=$PWD/bin`** for `libusbuart.so` |
+| 8 | Line settings at attach: **`_115200_8N1r`** (`examples/ptyserial.cpp`) |
+
+Reference checkout **`~/git/Termux-serial-tty/ptyserial`** SHA-256 **unchanged** in A3 (`c646cecb…`).
+
+#### Arduino serial-discovery conventions (v1.5.2 @ `fcbd39ac…`)
+
+From `sync/toDiscoveryPort` (future manager → discovery mapping):
+
+| Field | Convention |
+|-------|----------------|
+| **Address** / **AddressLabel** | POSIX path e.g. **`/dev/pts/N`** |
+| **Protocol** | **`serial`** |
+| **Properties `vid` / `pid`** | strings **`0x` + hex** (e.g. `0x239A`, `0x8018`) |
+| **Events** | **`add`** / **`remove`** under **START_SYNC**; remove uses **Address** + **Protocol** only |
+
+Bridge/manager must supply **PTY path** + **VID/PID** for **`toDiscoveryPort`-compatible** `discovery.Port` — no USB path as serial address.
+
+#### Arduino serial-monitor conventions (v0.15.0 @ `13b8e805…`)
+
+Source-level (**M3** runtime still separate):
+
+| Topic | Behavior |
+|-------|----------|
+| Open | `serial.Open(boardPort, mode)` — **`boardPort`** is discovery **address** string |
+| PTY path | **`/dev/pts/N`** accepted as normal POSIX device name on Linux/Android |
+| Mode | Baud **enum** (default **9600** in descriptor; CPX bridge uses **115200** at USB layer — monitor baud must match sketch) |
+| DTR/RTS | `SetDTR` / `SetRTS` after open (pluggable-monitor **OPEN** path) |
+| Disconnect | Read/write errors / EOF from `go.bug.st/serial` |
+
+PTY bridge multiplexes USB↔PTY; monitor talks to **slave** PTY like a TTY.
+
+#### Extraction layout (`android_usb_serial`)
+
+```
+bridge/
+  LICENSE, Makefile, README.md
+  include/usbuart.h
+  src/*.cpp, src/*.hpp, src/pl2303.inc
+  examples/ptyserial.cpp
+```
+
+**Build adjustments (recorded):**
+
+1. **`BUILD-DIR`**: `build/` under `bridge/` (was `~/usbuart-termux`).
+2. Dropped unused **`libusb/libusb`** include path (Termux: **`pkg-config libusb-1.0`**).
+3. Removed unused example targets (`uartcat`, `test`) from vendor **Makefile**.
+4. **`Makefile.orig`** — unmodified upstream copy for diff reference (not shipped to tablet).
+
+#### Native build validation (tablet)
+
+**Experiment dir (isolated):** `~/experiments/android_usb_serial-a3-20261230/bridge` — does **not** overwrite `~/git/Termux-serial-tty/ptyserial`.
+
+**Commands:**
+
+```sh
+cd ~/experiments/android_usb_serial-a3-20261230/bridge
+make clean all ptyserial
+```
+
+**Toolchain:** clang **21.1.8** (`aarch64-unknown-linux-android24`); **libusb-1.0** **1.0.30**; **`-std=c++1y`**, **`-fPIC`**, **`-O0`**, **`-s`** on link.
+
+**Result:** **exit 0**; `bin/libusbuart.so` **265984** bytes; **`ptyserial`** **37096** bytes, **ELF64 AArch64**.
+
+**SHA-256 `ptyserial`:** `c646cecb172d9e81ca02d8ea9f65b43849161b0db86116dd3db03043462e14c8` — **matches** known-good reference (byte-identical to `~/git/Termux-serial-tty/ptyserial`).
+
+**Dynamic deps (`readelf -d`):** `libusbuart.so`, `libusb-1.0.so`, `libc++_shared.so`, `libdl.so`, `libm.so`, `libc.so` — **no glibc** (Bionic/Termux).
+
+**Runtime PTY-S2:** **UNVERIFIED** in A3 (no USB permission / bridge start). **Manual test:** from experiment dir, authorized CPX, `termux-usb -e ./ptyserial <dynamic_path>`, Hello World / ping→pong; confirm reference tree binary untouched.
+
+#### Acceptance checklist
+
+| # | Criterion | A3 |
+|---|-----------|-----|
+| 1 | Source transferred | **Yes** |
+| 2 | Native build succeeds | **Yes** |
+| 3 | Termux FD argv contract preserved | **Yes** (source unchanged) |
+| 4 | PTY-S2 runtime parity | **Yes** (user manual test on A3 experiment `ptyserial`, `/dev/pts/1`, USB `001/002`) |
+
+**Rollback:** Reference **`Termux-serial-tty`** and tablet **`~/git/Termux-serial-tty`** untouched; remove experiment dir if desired.
+
+**Dependencies delivered:** **A4+** may reference `android_usb_serial/bridge`; **A6+** adds IPC to bridge later.
+
+**Exclusions honored:** No manager, IPC code, discovery patch, Termux/Arduino upstream edits, package installs, commits.
+
+**Docs:** `android_usb_serial/bridge/README.md`, root `README.md`.
 
 ---
 
@@ -1288,7 +1447,8 @@ Future validation (**A10** and cross-milestone):
 | **Termux:API** + **`termux-usb`** FD handoff | **Verified** (PTY-S2) |
 | **Termux:API metadata (A4)** | **Required** — **G2 OPEN** until validated |
 | **A5 CDC classifier** | After **G2 CLOSED** |
-| **tbgitoo/Termux-serial-tty** @ **~2fad53d** | **Verified**; pin in A3 |
+| **tbgitoo/Termux-serial-tty** @ **2fad53d** | **Verified**; reference unchanged |
+| **`android_usb_serial/bridge`** | **A3 COMPLETED** — vendored + built + PTY-S2 runtime |
 | **android_usb_serial** manager | **Not started** |
 | **G1** supervision mechanism | **OPEN** — IPC v1 **DESIGN** in **A2**; runtime validation **G1** |
 | **A2** IPC / state machine | **DESIGN COMPLETED** (plan authoritative) |
@@ -1307,6 +1467,6 @@ Future validation (**A10** and cross-milestone):
 ## Document control
 
 - **Created:** 2026-12-30  
-- **Revised:** 2026-12-30 — **A2 DESIGN COMPLETED**: IPC v1 NDJSON, state machine, bridge registration, lifecycle; **A9/A10** + M2 decoupling; five builtin tools  
+- **Revised:** 2026-12-30 — **G1** live process tree (A3 bridge); **`waitpid(bridge_pid)` ECHILD** inference; A3 runtime verified by user  
 - **Companion to:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)  
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [android/patches/ctag_regex_test.patch](../android/patches/ctag_regex_test.patch) (patch discipline exemplar)
