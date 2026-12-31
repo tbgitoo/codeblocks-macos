@@ -45,7 +45,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **A4-T** | **`serialusb-list`** + RUN_COMMAND transport | **COMPLETED** — **G2-B CLOSED** |
 | **A5** | CDC-ACM classifier | **COMPLETED** — see [A5](#a5-cdc-acm-classifier) |
 | **A6** | Manager singleton + IPC | **UNBLOCKED** — **G1-D CLOSED**; **A5** + **A4-T** ready |
-| **A7** | Async authorization + bridge | **A6**; advances **G1-R** |
+| **A7** | Async authorization + bridge launch | **USER-VERIFIED** launch (**`-r -e`**, **ptyserial**); **G1-R** open until **A8** |
 | **A8** | PTY registration, unplug, stale | **A7**; **G1-R** |
 | **A9** | `serial-discovery` Android patch | **G3-D**; **A8** |
 | **A10** | Install + CLI validation | **A9**; **G3-R** |
@@ -315,9 +315,221 @@ Termux uid (single security domain)
 
 ---
 
+## A7: Async Stage 2 provisioning (Termux USB launch)
+
+**Overall status:** **Implementation complete.** **HOST-TESTED** + **Termux unit tests PASS** (2026-12-31). **Interactive USB provisioning: USER-VERIFIED PASS** (2026-12-31, batch `interactive-20261231T084326Z-10673`) — permission dialog **even via SSH**, **`ptyserial`** ran (pid **10898**, ~2+ min), **`PTY_SLAVE=/dev/pts/2`** in launcher log. **`GET_STATUS`** stays **`bridge_starting`** until **A8** (not a re-provision loop). **G1-R** remains **OPEN** (no **REGISTER_BRIDGE** / **PTY active** in IPC).
+
+**Scope:** Stage 2 provisioning per [A2 LIST_PORTS / state machine](versioning_plan_v5_0A_done.md#manager-device-state-machine-a2). **Excludes A8:** no **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE**; no fabricated **`pty_path`**; **`summary.active`** stays **0**.
+
+### A7-A — Async infrastructure
+
+| Item | Status |
+|------|--------|
+| `LIST_PORTS` `provision=true` returns immediately | **HOST-TESTED** |
+| `provision=false` unchanged | **HOST-TESTED** |
+| CDC-ACM **candidate** gating only | **HOST-TESTED** |
+| `provision_batch` dedupe (denied/failed/in-flight) | **HOST-TESTED** |
+| Stage 1 merge preserves in-flight rows | **IMPLEMENTED** |
+| GET_STATUS / LIST_PORTS diagnostics (`pending`, `denied`, `failed`) | **HOST-TESTED** |
+| Mock launcher + `manager_a7_test` | **HOST-TESTED** |
+
+### A7-B — `termux-usb -e` integration
+
+| Item | Status |
+|------|--------|
+| argv launch: `termux-usb -r -e <abs_ptyserial> <usb_path>` | **IMPLEMENTED** (2026-12-31 fix) |
+| Config env vars (see `manager/README.md`) | **IMPLEMENTED** |
+| Tablet build (`make clean all test`) | **PASS** (2026-12-31, after fix) |
+| Interactive USB / **ptyserial** on tablet | **USER-VERIFIED PASS** (2026-12-31, after **`-r`** fix) |
+
+**Root cause (2026-12-31):** Manager spawned **`termux-usb -e` only**. Per **`$PREFIX/bin/termux-usb`**, **`open`** without **`-r`** omits **`--ez request true`**. Termux:API returned **No permission** → wrapper printed **`Permission denied.`** and exited **1** (~1 s). Matches [A1](versioning_plan_v5_0A_done.md#a1-verified-launch-chain-termux-usb--e-ptyserial-usb-path) (**`-r`** before **`-e`**). SSH/nohup did not show a dialog; permission was simply not granted.
+
+**Correction:** Add **`-r`** to launcher argv; capture launcher stdout/stderr in **`$STATE_DIR/provision_launcher_last.log`**.
+
+**Actual invocation (production path):**
+
+```text
+execv(ANDROID_USB_SERIAL_TERMUX_USB,
+      { "termux-usb", "-r", "-e", <abs_ptyserial>, <validated /dev/bus/usb/... path>, NULL })
+```
+
+Child sets **`LD_LIBRARY_PATH`** from **`ANDROID_USB_SERIAL_BRIDGE_LIB_DIR`**; validates **`usb_path`** (prefix + alphanumeric/`/` only). Does **not** open USB FD in manager.
+
+### A7-C — Launcher supervision, timeouts, shutdown
+
+| Item | Status |
+|------|--------|
+| Track launcher PID per device row | **IMPLEMENTED** |
+| **`waitpid(launcher_pid, WNOHANG)`** only (not **`waitpid(-1)`**, not bridge PID) | **HOST-TESTED** |
+| Launcher exit → **failed** (no **PTY active** without A8) | **HOST-TESTED** |
+| Auth pending **120 s** → **authorization_denied** | **IMPLEMENTED** (A2); short override in tests |
+| Bridge starting **180 s** without registration → **failed** | **HOST-TESTED** (env override **1 s**) |
+| USB unplug during provision → **disconnected**, kill launcher PGID | **HOST-TESTED** |
+| SIGINT/SIGTERM → `provision_shutdown()` before Stage 1 teardown | **IMPLEMENTED** |
+| A6-A/B/C regression | **HOST-TESTED** |
+
+### Provisioning state transitions (GET_STATUS)
+
+| State | When |
+|-------|------|
+| `candidate` | Stage 1 CDC-ACM pass |
+| `authorization_pending` | Brief window before successful **`fork`** |
+| `bridge_starting` | Manager owns launcher; awaits **A8** registration |
+| `authorization_denied` | Auth timeout **120 s** (same batch suppresses re-prompt) |
+| `failed` | Launcher exec/exit, bridge-starting timeout, or exit before registration |
+| `disconnected` | Path absent from Stage 1 (unplug); **`last_error`** `usb_unplugged` |
+
+No **`authorized`** / **`pty_active`** / **`stale`** rows in **A7**.
+
+### Files changed (`android_usb_serial/manager`)
+
+| File | Role |
+|------|------|
+| `src/provision.c`, `include/provision.h` | Batch queue, spawn, reap, timeouts, shutdown |
+| `src/device_state.c`, `include/device_state.h` | A2 provision states, merge on Stage 1 refresh |
+| `src/ipc_v1.c`, `include/ipc_v1.h` | LIST_PORTS diagnostics; provision hook |
+| `src/ipc_server.c`, `src/main.c` | `provision_tick` / init / shutdown |
+| `tests/a7_provision_test.c`, `tests/mock_provision_launcher.sh` | A7 host tests |
+| `scripts/a7-interactive-provision-test.sh` | Tablet-local interactive USB test |
+| `Makefile`, `README.md` | Build + env documentation |
+
+### A7 interactive USB test (tablet terminal)
+
+**Purpose:** One **`LIST_PORTS` `provision=true`** per run; observe permission UI, **`ptyserial`**, and manager state. (2026-12-31: dialog **did** appear when command was run over **SSH** into interactive bash — do not assume SSH always blocks UI.)
+
+**Deploy:** `~/experiments/a7-manager-20261231/manager` (includes fix + script).
+
+**User command (run on tablet in Termux, CPX connected, screen unlocked):**
+
+```bash
+~/experiments/a7-manager-20261231/manager/scripts/a7-interactive-provision-test.sh
+```
+
+Uses isolated **`~/experiments/a7-manager-20261231/run-interactive`** and **`state-interactive`** (not production **`~/.android_usb_serial/run`**). Shuts down only the manager instance it started.
+
+**Expected if working (A7 scope):** **`bridge_starting`** or **`termux-usb` / `ptyserial`** in **`ps`**; optional permission dialog; **`provision_launcher_last.log`** not `Permission denied.`; **`ports:[]`** still normal without **A8**.
+
+**Failure diagnostics:** **`failed`** + **`launcher_exit_1`**; log shows **`Permission denied.`** (deny or no UI); **`authorization_denied`** after 120 s; no CPX **`candidate`** (Stage 1).
+
+**User run (2026-12-31T08:43:26Z):** Log `~/experiments/a7-manager-20261231/a7-interactive-20261231T084326Z.log`. Manager **10687**; **`provision_batch`** `interactive-20261231T084326Z-10673`. User **approved** USB permission dialog.
+
+| Observation | Result |
+|-------------|--------|
+| CPX **`candidate`** | **PASS** — `/dev/bus/usb/001/002`, **0x239A/0x8018** |
+| Single **`provision=true`** | **PASS** |
+| **`bridge_starting`** in **`pending`** / **GET_STATUS** | **PASS** — stable from **08:43:33Z** (no second launch) |
+| **`ptyserial`** in **`ps`** | **PASS** — pid **10898**, ~**02:11** CPU time by poll 26 |
+| **`provision_launcher_last.log`** | **PASS** — **`PTY_SLAVE=/dev/pts/2`**, CDC-ACM attach (not **`Permission denied.`**) |
+| **`LIST_PORTS` `ports:[]`** | **Expected** without **A8** |
+| Manager **PING** during polls | **PASS** |
+| Script end message | **PROVISION PARTIAL SUCCESS (A7)** |
+
+**“Cycling” clarification:** The test script **polls every 5 s for up to 130 s** (26 lines of similar output). That is **not** the manager re-requesting USB permission or spawning a new launcher. With one batch, **`bridge_starting`** + **`summary.pending:1`** correctly **hold** while **`termux-usb -e`** / **`ptyserial`** run; IPC state does **not** move to **`pty_active`** until **A8** **`BRIDGE_READY`**. If the **permission dialog** itself appeared more than once, that was **not** observed in logs (only one provision request) — report separately if it recurs on a future run.
+
+**Status:** **Interactive USB test — USER-VERIFIED PASS** (A7 launch path). **A7 milestone (Stage 2 provision):** **accepted for implementation**; **G1-R** still **OPEN**.
+
+### Host build / test (2026-12-31, macOS)
+
+`cd android_usb_serial/manager && make clean all test` → **PASS** (**A6-A** through **A7**).
+
+### Tablet validation (2026-12-31, agent, `ssh android-tablet`)
+
+**Deploy tree:** `~/experiments/a7-manager-20261231/manager` (tar from host; no source edits).
+
+**Build/test:** `cd ~/experiments/a7-manager-20261231/manager && export TMPDIR=$PREFIX/tmp && make clean all test` → **PASS** (A6-A/B/C + A7; clang **21.1.8**, **aarch64**).
+
+**Isolated runtime (not production):**
+
+| Variable | Path |
+|----------|------|
+| `ANDROID_USB_SERIAL_RUN_DIR` | `~/experiments/a7-manager-20261231/run-live` |
+| `ANDROID_USB_SERIAL_STATE_DIR` | `~/experiments/a7-manager-20261231/state-live` |
+| `ANDROID_USB_SERIAL_SERIALUSB_LIST` | `~/experiments/serialusb-a4t/serialusb-list` |
+| `ANDROID_USB_SERIAL_PTYSERIAL` | `~/experiments/android_usb_serial-zombiefix-20261230/bridge/ptyserial` |
+| `ANDROID_USB_SERIAL_BRIDGE_LIB_DIR` | `~/experiments/android_usb_serial-zombiefix-20261230/bridge/bin` |
+| `ANDROID_USB_SERIAL_TERMUX_USB` | `$PREFIX/bin/termux-usb` |
+
+Production **`~/.android_usb_serial/run/`** was **not** used as `RUN_DIR` (pre-existing files may remain from earlier user sessions; this run did not start the manager there).
+
+**Full transcript:** `~/experiments/a7-manager-20261231/validation-20261231.log`  
+**Manager stderr:** `~/experiments/a7-manager-20261231/manager.stderr.log`
+
+**Commands (abbreviated):**
+
+```bash
+cd ~/experiments/a7-manager-20261231/manager
+export ANDROID_USB_SERIAL_RUN_DIR=~/experiments/a7-manager-20261231/run-live
+export ANDROID_USB_SERIAL_STATE_DIR=~/experiments/a7-manager-20261231/state-live
+# … env as in table …
+./bin/android_usb_serial_manager &   # pid 8648 @ 08:35:37Z
+# Python unix-socket IPC: PING, GET_STATUS, LIST_PORTS
+kill -TERM 8648   # → shutdown complete
+```
+
+**Pre-provision smoke (PASS):**
+
+| Step | Result |
+|------|--------|
+| **PING** | `ok:true`, `manager_version` **0.1.0**, `uptime_sec` **4** |
+| **GET_STATUS** | One device `/dev/bus/usb/001/002`, **0x239A/0x8018**, **`candidate`**, `summary.pending` **0** |
+| **LIST_PORTS** `provision=false` | `ports:[]` |
+
+**CPX / Stage 1:** `serialusb-list` and manager **GET_STATUS** agree — CPX present at `/dev/bus/usb/001/002` (**PASS** classification path).
+
+**Single `LIST_PORTS` `provision=true`:**
+
+- **`provision_batch`:** `a7-tablet-20261231T0834Z-1798706137` (one request only).
+- **Immediate response (T0 ≈ 08:35:46Z):** `ports:[]`, echoed batch, **`pending":[{"state":"bridge_starting",…}]`** — manager did not block IPC.
+- **~1 s later (08:35:47Z):** **GET_STATUS** → **`failed`**, **`last_error`:** `launcher_exit_1`; **`summary.pending`:** **0**.
+- **Monitoring 08:35:51Z–08:37:58Z (25×5 s):** **PING** remained **`ok:true`** (uptime **14→141** s) — manager responsive while failed state held.
+- **`ps`:** No **`termux-usb`**, **`termux-callback`**, or **`ptyserial`** observed after launcher exit (launcher exited before bridge descendants appeared).
+- **Manager stderr** (after `ready`): line **`Permission denied.`** (likely Termux:API / launcher child on shared stderr).
+- **120 s authorization timeout:** **NOT REACHED** (failure in ~1 s, not **authorization_denied**).
+- **`ports:[]` throughout:** expected without **A8** — **not** scored as provisioning IPC failure.
+
+**Shutdown:** **SIGTERM** pid **8648** → stderr **`shutting down`** + **`shutdown complete`** (~100 ms) — **PASS**.
+
+**Validation checklist (this run):**
+
+| # | Item | Result |
+|---|------|--------|
+| 1 | Deploy to new experiment dir | **PASS** |
+| 2 | `make clean all test` on tablet | **PASS** |
+| 3 | Isolated run + state dirs | **PASS** |
+| 4 | PING / GET_STATUS / LIST_PORTS `provision=false` first | **PASS** |
+| 5 | CPX CDC-ACM **candidate** | **PASS** |
+| 6 | Exactly one `provision=true` + unique batch | **PASS** |
+| 7a | Manager responsiveness during/after provision | **PASS** |
+| 7b | GET_STATUS transitions | **PASS** (`candidate` → `bridge_starting` → `failed`) |
+| 7c | Launcher PID / exit | **PASS** (supervision observed exit **1** → `launcher_exit_1`; PID not captured in log before reap) |
+| 7d | Android USB permission UX | **NOT TESTED** / **FAIL** (no grant dialog observed; immediate **Permission denied.** / exit **1**) |
+| 7e | **ptyserial** started | **FAIL** (never in process list) |
+| 7f | Launcher vs **ptyserial** ordering | **PASS** (launcher exited before any **ptyserial**) |
+| 8 | Wait up to auth timeout without re-prompting | **NOT TESTED** (terminal **failed** at ~1 s) |
+| 9 | Empty **`ports[]`** not misread as IPC failure | **PASS** (documented) |
+| 10 | Clean manager shutdown | **PASS** |
+| 11 | Transcript + timing recorded | **PASS** |
+| 12 | Plan updated | **PASS** |
+
+**Historical (pre-fix SSH run):** See checklist below — **`launcher_exit_1`** / **`Permission denied.`** before **`-r`** fix; retain for comparison only.
+
+### Remaining **A8** dependencies
+
+- Persistent bridge socket; **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE**.
+- **`LIST_PORTS` `ports[]`** populated only after **BRIDGE_READY**.
+- **`summary.active`**, **`registration_id`**, liveness / **Stale** (not launcher **`waitpid`**).
+- Optional **SHUTDOWN_BRIDGE** on unplug while socket exists.
+
+### Deviations from A2
+
+- Manager passes **`-r`** on the same argv as **`-e`** (equivalent to A1 **`termux-usb -r`** then **`-e`**, single process). Optional future split into two launcher phases for clearer **authorization_pending** state.
+- Transient **`authorized`** state omitted; **authorization_pending** → **bridge_starting** on successful launcher **fork**.
+
+---
+
 ## Downstream milestones (summary)
-- **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A7** Stage 2 provision; **A8** bridge; **G1-R** open.
-- **A7:** `provision=true` → async **`termux-usb -e`**; dedupe; no indefinite block.
+- **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A8** bridge integration; **G1-R** open.
+- **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8**.
 - **A8:** **PTY active** via bridge registration; unplug → **remove**; **Stale** via liveness (not **`waitpid(bridge_pid)`**).
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
 - **A10:** Install patched discovery; matrix **A10-A–H** (no `/dev` error, PTY addresses, vid/pid, async grant, regressions); feeds **M2** evidence only.
@@ -336,7 +548,7 @@ Termux uid (single security domain)
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
 | **G1-D** | **CLOSED** — **A6 unblocked** (design) |
-| **Manager** | **A6-A/B/C done** — Stage 1 + IPC client; **A7** provision + **A8** bridge outstanding |
+| **Manager** | **A6-A/B/C + A7** — Stage 1 + async **`termux-usb -e`** launch; **A8** bridge registration outstanding |
 | **M1 serial-discovery slot** | Installed; replace at **A10** |
 | **adafruit:samd** for CPX FQBN | **TO VERIFY** |
 
@@ -364,5 +576,9 @@ Termux uid (single security domain)
 - **Revised:** 2026-12-30 — **A6-B** IPC v1 **PING** / **GET_STATUS** / **LIST_PORTS**; host + Termux **`make test`** **PASS**; see [A6-B](#a6-b-manager-ipc-v1-server).
 - **Revised:** 2026-12-30 — **A6-C** Stage 1 **`serialusb-list`** + CDC-ACM + **`GET_STATUS`**; see [A6-C](#a6-c-stage-1-metadata-refresh-and-classification).
 - **Revised:** 2026-12-31 — User **CPX regression** on tablet: full IPC smoke + clean **SIGINT** shutdown (`shutdown complete`).
+- **Revised:** 2026-12-31 — **A7** async provisioning (`provision.c`), launcher supervision, host **`manager_a7_test`** **PASS**; see [A7](#a7-async-stage-2-provisioning-termux-usb-launch).
+- **Revised:** 2026-12-31 — **A7 tablet validation** on `~/experiments/a7-manager-20261231/` — **`make clean all test`** **PASS**; live **`provision=true`** → **`launcher_exit_1`** / **`Permission denied.`**; [tablet section](#tablet-validation-2026-12-31-agent-ssh-android-tablet).
+- **Revised:** 2026-12-31 — **A7 fix:** **`termux-usb -r -e`** + **`provision_launcher_last.log`** + **`a7-interactive-provision-test.sh`**; interactive USB test **PENDING**.
+- **Revised:** 2026-12-31 — **User interactive A7 PASS** — permission via SSH/bash; **ptyserial** **10898**, **PTY `/dev/pts/2`**; stable **`bridge_starting`** (A8 required for **`pty_active`**).
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
