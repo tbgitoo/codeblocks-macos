@@ -20,7 +20,8 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **G2 overall** | **PARTIAL** until manager **consumes** classifier in **A6+** |
 | **G1-D** | **CLOSED** (2026-12-30) — [sign-off](#g1-d-design-sign-off) |
 | **G1-R** | **CLOSED** (2026-12-31) — [G1-R sign-off](#g1-r--runtime-lifecycle-validation-closed-2026-12-31) |
-| **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
+| **G3-D** | **CLOSED** (2026-12-31) — [G3-D sign-off](#g3-d--design-sign-off-closed-2026-12-31) |
+| **G3-R** | Build/runtime regression **OPEN** (after **A9**) |
 | **A8-H** | **PLANNING ONLY** — [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md); no migration |
 
 ---
@@ -30,9 +31,9 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | Gate | Blocks | Status |
 |------|--------|--------|
 | **G1-D** | **A6** start | **CLOSED** — [G1-D sign-off](#g1-d-design-sign-off) |
-| **G1-R** | Lifecycle-complete **A7–A8** claims | **OPEN** — criteria 4–8 during **A6–A8** |
+| **G1-R** | Lifecycle-complete **A7–A8** claims | **CLOSED** (2026-12-31) — [G1-R](#g1-r--runtime-lifecycle-validation-closed-2026-12-31) |
 | **G2-B** | **A5** live runtime, **A6+** Stage 1 poll | **CLOSED** — [checklist](#g2-b-acceptance-all-required) |
-| **G3-D** | **A9** start | **PARTIAL** — sign-off open; [archive G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility) |
+| **G3-D** | **A9** start | **CLOSED** (2026-12-31) — [G3-D sign-off](#g3-d--design-sign-off-closed-2026-12-31); detail [archive G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility) |
 | **G3-R** | **A10** discovery acceptance | **OPEN** — after **A9** build |
 
 **Dependency fix:** **A6** after **G1-D** (not full G1). **A9** after **G3-D** + **A8** (not G3-R). **G3-R** closes in **A9/A10**.
@@ -644,7 +645,132 @@ cd ~/experiments/g1r-validation-20261231/manager && make clean all test
 
 - Explicit **GOODBYE** / **SHUTDOWN_BRIDGE** line capture from **ptyserial** stderr on CPX **shutdown** run not required in log transcript; mock e2e proves delivery; user **shutdown** run confirms register/ready + manager **SIGTERM** with live bridge.
 - **PID reuse** after long delay: mitigated by starttime check; not proven beyond test window.
-- **A8-H** migration not performed; **A9** prerequisites unchanged.
+- **A8-H** migration not performed; **A9** may start after this **G3-D** closure (**A8** IPC available).
+
+---
+
+## G3-D — Design sign-off (CLOSED 2026-12-31)
+
+**Gate:** Android **`serial-discovery` 1.5.2** adapter design frozen for **A9** implementation. **No Go/C patch applied** in this pass; **G3-R** remains **OPEN** until **A9/A10** build/runtime proof.
+
+**Authoritative archive:** [Gate G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility), [minimal patch strategy](versioning_plan_v5_0A_done.md#serial-discovery-android-patch-minimal), [A2 IPC v1](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1), [async authorization](versioning_plan_v5_0A_done.md#asynchronous-authorization-stage-23--a2-contract).
+
+### Pinned upstream revision (inspected)
+
+| Item | Value |
+|------|--------|
+| Repository | **`github.com/arduino/serial-discovery`** |
+| Release tag | **`v1.5.2`** → **`fcbd39ac7c612a1dd8a9a300d0534324315e5908`** (`git ls-remote` on tag; no clone/fetch) |
+| Handler dependency | **`github.com/arduino/pluggable-discovery-protocol-handler/v2 v2.2.1`** (`go.mod` @ pinned commit) |
+| Local checkout on Mac host | **None** — source read at pinned revision (read-only HTTP + archive citations) |
+| Tablet experiment note | Short hash **`fcbd39a`** in A8-H inventory matches full pin |
+
+**Relevant upstream files (v1.5.2 @ pin):** `main.go` (`SerialDiscovery.StartSync` / `Stop` → `sync.Start` + context cancel); `sync/sync.go` (`processUpdates`, `portListHas`, `toDiscoveryPort`); `sync/sync_linux.go` (linux enumerator + uevent — selected today under **`GOOS=android`** per Go **linux∪android** tag rules); `sync/sync_default.go` (`//go:build !linux && !windows && !darwin && !freebsd` — excluded on android); `sync/sync_windows.go`, `sync/sync_bsd.go` (unchanged).
+
+**Source layout note:** Upstream **`sync_linux.go`** has **no** explicit `//go:build` line — selection uses the **`_linux.go`** filename suffix **and** treats **`GOOS=android`** as **`linux`** for tag purposes ([v5_0 corrected conclusion](versioning_plan_v5_0.md)). **A9** must add an explicit **`//go:build linux && !android`** constraint (after license header, not literally “line 1”) so android stops compiling the udev path.
+
+### Platform build-tag decision (planned A9 diff)
+
+| File | Upstream | Planned |
+|------|----------|---------|
+| `sync/sync_linux.go` | `_linux.go` (+ implicit `linux`) | Add **`//go:build linux && !android`** |
+| `sync/sync_android.go` | *(missing)* | **`//go:build android`** — export **`Start(ctx, eventCB, errorCB) error`** |
+| `sync/sync.go` | shared | **Unchanged** — reuse **`processUpdates`** / **`toDiscoveryPort`** |
+| Other `sync_*.go` | OS-specific | **Unchanged** |
+
+**Verification (design):** **`GOOS=linux`** desktop → **`sync_linux.go` only** for `Start`. **`GOOS=android`** → **`sync_android.go` only**; no duplicate `Start` symbol. **`sync_default.go`** stays excluded on android (still satisfies `linux` tag → `!linux` false).
+
+### Pluggable-discovery protocol reuse (no new protocol)
+
+**Handler v2.2.1** ([archive table](versioning_plan_v5_0A_done.md#pluggable-discovery-protocol-handler-v2221--matches-serial-discovery-gomod)): **HELLO**, **START** / **START_SYNC**, **LIST**, **STOP**, **QUIT**. **`serial-discovery`** implements **`StartSync`** / **`Stop`** in `main.go` only.
+
+| Concern | Linux today | Android design |
+|---------|-------------|----------------|
+| **START_SYNC** | `sync.Start` spawns goroutine, returns **`nil`** quickly | Same — IPC poll goroutine; **must not** block on USB UI |
+| **STOP_SYNC / STOP** | `Stop()` → `cancel()` on sync context | Same — stop poll; bridges **unaffected** ([A2 lifecycle](versioning_plan_v5_0A_done.md#bridge-and-discovery-independence)) |
+| Events | `eventCB("add"\|"remove", port)` via **`processUpdates`** | Same callbacks; ports from manager **`ports[]`** |
+| **LIST** | Cached ports after **START** (handler rules) | Unchanged handler path; CLI **`board list`** uses **START_SYNC** + **watchersCache** (A1), not discovery **LIST** |
+| Port shape | **`toDiscoveryPort`**: `Address` = device path, **`serial`**, **`vid`/`pid`** `0x` strings | Map manager **`pty_path`** + **`vid`/`pid`** into same shape |
+| Errors | **`errorCB(string)`** | Manager down / IPC parse errors → **`errorCB`**; no indefinite block |
+
+**A9 must not** introduce a new discovery protocol or change **`main.go`** handler registration.
+
+### A2 IPC v1 compatibility (A8 manager — source inspected)
+
+**Socket:** `$HOME/.android_usb_serial/run/manager.sock` (`manager_resolve_run_dir` + bind in `runtime_paths.c` / `main.c`; override **`ANDROID_USB_SERIAL_RUN_DIR`**).
+
+**Client role:** NDJSON request/response on stream socket; **`ipc_version`: 1**; connect timeout **2 s**; per-request server ceiling **30 s** ([A2](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1)) — **`LIST_PORTS`** must return without blocking on permission UI.
+
+**`LIST_PORTS` implementation (A8):** `ipc_dispatch_client_request` → `ipc_format_list_ports_ok` in `ipc_v1.c`:
+
+- **`provision: true`** → `stage1_refresh_kick()`, `provision_request_batch(batch)`, `provision_tick()` then snapshot — **non-blocking** for dialogs.
+- **`ports[]`:** only **`DS_PTY_ACTIVE`** and **`bridge_registry_is_port_exportable(registration_id)`** (live bridge socket + **`pty_accessible`** in `bridge_registry.c`).
+- Diagnostics: optional **`pending`**, **`denied`**, **`failed`** when **`provision`** path used; **`provision_batch`** echoed or generated (`batch-<time>`).
+
+**Android discovery client (A9 design):**
+
+1. Connect **`manager.sock`** as IPC **client** (not bridge hello).
+2. **`LIST_PORTS`** with **`provision: true`** once per **START_SYNC** session; stable client **`provision_batch`** (UUID) for the session per A2 batch suppression.
+3. Follow-up polls **`provision: false`** (exportable PTYs only; avoids duplicate permission prompts).
+4. Parse **`result.ports[]`**; treat **`ok: false`** / malformed JSON as transient errors ( **`errorCB`**, limited rate).
+5. Use **`pending`/`denied`/`failed`** for logging/diagnostics only — **do not** fabricate **`add`** events for non-exportable rows.
+
+**Blockers:** **None** — wire format and A8 behavior match archived G3 IPC table.
+
+### Port identity and metadata mapping
+
+| IPC / manager field | Role | Discovery / event use |
+|---------------------|------|------------------------|
+| **`pty_path`** | Active PTY device node | **`discovery.Port.Address`** and **`AddressLabel`** — stable for **add/remove** while bridge active |
+| **`vid` / `pid`** | Stage 1 / persisted metadata | **Properties** — strings already **`0x…`** in IPC JSON; match **`toDiscoveryPort`** |
+| **`usb_path`** | Stage 1 routing key; **not stable across replug** | **Do not** use as serial **Address**; optional internal correlate only |
+| **`registration_id`** | Bridge **instance** UUID | **Do not** use as permanent physical-device ID or dedupe key across replugs |
+| **`bridge_pid` / `bridge_starttime`** | G1 identity | Not exported to Arduino port properties |
+
+**Event deduplication:** Mirror **`portListHas`** / **`processUpdates`** — compare **`Address` + `Protocol` (`serial`)**; **`remove`** when **`pty_path`** drops from exportable set (unplug, stale, shutdown). Reconnect after replug → new **`usb_path`** / **`registration_id`** → new **`pty_path`** → new **`add`** (correct).
+
+**Do not fabricate:** serial number, manufacturer, or **`/dev/tty*`** aliases — only fields manager already supplies.
+
+### Polling and provisioning model (A9)
+
+| Rule | Design |
+|------|--------|
+| **START_SYNC** | `sync.Start` returns after starting goroutine (**same** as linux `sync_linux.go` structure) |
+| Initial call | **`LIST_PORTS` `provision: true`** + session **`provision_batch`** → async Stage 2 per [async flow](versioning_plan_v5_0A_done.md#asynchronous-authorization-stage-23--a2-contract) |
+| Poll loop | Background ticker on **`ctx`**; default interval **3 s** (A2 specifies manager timeouts, not discovery poll — conservative **2–5 s** band) |
+| Steady polls | **`provision: false`** |
+| **STOP** | Context cancel → exit goroutine; close socket |
+| **add** burst | First poll: **`add`** for each current **`ports[]`**; later **`add`** when bridge reaches **PTY active** |
+| **remove** | Port absent from exportable **`ports[]`** or manager restart / socket failure with empty set after prior state |
+| Manager restart | Reconnect next poll; transient **`errorCB`**; avoid event storm (emit **`remove`** only on set diff) |
+| Permission | First **`provision=true`** may show UI; repeated polls must **not** re-prompt within same **`provision_batch`** (manager `provision.c` batch rules) |
+
+### Preservation constraints (A9 scope)
+
+**No change required (design):** Arduino CLI; pluggable-discovery handler protocol; **`sync.go`** linux/windows/bsd paths; manager IPC schema; **`ipc_v1.c`**; USB→PTY bridge; Termux:API; SerialUSBManager app.
+
+**Intended A9 touch:** `sync/sync_linux.go` build constraint + **new** `sync/sync_android.go` (+ patch artifact **`android_usb_serial/patches/serial-discovery-v1.5.2-android.patch`** — **not** in repo yet; **A9** deliverable, not G3-D blocker).
+
+**Open for G3-R only:** `go.mod` may still pull **`go.bug.st/serial`** on android until link/prune proven at compile time.
+
+### G3-D acceptance matrix
+
+| # | Requirement | Status | Source evidence | Design conclusion |
+|---|-------------|--------|-----------------|-------------------|
+| 1 | Android vs linux **file selection** documented and sufficient | **PASS** | [Archive build table](versioning_plan_v5_0A_done.md#go-build-selection-goosandroid); `sync_default.go` tag; pin @ `fcbd39a…` | **`linux && !android`** + **`sync_android.go`** necessary and sufficient |
+| 2 | **`sync.Start` / `Stop`** + handler callbacks | **PASS** | `main.go` @ pin; `sync_linux.go` async goroutine | Android **`Start`** same signature; **`Stop`** cancels poll |
+| 3 | Protocol **HELLO / START / START_SYNC / LIST / STOP / QUIT** (v2.2.1) | **PASS** | [Archive handler table](versioning_plan_v5_0A_done.md#pluggable-discovery-protocol-handler-v2221--matches-serial-discovery-gomod) | Reuse upstream handler; no new commands |
+| 4 | CLI **START_SYNC** + **watchersCache** for **`board list`** | **PASS** | [Archive G3](versioning_plan_v5_0A_done.md#gate-g3-android-serial-discovery-compatibility) (A1 arduino-cli source) | Streaming **add/remove** required; **LIST** command not on hot path |
+| 5 | **`Stop()`** invokes cancel (android design) | **PASS** | `main.go` `stopSync`; linux proven | Poll goroutine must honor **`ctx.Done()`** |
+| 6 | **A2 IPC v1** client: **`LIST_PORTS`**, batch, diagnostics, non-blocking | **PASS** | `ipc_v1.c`, `ipc_dispatch_client_request`, `bridge_registry_is_port_exportable` | Compatible; **A8** satisfies poll contract |
+| 7 | Port mapping **`pty_path`** + **vid/pid**; no **`usb_path`** address | **PASS** | [Archive conventions](versioning_plan_v5_0A_done.md#arduino-serial-discovery-conventions-v152--fcbd39ac); `toDiscoveryPort` | Explicit mapping above |
+| 8 | Polling + async provisioning model | **PASS** | [Async authorization](versioning_plan_v5_0A_done.md#asynchronous-authorization-stage-23--a2-contract); A2 timing table | **3 s** default poll; **provision** once per session |
+| 9 | Minimal patch / desktop preservation | **PASS** | [Minimal patch](versioning_plan_v5_0A_done.md#serial-discovery-android-patch-minimal) | Two-file surface + patch path |
+| 10 | Formal **G3-D sign-off** | **PASS** | This section | **No unresolved design blocker** |
+
+**Remaining uncertainty (G3-R, not G3-D):** Android compile/link; desktop **linux** regression after tag change; **A10** protocol/runtime matrix; optional module prune for **`go.bug.st/serial`**.
+
+**Final G3-D status:** **CLOSED** — **A9** may start. **G3-R OPEN.**
 
 ---
 
@@ -684,15 +810,15 @@ Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard pr
 
 ### Gates unchanged
 
-- **G1-R** — **OPEN** (not closed by A8-H).
-- **G3-D / G3-R** — unchanged; **A9** still after **A8**, not blocked by A8-H paperwork.
+- **G1-R** — **CLOSED** (2026-12-31); not affected by A8-H paperwork.
+- **G3-D** — **CLOSED** (2026-12-31); **G3-R** still **OPEN**; **A9** not blocked by A8-H planning.
 
 ---
 
 ## Downstream milestones (summary)
 - **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); **G1-R CLOSED** (2026-12-31).
-- **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8** tablet sign-off.
-- **A8:** **USER-VERIFIED** CPX register/ready/**`LIST_PORTS`** + unplug — [A8 section](#a8--bridge-registration-pty-lifecycle-unplug--stale--restart-implementation); **G1-R** partially open.
+- **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal).
+- **A8:** **USER-VERIFIED** CPX register/ready/**`LIST_PORTS`** + unplug — [A8 section](#a8--bridge-registration-pty-lifecycle-unplug--stale--restart-implementation); **G1-R** **CLOSED**.
 - **A8-H:** Termux consolidation **plan only** — [A8-H section](#a8-h--termux-environment-consolidation-planning-only); **A11 contract** in [cleanup plan §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative).
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
 - **A10:** Install patched discovery; matrix **A10-A–H** (no `/dev` error, PTY addresses, vid/pid, async grant, regressions); feeds **M2** evidence only.
@@ -711,7 +837,7 @@ Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard pr
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
 | **G1-D** | **CLOSED** — **A6 unblocked** (design) |
-| **Manager** | **A6–A8** implemented; **A8** tablet / **G1-R** outstanding |
+| **Manager** | **A6–A8** implemented; **G1-R** **CLOSED** (2026-12-31) |
 | **M1 serial-discovery slot** | Installed; replace at **A10** |
 | **adafruit:samd** for CPX FQBN | **TO VERIFY** |
 
@@ -719,7 +845,7 @@ Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard pr
 
 ## Open uncertainties (short)
 
-- **G3-D** formal sign-off. **G1-R:** liveness, shutdown, manager-spawn **`waitpid(launcher)`**, bridge registration runtime (**A6–A8**). **A4-T:** broadcast contract, stale-file detection, foreground-service need on Android 16. **G3-R:** Android compile + desktop linux regression.
+- **G3-R:** Android compile + desktop linux regression (**A9/A10**). **A4-T:** broadcast contract, stale-file detection, foreground-service need on Android 16.
 
 **Resolved (do not reopen without new evidence):** Termux launch chain; **`usb_enumeration` v1** on tablet; RUN_COMMAND cross-app return path; **`waitpid(bridge_pid)`** not viable from separate manager.
 
@@ -745,5 +871,6 @@ Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard pr
 - **Revised:** 2026-12-31 — **User interactive A7 PASS** — permission via SSH/bash; **ptyserial** **10898**, **PTY `/dev/pts/2`**; stable **`bridge_starting`** (A8 required for **`pty_active`**).
 - **Revised:** 2026-12-31 — **A8** bridge IPC + **`bridge_registry`**; host **`make test`** **PASS**; **`a8-interactive-bridge-test.sh`**; CPX runtime **PENDING**.
 - **Revised:** 2026-12-31 — **User interactive A8 PASS** — **`pty_active`** + **`LIST_PORTS` `/dev/pts/2`** (batch **`interactive-20261231T094043Z-18530`**); unplug → **`disconnected`**; experiment **`a8-manager-20261231`**.
+- **Revised:** 2026-12-31 — **G3-D CLOSED** — Android **serial-discovery 1.5.2** design sign-off (@ `fcbd39a…`); **G3-R** remains **OPEN**; see [G3-D](#g3-d--design-sign-off-closed-2026-12-31).
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
