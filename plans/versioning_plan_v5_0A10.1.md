@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** Planning + **P1 complete** (2026-12-31). **Precedes and gates** [A11](versioning_plan_v5_0A.md). PoC evidence: [android_serialusb_p1_bootstrap_transport_2026-12-31.md](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design). **Current / next stage: I1.** **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [android_serialusb_p1_bootstrap_transport_2026-12-31.md](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) (P1 tablet verification; do not rerun).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -68,24 +68,235 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ---
 
-## 4. GUI — descriptors + status (unchanged intent, normative)
+## 4. P2 — Status model, correlation, GUI (design complete)
 
-Preserve **§DEVICE** descriptor block in `MainActivity` exactly as today.
+**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. Implementation: **I2** (transport + parsing), **I4** (UI). Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`.
 
-Add **SERIAL STATUS** (manager-backed, correlate on **`DeviceRecord.path` == `usb_path`**):
+### 4.1 APK baseline (today)
 
-- Manager `state` (classification + provisioning) — **not** `CdcAcmClassifier`.
-- Separate **APK USB permission** (`hasPermission`) vs **manager authorization (Termux)** — never one combined “permission granted”.
-- `pty_path`, `registration_id`, `updated_at`, `last_error`.
-- Scenarios: multi identical devices (path keys); reconnect; manager restart; stale; missing PTY; manager unavailable → **UNKNOWN**.
+| Component | Behavior |
+|-----------|----------|
+| `MainActivity` | `UsbMetadataCollector.collect()` → per-device **DEVICE** blocks; USB attach/detach + manual refresh; copy JSON |
+| `DeviceRecord.path` | `UsbDevice.getDeviceName()` (e.g. `/dev/bus/usb/001/002`) — **correlation key** |
+| Layout | Toolbar, Refresh, Copy JSON, scrollable device list — **preserve** descriptor section verbatim in I4 |
+| Classifier | `CdcAcmClassifier` — **tests only**; GUI **must not** use for serial/not-serial display |
+| P1 | `P1MaintainerRequestReceiver`, `P1TermuxResponseReceiver`, `P1BootstrapTransport` — maintainer only; not product GUI |
+| Strings / layout | `@string/app_title`, `refresh`; `text_device_count`, `text_empty`, `text_error` — extend for SERIAL STATUS / RUNTIME in I4 |
 
-Add **RUNTIME** footer: manager reachable, last fetch, `summary.active/pending`, transport errors.
+**Manager persistence (not APK-readable):** `~/.android_usb_serial/state/devices.json` mirrors `device_row_t` rows (`device_state_save` / `load` in `device_state.c`). GUI **never** reads this file; only IPC JSON from I2.
 
-**Activity:** lifecycle/state changes only — **no** byte counters (not in manager).
+**Bridge registry:** in-process (`bridge_registry.c`); `LIST_PORTS` exports a port only when `bridge_registry_is_port_exportable(registration_id)` — explains empty `ports[]` while GET_STATUS still shows `pty_active` until exportable.
 
-Refresh: USB events + manual + **15–30 s** while resumed only; **bounded timeout for short ops only** (§7.2 — not native builds).
+Manager IPC today: Unix socket `~/.android_usb_serial/run/manager.sock`, NDJSON (`ipc_v1.c`). APK **must not** connect to the socket directly (§7); I2 delivers status via **RUN_COMMAND** short op (e.g. ctl `status` or thin `serialusb-manager-status` script wrapping PING + GET_STATUS).
 
-*(Layout detail retained from 2026-12-31 GUI section — implementation in I4.)*
+### 4.2 Manager fields (authoritative — do not invent)
+
+**`GET_STATUS`** (`method":"GET_STATUS"`, `params`:{} in tests; optional request-line **`usb_path`** filter per `ipc_parse_request_line` — **not** nested under `params`):
+
+| JSON path (per device in `result.devices[]`) | Type | Source (`device_row_t`) | Meaning |
+|---------------------------------------------|------|-------------------------|---------|
+| `usb_path` | string | `usb_path` | Stable correlation key; matches Android `DeviceRecord.path` |
+| `vid` / `pid` | string | hex strings | Display only — **not** for correlation |
+| `state` | string | `device_state_ipc_name()` | See state table below |
+| `registration_id` | string | bridge registration | Empty until registered |
+| `pty_path` | string | PTY device node | Empty until active |
+| `updated_at` | string | ISO-8601 UTC | Last row update |
+| `last_error` | string | last error text | Empty if none |
+
+**`result.summary`:** `active` (count `pty_active`), `pending` (count `authorization_pending` + `bridge_starting`).
+
+**`GET_STATUS` error:** `ok:false`, `error.code` **`not_found`** when filtered `usb_path` has no matching non-disconnected row.
+
+**Manager `state` strings** (`device_state.h` / `device_state_ipc_name`):
+
+| `state` | Enum | GUI label (suggested) |
+|---------|------|------------------------|
+| `candidate` | DS_CANDIDATE | Serial candidate |
+| `not_serial_capable` | DS_NOT_SERIAL_CAPABLE | Not serial-capable |
+| `authorization_pending` | DS_AUTHORIZATION_PENDING | Termux USB authorization pending |
+| `authorization_denied` | DS_AUTHORIZATION_DENIED | Termux USB authorization denied |
+| `bridge_starting` | DS_BRIDGE_STARTING | Bridge starting |
+| `failed` | DS_FAILED | Provision failed |
+| `pty_active` | DS_PTY_ACTIVE | PTY active |
+| `stale` | DS_STALE | Stale registration |
+| `disconnected` | DS_DISCONNECTED | Omitted from `devices[]` export |
+
+**`LIST_PORTS`** (`provision:false` for read-only): `result.ports[]` — only **`pty_active`** + exportable bridge — fields: `usb_path`, `pty_path`, `vid`, `pid`, `registration_id`, **`bridge_pid`**, **`bridge_starttime`**, `registered_at`. Optional `pending[]`, `denied[]`, `failed[]` when present. **GUI default:** use **`GET_STATUS`** for per-device row; merge **`bridge_pid`** from `ports[]` by `usb_path` when state is `pty_active` (I2 may return both in one JSON bundle).
+
+**`PING`:** `result.uptime_sec`, `manager_version` — manager reachability probe.
+
+**Not in manager JSON (APK-only):** `UsbManager.hasPermission(UsbDevice)` — collected in GUI layer only.
+
+**Consolidated GUI field mapping** (minimal read-only status bundle for I2 → I4):
+
+| GUI concept | JSON key / source | Type | Available when | UNKNOWN / stale |
+|-------------|-------------------|------|----------------|-----------------|
+| Manager reachable | `PING` `ok:true` or GET_STATUS `ok:true` | bool (derived) | After I2 round-trip | Timeout → unreachable; distinguish from empty `devices[]` |
+| Device USB path | APK `path`; GET_STATUS `usb_path` | string | Device attached | — |
+| VID/PID | APK `vendor_id`/`product_id`; GET_STATUS `vid`/`pid` | int / string | Attached | — |
+| Serial classification | GET_STATUS `state` ∈ `candidate`, `not_serial_capable` | string | Manager row exists | No row → **No manager record** |
+| Provisioning state | GET_STATUS `state` ∈ `bridge_starting`, `failed`, `pty_active`, `stale` | string | Same | UNKNOWN if manager unreachable |
+| Authorization state | GET_STATUS `state` ∈ `authorization_pending`, `authorization_denied` | string | Same | UNKNOWN if manager unreachable |
+| PTY path | `pty_path` | string | `pty_active` + non-empty path | `stale` or not `pty_active` → do not show as active |
+| Registration ID | `registration_id` | string | After registration | empty → **—** |
+| Bridge status | `state` + LIST_PORTS `bridge_pid`, `bridge_starttime` | string + int | `bridge_starting` / `pty_active` | Merge ports[] by `usb_path` in I2 |
+| Last update | `updated_at` | string (ISO-8601) | Row present | Age > 45 s → **Stale snapshot** |
+| Last error | `last_error`; op record `error` for provisioning | string | On failure paths | empty → **—** |
+| Active/pending summary | `summary.active`, `summary.pending` | int | GET_STATUS success | UNKNOWN if fetch failed |
+
+There is **no** separate manager JSON field for “serial vs not” beyond `state`; **do not** add APK-side `CdcAcmClassifier` for display.
+
+### 4.3 GUI view model (`SerialStatusRow` — I4 implements)
+
+Read-only fields per attached USB device (one row under **SERIAL STATUS**):
+
+| UI field | Authoritative source | UNKNOWN / stale |
+|--------|----------------------|-----------------|
+| Manager reachability (global) | I2 transport: PING or successful GET_STATUS | Transport fail / timeout → **“Manager unreachable”** (not same as empty bus) |
+| USB path | `DeviceRecord.path` | — |
+| VID:PID | APK descriptor | — |
+| Manager classification | `devices[].state` | No row for path after successful fetch → **“No manager record”** |
+| Termux authorization | Derived from `state` ∈ {`authorization_pending`,`authorization_denied`,…} | **Never** from APK permission |
+| APK USB permission | `hasPermission(device)` | Show **Granted / Not granted** separately |
+| PTY path | `pty_path` | Empty + state ≠ `pty_active` → **“—”**; if `stale` → show stale, do not treat PTY as active |
+| Registration ID | `registration_id` | Empty when unset |
+| Bridge | `state` + optional `bridge_pid` from LIST_PORTS merge | `bridge_starting` vs `pty_active` |
+| Last manager update | `updated_at` | If age > stale threshold → badge **Stale snapshot** |
+| Last error | `last_error` | When `failed` / `authorization_denied` / transport error |
+
+**RUNTIME** footer (global): manager reachable yes/no; `summary.active` / `summary.pending`; last successful status `request_id` + wall time; provisioning op summary (§4.7); last transport error string (**communication timeout** labeled separately from manager down).
+
+### 4.4 Device correlation rules
+
+1. **Primary key:** `DeviceRecord.path` **equals** manager `usb_path` (string match). Same format as Stage 1 / `serialusb-list` (`path` in `UsbEnumerationJson`).
+2. **Never** correlate on VID/PID alone (duplicate CPX hubs, identical boards).
+3. **Multiple devices:** one **DEVICE** block + one **SERIAL STATUS** block per APK device, each with its own path key.
+4. **Unplug/replug:** new path → new row; old path disappears from APK list — drop GUI row; manager may retain `disconnected` internally but not in GET_STATUS export.
+5. **Missing manager record:** show descriptor; SERIAL STATUS **“No manager record”** (not `candidate`).
+6. **`not_found` filter:** per-path GET_STATUS optional in I2; full snapshot + map is preferred (single round-trip).
+7. **PTY reassignment:** trust latest `updated_at` + `registration_id` for that path; if new fetch shows different `pty_path`, replace; never show previous PTY as active when `state` is `stale` or path gone.
+8. **Manager restart:** transport may fail briefly; after recovery, full refresh; treat pre-restart cached rows as stale if `updated_at` > threshold or fetch generation changed (I2 may pass `refresh_generation` from ctl if exposed — **gap:** not in IPC JSON today; use wall-clock stale rule until I3 adds optional generation field).
+
+### 4.5 Permission semantics (three layers)
+
+| Layer | Source | GUI |
+|-------|--------|-----|
+| **A — APK USB permission** | `UsbManager.hasPermission(device)` | “APK permission: granted / not granted” — **no** request from GUI in A10.1 |
+| **B — Termux USB authorization** | Manager `state` `authorization_*`, `bridge_starting`, `pty_active` | “Termux/manager: …” from state + `last_error` — **do not** infer from A |
+| **C — Provisioning / bridge** | Manager `state`, `pty_path`, LIST_PORTS `ports[]` | PTY / bridge lines |
+
+If B cannot be determined (manager unreachable), show **UNKNOWN** for B and C; still show A from APK.
+
+### 4.6 GUI layout and wireframes
+
+**Per device card** (tablet-readable, no log console):
+
+```
+§ DEVICE          (unchanged: classes, interfaces, endpoints, copy-friendly text)
+§ SERIAL STATUS
+  Manager state: <state or UNKNOWN>
+  APK permission: <granted|not granted>
+  Termux/manager: <from state>
+  PTY: <path or —>
+  Registration: <id or —>
+  Bridge: <starting|active pid N|—>
+  Updated: <updated_at> [Stale]
+  Error: <last_error or —>
+```
+
+**RUNTIME** (activity footer):
+
+```
+Manager: <reachable|unreachable|unknown>
+Summary: active=<n> pending=<n>
+Last status fetch: <time> (request_id=<uuid>)
+Provisioning: <op state or Not installed>
+Transport: <ok|timeout|error message>
+```
+
+**Wireframe scenarios (text):**
+
+| Scenario | DEVICE | SERIAL STATUS | RUNTIME |
+|----------|--------|---------------|---------|
+| No USB | “No devices” | — | Manager may still be reachable |
+| Nonserial USB | Full descriptor | `not_serial_capable` or no record | active/pending |
+| Serial candidate | Descriptor | `candidate` | |
+| Authorization pending | Descriptor | `authorization_pending`, APK perm separate | pending ≥1 |
+| PTY active | Descriptor | `pty_active`, PTY path shown | active ≥1 |
+| Manager unavailable | Descriptor | all UNKNOWN | unreachable; transport error |
+| Runtime not installed | Descriptor | no record | probe: not installed (I3) |
+| Provisioning running | Descriptor | prior device states | op `running` (§4.7) |
+| Provision failed | Descriptor | `failed` + last_error | op `failed` + message |
+
+### 4.7 Refresh, stale, ordering
+
+| Trigger | Action |
+|---------|--------|
+| USB attach/detach | Refresh enumeration + queue **one** status fetch |
+| Manual Refresh | Same |
+| `onResume` | Register USB receiver; refresh; start periodic timer |
+| `onPause` | Cancel periodic timer; unregister receiver |
+| Periodic | **15–30 s** while **resumed** only; no polling when activity stopped |
+
+**Short op timeout:** **10 s** per status/PING round-trip (same order as A4-T §7.2). Timeout → transport state **`status_fetch_timeout`** — **not** “manager failed” unless PING also fails after retry.
+
+**Request correlation:** UUID v4 per fetch (`RequestIdValidator`); ignore responses whose `request_id` ≠ latest pending; discard out-of-order broadcasts similarly (I2).
+
+**Stale threshold:** wall-clock **45 s** without successful fetch **or** device `state == stale` **or** `pty_active` but `pty_path` empty → do not show PTY as active.
+
+**PTY rule:** Never render a PTY path from cache when current `state` is not `pty_active` or row is stale.
+
+### 4.8 Provisioning status presentation (GUI)
+
+Authoritative: Termux persistent op record (§7.3) — paths TBD in I1 (`runtimectl-op.json` under `state/`); P1 pattern `p1-test/op.json` is structural reference only.
+
+| Op `state` | UI |
+|------------|-----|
+| `pending` / `running` | In progress; disable duplicate Install/Repair |
+| `succeeded` | Last success time; enable Verify |
+| `failed` | Show `error.code` / message; Retry |
+| `interrupted_or_unknown` | Reconcile prompt; block new long ops until probe |
+
+Broadcast: notification only — on resume, read op record if last broadcast missed. Cancel: user cancel before dispatch only (§8); closing GUI does not cancel Termux work.
+
+### 4.9 I1–I4 implementation contract
+
+| Stage | Requirements | Expected touchpoints | Acceptance / stop |
+|-------|----------------|----------------------|-------------------|
+| **I1** | Trusted `serialusb-runtimectl` (or successor) at fixed path; B1/B2 bootstrap per §6.1 | `android_usb_serial/scripts/`; APK bootstrap | No arbitrary shell; asset SHA gate |
+| **I2** | Short op: PING + GET_STATUS (+ optional LIST_PORTS `provision:false`) via RUN_COMMAND; parse into view model; op record read for provisioning; unified `SERIALUSB_TERMUX_RESPONSE` | `TermuxRunCommandTransport` or sibling; `SerialusbTermuxResponseReceiver.java`; Termux ctl / helper script | 10 s timeout on status only; invalid `request_id` dropped |
+| **I3** | `install`/`verify`/`probe`; env.sh-free paths (§5.4); does not change IPC field names | `runtimectl`, `provision.c`, `stage1_refresh.c` | No mandatory env.sh |
+| **I4** | Render §4.6; wire refresh §4.7; §9 controls; **preserve** descriptor UI | `MainActivity`, `activity_main.xml`, new row layouts, strings | No `CdcAcmClassifier` in GUI; no `LIST_PORTS provision:true` from GUI |
+
+**I4 must not:** call `termux-usb`; trigger provision from GUI beyond sending ctl envelopes via APK transport; request USB permission.
+
+### 4.10 P2 validation design (fixtures + tablet — do not run in P2)
+
+Extend §14 matrix with explicit cases:
+
+| Case | Fixture / method |
+|------|------------------|
+| Empty bus | `usb_enumeration_empty_v1.json` + manager GET_STATUS empty |
+| Nonserial | `usb_enumeration_misc_device_class_only_v1.json` + `not_serial_capable` |
+| Serial candidate | CPX fixture + manager `candidate` |
+| Authorization pending | manager row `authorization_pending` |
+| PTY active | manager `pty_active` + LIST_PORTS port |
+| Unplug/replug | path change simulation |
+| Multiple identical VID/PID | two paths in enumeration JSON |
+| Manager unavailable | stop manager / transport timeout |
+| Stale / out-of-order | inject old `request_id`; `stale` state row |
+| Runtime missing | probe fail (I3) |
+| Provisioning running / failed | op record states |
+| GUI restart | persisted op record + resume fetch |
+| Descriptor regression | snapshot DEVICE text unchanged |
+
+**No PASS** recorded for new tests until **V** stage.
+
+### 4.11 P2 uncertainties (hand to I2/I3)
+
+1. Exact Termux helper binary for GET_STATUS over RUN_COMMAND (new script vs ctl subcommand).
+2. Optional `refresh_generation` in GET_STATUS JSON (not present today — stale uses wall clock).
+3. Whether I2 bundles LIST_PORTS with GET_STATUS in one response document (recommended for `bridge_pid`).
 
 ---
 
@@ -343,17 +554,31 @@ A4-T **`serialusb-list`** unchanged in protocol.
 
 ## 13. Implementation stages
 
+**Sequence:** **P1 → P2 → I1 → I2 → I3/I4 → V**
+
+### A10.1-P1 — COMPLETED (2026-12-31)
+
+Established on reference tablet (see investigation report; no further P1 reruns required):
+
+- **APK → Termux:** `RUN_COMMAND` bootstrap (**B1** asset stage + **B2** fixed path).
+- **Termux → APK:** response delivery via `SERIALUSB_TERMUX_RESPONSE` broadcast (notify).
+- **Recovery:** persistent operation result on disk (`op.json` pattern; authoritative over broadcast).
+- **Safety:** duplicate-operation protection while op non-terminal.
+- **Regression:** A4-T `serialusb-list` behavior preserved.
+
+### Stage table
+
 | Stage | Focus | Key files (expected) | Stop if |
 |-------|--------|----------------------|---------|
-| **P1** | **Bootstrap feasibility** + transport contract — **done** (report linked above) | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets`; maintainer receivers | ~~No trusted entry path~~ → **gate passed** |
-| **P2** | Status model + GUI wireframes | Plan only | — |
-| **I1** | **Bootstrap** + trusted `serialusb-runtimectl` install path | `android_usb_serial/scripts/`; APK bootstrap asset | Unauthenticated arbitrary shell |
+| **P1** | **COMPLETED** — bootstrap feasibility + transport contract | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets`; maintainer receivers | — |
+| **P2** | **COMPLETED** — status model, correlation, permissions, GUI wireframes, refresh/stale, provisioning UI, I1–I4 contract (§4) | This plan §4, §8–9 | — |
+| **I1** | **NEXT** — **Bootstrap** + trusted `serialusb-runtimectl` install path | `android_usb_serial/scripts/`; APK bootstrap asset | Unauthenticated arbitrary shell |
 | **I2** | **Response transport** + **long-running op state** (§7.3) | `SerialusbTermuxResponseReceiver.java`, ctl state file | Short-timeout on `install` |
 | **I3** | Safe provisioning, rollback, **env.sh-free** defaults (§5.4) | `runtimectl`; `ptyserial-launch.sh`; `provision.c` / `stage1_refresh.c` as needed | Mandatory `env.sh` in install path |
 | **I4** | GUI status + provisioning controls (§8–9) | `MainActivity`, layouts | Duplicate classifier; double `install` |
 | **V** | Receiver path; **regression without sourcing env.sh**; matrix §14 | `TermuxRunCommandTransport.java`, `build.gradle` | A4-T / A10 discovery break |
 
-Dependencies: P1 → I1 → I2 → I3/I4 → V.
+**Dependencies:** P1 → **P2** → I1 → I2 → I3/I4 → V.
 
 ---
 
@@ -426,4 +651,6 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2026-12-31 — **env.sh-free** runtime; bootstrap vs provisioning; long-running op contract; cancellation semantics; Arduino yaml ownership.
 - **Revised:** 2026-12-31 — Trusted bootstrap P1 constraints; persistent op record as authoritative result.
 - **Revised:** 2026-12-31 — **P1 complete:** B1/B2 verified; `bash -s` rejected; RUN_COMMAND package-scoped; `syncP1Assets`; maintainer broadcast path; report cross-link.
+- **Revised:** 2026-12-31 — **Sequence corrected:** P1 COMPLETED; **P2 next**; dependency chain P1 → P2 → I1 → I2 → I3/I4 → V.
+- **Revised:** 2026-12-31 — **P2 complete:** §4 source-grounded status model, correlation, GUI wireframes, refresh policy, I1–I4 handoff, validation design.
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).
