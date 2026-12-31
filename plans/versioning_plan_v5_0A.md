@@ -19,7 +19,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **A5** | **COMPLETED** (classifier + tests; fixtures + live empty bus) |
 | **G2 overall** | **PARTIAL** until manager **consumes** classifier in **A6+** |
 | **G1-D** | **CLOSED** (2026-12-30) — [sign-off](#g1-d-design-sign-off) |
-| **G1-R** | **OPEN** — runtime validation during **A6–A8** |
+| **G1-R** | **CLOSED** (2026-12-31) — [G1-R sign-off](#g1-r--runtime-lifecycle-validation-closed-2026-12-31) |
 | **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
 | **A8-H** | **PLANNING ONLY** — [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md); no migration |
 
@@ -581,7 +581,7 @@ bash ~/experiments/a8-manager-20261231/manager/scripts/a8-interactive-bridge-tes
 | 7 | Unplug + manager shutdown / restart adoption | **PARTIAL** — unplug **PASS**; manager restart / orphan adoption **NOT TESTED** |
 | 8 | Safe **SIGTERM** via **`(pid, starttime)`** | **NOT TESTED** |
 
-**G1-R:** **OPEN** for restart adoption, explicit **GOODBYE** / **SHUTDOWN_BRIDGE** logs, and criterion **8**.
+**G1-R (historical A8 matrix):** Superseded by [G1-R closure](#g1-r--runtime-lifecycle-validation-closed-2026-12-31) below.
 
 ### Deviations
 
@@ -600,18 +600,66 @@ bash ~/experiments/a8-manager-20261231/manager/scripts/a8-interactive-bridge-tes
 
 ---
 
+## G1-R — Runtime lifecycle validation (CLOSED 2026-12-31)
+
+**Gate status:** **G1-R CLOSED** (criteria **4–8**) for manager/bridge supervision. **Criterion 5** unchanged — still **USER-VERIFIED** from A8 (**2026-12-31** CPX run). Automated validation tree: **`~/experiments/g1r-validation-20261231/`** (does not modify A7/A8 baselines or `~/.android_usb_serial`).
+
+### Acceptance matrix (criteria 4–8)
+
+| # | Criterion | Status | Evidence |
+|---|-----------|--------|----------|
+| **4** | **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE** (+ **SHUTDOWN_BRIDGE** delivery) | **PASS** | Mock: **`g1r_shutdown_goodbye_e2e`** (`shutdown_received`, `goodbye_sent`); **`ipc_server`** shutdown drain. **USER-VERIFIED** CPX **`g1r-interactive-shutdown-20261231T105641Z`**: batch **`g1r-shutdown-20261231T105641Z-24930`**, poll 2 **`pty_active`**, **`registration_id` `78900022-518f-4ebc-977c-7a39a7c6da74`**, **`/dev/pts/2`**, manager **SIGTERM** (script `shutdown` mode). A8 inproc **GOODBYE** (**`a8_bridge_test`**). |
+| **5** | **PTY** in **LIST_PORTS** / **`summary.active`** | **PASS** (unchanged) | USER-VERIFIED A8 **`a8-interactive-20261231T094043Z.log`** — `/dev/pts/2`, `summary.active: 1`. |
+| **6** | Socket liveness, **10 s** grace, **stale** | **PASS** | Host **`grace_stale`** + **`g1r_grace_reconnect`**; Termux same suite; unplug USER-VERIFIED A8 (`usb_unplugged`, empty `ports[]`). |
+| **7** | Unplug, manager shutdown, restart / orphan adoption | **PASS** | Unplug: A8 USER-VERIFIED; graceful shutdown + **SHUTDOWN_BRIDGE**: criterion **4**; unexpected manager exit + adopt: **`g1r_restart_adoption`** (SIGKILL manager, **`devices.json`** reload, mock bridge reconnect). |
+| **8** | Safe signal via **`(pid, starttime)`** | **PASS** | **`reject_bad_identity`** (Termux + host); **`ipc_linux_signal_if_identity`** + **`g1r_identity_signal`** on Termux (**/proc**); wrong starttime sends **no** signal; reaped PID → **-2**. |
+
+### Corrective changes (minimal)
+
+| Area | Change |
+|------|--------|
+| **`device_state_load` / `save`** | Persist and restore bridge registration fields for manager restart (**was no-op load**). |
+| **`ipc_server`** | Shutdown phase polls until **SHUTDOWN_BRIDGE** written (or **30 s**), not immediate close. |
+| **`ipc_linux_signal_if_identity`** | G1-D ordered checks: liveness → starttime match → signal. |
+| **Tests** | **`g1r_lifecycle_test`**, **`mock_g1r_bridge`**, isolated **`ANDROID_USB_SERIAL_STATE_DIR`** in **`test_common`**. |
+
+### Commands / logs
+
+```bash
+# Host
+cd android_usb_serial/manager && make clean all test
+
+# Tablet (isolated tree)
+cd ~/experiments/g1r-validation-20261231/manager && make clean all test
+./bin/manager_g1r_test
+```
+
+### Optional CPX interactive (user, Termux app)
+
+`manager/scripts/g1r-interactive-lifecycle-test.sh` — modes **`shutdown` \| `liveness` \| `restart` \| `unplug`**; **one** `provision=true` per run; uses **`G1R_EXPERIMENT_DIR`**.
+
+**USER-VERIFIED `shutdown` (2026-12-31, Termux local):** Log **`~/experiments/g1r-validation-20261231/g1r-interactive-shutdown-20261231T105641Z.log`** — CPX **`0x239A`/`0x8018`**, **`bridge_starting` → `pty_active`** ~3 s, **`summary.active`: 1**, manager graceful **SIGTERM** after bridge registered. Confirms real **ptyserial** + G1-R tree (not A8 experiment path).
+
+### Limitations
+
+- Explicit **GOODBYE** / **SHUTDOWN_BRIDGE** line capture from **ptyserial** stderr on CPX **shutdown** run not required in log transcript; mock e2e proves delivery; user **shutdown** run confirms register/ready + manager **SIGTERM** with live bridge.
+- **PID reuse** after long delay: mitigated by starttime check; not proven beyond test window.
+- **A8-H** migration not performed; **A9** prerequisites unchanged.
+
+---
+
 ## A8-H — Termux environment consolidation (planning only)
 
 **Status:** **A8-H PLANNING ONLY** (2026-12-31). **No migration, no tablet mutations, no commits** from this milestone.
 
-**Deliverable:** [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md) — inventory, canonical layout, H1–H5 staged migration, regression matrix, rollback, open questions.
+**Deliverable:** [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md) — inventory, canonical layout, **test organization (§10A–10B)**, migration **H1→H2→H3→H4-A→H5→H4-B**, **Arduino builtin-tool H3 gate** (**OPEN** until runtime validation — cause in [investigation report](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)), regression matrix, rollback, open questions.
 
 ### Fixed decisions (do not reopen)
 
 | Decision | Rule |
 |----------|------|
 | Git-derived source | Ultimately **`~/git/`** only (repos currently under `~/arduino-cli/`, `~/experiments/arduino-*-m1*`, partial `~/git/android_usb_serial` → planned relocation) |
-| Arduino package discovery | **`~/packages/`** CLI hierarchy (**`builtin/tools/`**, indexes, inventory) preserved; **independent** of CLI executable and source locations |
+| Arduino package discovery | **`directories.data` = target `$HOME`** → **`PackagesDir()` = `~/packages/`** (M1 **`builtin/tools/`** preserved); **not** `directories.data = ~/packages`; **independent** of CLI executable path and **`~/git/`** |
 | Source vs install | **`~/experiments/`** retains verified **A7/A8** baselines; production binaries must not depend on experiment paths after H3 |
 | Cleanup | Evidence-based **KEEP / INSTALL / ARCHIVE / REVIEW** only — no operational delete in A8-H |
 
@@ -626,13 +674,13 @@ bash ~/experiments/a8-manager-20261231/manager/scripts/a8-interactive-bridge-tes
 Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard provisioning** on clean Termux:
 
 - All Git checkouts under **`~/git/`**.
-- Arduino CLI package/builtin-tool discovery works from **any cwd** via **explicit absolute config** (`directories.data` / `user` → **`~/packages`** or successor) — not cwd-relative `inventory.yaml`.
+- Arduino CLI **`directories.data`** = **absolute target Termux `$HOME`** (parent of **`~/packages/`**); builtin tools under **`~/packages/builtin/tools/`**; provisioning from **any cwd** via **`--config-file`** — not cwd-relative **`"."`** default or **`directories.data = ~/packages`** ([A8-H §5.5](versioning_plan_v5_0A_A8H_cleanup.md#55-historical-baseline-vs-a11-deterministic-configuration)).
 - Installed binaries **outside** experiment trees; deterministic manager runtime (**`~/.android_usb_serial/run`** + **`state/`** target).
 - Dependencies via established managers (`pkg`, pinned `git` builds, filesystem install into **`~/packages/builtin/tools/`**).
 - **Pinned versions** and Android patches (incl. **ctags** regex, **serial-discovery** A9 patch).
 - Provisioning **repeatable, idempotent**; detect/preserve existing installs unless explicit upgrade; **rollback** on failure.
 
-**Do not implement wizard provisioning during A8-H.** Full contract: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative).
+**Do not implement wizard provisioning during A8-H.** Full contract: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative) (layout + [§15.6 test provisioning](versioning_plan_v5_0A_A8H_cleanup.md#156-test-organization-and-provisioning)).
 
 ### Gates unchanged
 
@@ -642,7 +690,7 @@ Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard pr
 ---
 
 ## Downstream milestones (summary)
-- **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A8** bridge integration; **G1-R** open.
+- **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); **G1-R CLOSED** (2026-12-31).
 - **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8** tablet sign-off.
 - **A8:** **USER-VERIFIED** CPX register/ready/**`LIST_PORTS`** + unplug — [A8 section](#a8--bridge-registration-pty-lifecycle-unplug--stale--restart-implementation); **G1-R** partially open.
 - **A8-H:** Termux consolidation **plan only** — [A8-H section](#a8-h--termux-environment-consolidation-planning-only); **A11 contract** in [cleanup plan §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative).
