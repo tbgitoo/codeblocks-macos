@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** Planning only (2026-12-31). **Precedes and gates** [A11](versioning_plan_v5_0A.md).
+**Status:** Planning + **P1 complete** (2026-12-31). **Precedes and gates** [A11](versioning_plan_v5_0A.md). PoC evidence: [android_serialusb_p1_bootstrap_transport_2026-12-31.md](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -43,6 +43,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (legacy) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` → `…/experiments/serialusb-a4t/serialusb-receiver` — **must migrate** in A10.1 |
 | Bootstrap gap | **No** `serialusb-runtimectl` (or equivalent) in repo today; H3 assumes existing `~/git/android_usb_serial` and optional experiment copies for list/receiver |
+| **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport` in **`com.tb.serialusbmanager`**; maintainer trigger `scripts/p1/p1-apk-maintainer.sh`; isolated op record `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** on reference tablet (2026-12-31) |
 
 ---
 
@@ -164,21 +165,25 @@ Refresh: USB events + manual + **15–30 s** while resumed only; **bounded timeo
 
 **Goal:** Install a **versioned, fixed-path** Termux executable that only accepts **enumerated ops** (§5.2) — not a general shell.
 
-**P1 must investigate** whether a fixed, versioned bootstrap can be installed and invoked through a **narrow mechanism** (not assumed today). Candidate **B1 — bash + stdin** is an **unverified hypothesis only** — **not** selected or proven before P1 completes.
+**P1 outcome (2026-12-31 — reference tablet):** Bootstrap via **`com.termux.RUN_COMMAND`** from **`com.tb.serialusbmanager` only** is **verified**. Termux grants RUN_COMMAND **per Android package**; there is **no** separate proof APK / `applicationId` suffix. Maintainer automation uses **`am broadcast`** to `P1MaintainerRequestReceiver` (no GUI); production GUI must use the same package and transport.
 
-**P1 investigation scope:**
+| Mechanism | Role | P1 status |
+|-----------|------|-----------|
+| **B2** | `RUN_COMMAND` → fixed path `~/.local/lib/serialusb/` script; argv = `request_id` `operation_id` only | **PASS** — steady-state / post-install (matches future `serialusb-runtimectl` path style) |
+| **B1** | APK asset → stdin → **`bash -c`** `cat >` canonical path → `chmod` → `exec` same path | **PASS** — first-hop when ctl binary not yet on disk |
+| **Rejected** | `bash -s` with bootstrap body on the **same** RUN_COMMAND stdin | **FAIL** — deadlock / hang under Termux (`op.json` stuck `running`) |
 
-- Narrower paths than generic shell (e.g. RUN_COMMAND to a **fixed** Termux binary with **fixed** argv only; staged copy from APK asset to canonical path without interpretive stdin) — document what Termux actually allows.
-- If **B1** remains a candidate after investigation, **all** of the following are mandatory:
-  - Bootstrap body comes **exclusively** from a fixed, versioned **APK asset** (not Intents, not user text).
-  - **No** external Intent may supply shell code, command paths, or arbitrary RUN_COMMAND arguments.
-  - Payload **integrity-checked** (e.g. SHA-256 of asset vs embedded expectation) before write.
-  - Must **not** expose a general-purpose shell execution API to the rest of the app.
-  - Failure leaves **recoverable** state (partial files detectable via `probe`; safe re-run or **B2**).
-- Whether Termux delivers **stdin** as expected; which interpreter path exists initially.
-- **RUN_COMMAND cannot execute a missing script** — first hop must be a P1-approved mechanism.
+**B1 normative rules (post-P1):**
 
-**Fallback B2 (smallest user-assisted):** APK exports versioned bundle to shared storage; user runs **one** documented `install` command in Termux (or copies into `~/.local/lib/serialusb/`). No `~/experiments/*`.
+- Bootstrap body from **versioned APK asset** only (`scripts/p1/` is source of truth; Gradle **`syncP1Assets`** copies into `app/src/main/assets/p1/` before each build).
+- **No** Intent-supplied shell, paths, or arbitrary argv.
+- Runner scripts must **not** read stdin unless stdin is a dedicated payload channel (not the `bash -s` script stream).
+- **I1:** add SHA-256 of asset vs embedded expectation before `cat >` (P1 PoC used version string only).
+- Persistent **op record** on disk is authoritative; `am broadcast` (`SERIALUSB_TERMUX_RESPONSE`) is **notify only** (§7.3 — P1 used `p1-test/op.json`).
+
+**B2 maintainer assist (optional, not product):** copy scripts from `~/git/android_usb_serial/scripts/p1/` into `~/.local/lib/serialusb/` — P1 harness; product **B1** stages the same content from the APK.
+
+**Fallback (user-assisted, unchanged intent):** export bundle to shared storage + one documented Termux copy — only if RUN_COMMAND from APK is unavailable. No `~/experiments/*`.
 
 ### 6.2 Provisioning (use installed entry point)
 
@@ -203,7 +208,7 @@ Refresh: USB events + manual + **15–30 s** while resumed only; **bounded timeo
 | **C** Manager status | APK → Termux | RUN_COMMAND → **`serialusb-runtimectl`** op `status` **or** dedicated `serialusb-manager-status` subroutine |
 | **D** Status result | Termux → APK | Same unified broadcast receiver |
 
-**Preferred return path (pending P1 confirmation):** Termux script completes op → `am broadcast` to **`com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE`** with extras `REQUEST_ID` + JSON payload (reuse correlation rules from A4-T). **One receiver** parses `kind`: `runtime_result` | `manager_status`.
+**Return path (P1 confirmed):** Termux script completes op → `am broadcast` to **`com.tb.serialusbmanager.transport.SERIALUSB_TERMUX_RESPONSE`** with extras `request_id`, `kind`, and bounded payload (reuse `RequestIdValidator` / size caps). **One receiver** parses `kind`: `bootstrap_result` | `op_record` (P1) → `runtime_result` | `manager_status` (I2+). APK **must** reconcile via **persistent op record** if broadcast missed (§7.3).
 
 **Rejected:** APK reads `~/.android_usb_serial/responses/`; direct `manager.sock` from APK; ContentProvider pull.
 
@@ -325,11 +330,11 @@ A4-T **`serialusb-list`** unchanged in protocol.
 | `versionCode` / `versionName` | Bumped at A10.1 ship |
 | APK SHA-256 | Release artifact |
 | Signing cert fingerprint | Keystore used |
-| Permissions | `com.termux.permission.RUN_COMMAND`; Termux:API **not** in APK |
+| Permissions | `com.termux.permission.RUN_COMMAND` (allowlist **this** `applicationId` in Termux); Termux:API **not** in APK |
 | `RECEIVER_SCRIPT_PATH` | Canonical absolute path |
 | Operations | `probe`, `verify`, `install`, `repair`, `status` protocol JSON schema |
 | Response | `SERIALUSB_TERMUX_RESPONSE` action + fields |
-| Bootstrap | P1 outcome (B1 only if verified) or B2 |
+| Bootstrap | **B1** (asset stage + exec) for first hop; **B2** (fixed `~/.local/lib/serialusb/…`) when installed — see §6.1; maintainer `com.tb.serialusbmanager.p1.MAINTAINER_REQUEST` removed or gated before ship |
 | Validation | Matrix §14 — logs only, no PASS in plan |
 
 **A11:** installs pinned APK artifact only; **no** APK source edits; **no** Gradle in wizard.
@@ -340,7 +345,7 @@ A4-T **`serialusb-list`** unchanged in protocol.
 
 | Stage | Focus | Key files (expected) | Stop if |
 |-------|--------|----------------------|---------|
-| **P1** | **Bootstrap feasibility** + transport contract (stdin bash **hypothesis**); long/short op split | APK assets; Termux RunCommand notes | No trusted entry path |
+| **P1** | **Bootstrap feasibility** + transport contract — **done** (report linked above) | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets`; maintainer receivers | ~~No trusted entry path~~ → **gate passed** |
 | **P2** | Status model + GUI wireframes | Plan only | — |
 | **I1** | **Bootstrap** + trusted `serialusb-runtimectl` install path | `android_usb_serial/scripts/`; APK bootstrap asset | Unauthenticated arbitrary shell |
 | **I2** | **Response transport** + **long-running op state** (§7.3) | `SerialusbTermuxResponseReceiver.java`, ctl state file | Short-timeout on `install` |
@@ -394,19 +399,20 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 
 ## 16. Open uncertainties
 
-1. RUN_COMMAND **bash + stdin bootstrap** — **hypothesis only** (P1).
+1. ~~RUN_COMMAND bootstrap~~ — **resolved P1:** B1 = `cat` + `exec`; B2 = fixed path; **not** `bash -s`.
 2. Broadcast payload size vs chunked delivery.
 3. Optional `cancel` op safe points during long `install`.
 4. Code::Blocks **Intent** to APK for `ENSURE_RUNTIME` (A11 P).
 5. Signing keystore for release APK.
+6. **`query` / B1 query asset** still uses `bash -s` for small `p1-query-op.sh` — revisit in I2 (same stdin rules).
 
-**Resolved:** **`arduino-cli.yaml`** owned by **A11** only; **`env.sh`** not mandatory for production.
+**Resolved:** **`arduino-cli.yaml`** owned by **A11** only; **`env.sh`** not mandatory for production; **RUN_COMMAND** only from **`com.tb.serialusbmanager`**; P1 transport + op record + duplicate-in-flight behavior verified on tablet.
 
 ---
 
 ## 17. Stop conditions
 
-- P1 bootstrap/transport gate fails without approved B2.
+- ~~P1 bootstrap/transport gate fails without approved B2.~~ (**Passed 2026-12-31.**)
 - A4-T protocol or action strings changed.
 - GUI triggers `LIST_PORTS provision:true` or `termux-usb`.
 - A11 asked to run `make` in `android_usb_serial` (architecture violation).
@@ -419,4 +425,5 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2026-12-31 — **Harmonized architecture:** SerialUSBManager owns USB native provisioning + APK; unified Termux response transport; bootstrap gate; A11 consumes contract only.
 - **Revised:** 2026-12-31 — **env.sh-free** runtime; bootstrap vs provisioning; long-running op contract; cancellation semantics; Arduino yaml ownership.
 - **Revised:** 2026-12-31 — Trusted bootstrap P1 constraints; persistent op record as authoritative result.
+- **Revised:** 2026-12-31 — **P1 complete:** B1/B2 verified; `bash -s` rejected; RUN_COMMAND package-scoped; `syncP1Assets`; maintainer broadcast path; report cross-link.
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).
