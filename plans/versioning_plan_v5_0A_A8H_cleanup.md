@@ -197,6 +197,13 @@ ARDUINO_DIRECTORIES_DATA=$HOME/packages ARDUINO_DIRECTORIES_USER=$HOME/packages 
 
 Builtin **serial-discovery** runs but hits **`/dev` permission denied** — expected on Termux/Android until **A9** IPC-based discovery and manager **LIST_PORTS** path are in place. Treat full **board list** with CPX/PTY as **H5 / A10** regression, not A8-H closure.
 
+**Second probe (with `ARDUINO_DIRECTORIES_DATA` / `USER` = `~/packages` and `--config-file $HOME/arduino-cli.yaml`, ~2026-12-31):**
+
+- **`config dump`** correctly reports **`directories.data` / `user`** → `~/packages`.
+- **`board list`** re-downloaded library/package indexes, then attempted **`Downloading missing tool builtin:serial-discovery@1.5.2`** (and **serial-monitor**, **ctags**, …) and failed with **`no versions available for the current OS`** — despite ARM64 binaries already present under **`~/packages/builtin/tools/`** (22M tree).
+
+**Implication:** Filesystem-placed builtin tools alone are **not sufficient** for CLI init in this run; CLI still treated tools as missing (install metadata / inventory / package index alignment **REVIEW** before H3). A11 manifest must document whatever pairing of **`inventory.yaml`**, package index entries, and **`arduino-cli`** version makes local builtins discoverable — do not assume env + directory layout alone passes **`board list`** without validation.
+
 ---
 
 ## 6. Arduino package and builtin-tool layout
