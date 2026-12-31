@@ -20,7 +20,7 @@ Forward implementation plan from **A9** onward. **Companion:** [versioning_plan_
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **OPEN** — closes during **A9/A10** |
 | **A8-H** | **PLANNING COMPLETE**; **implementation NOT STARTED** (after **A9**) |
-| **A9** | **NEXT** — not implemented |
+| **A9** | **IMPLEMENTED** — native Termux build + mock IPC **PASS**; **G3-R** partial |
 | **A10**, **A11** | **PENDING** |
 
 ---
@@ -46,7 +46,7 @@ A9  →  A8-H  →  A10  →  A11
 
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
-| **A9** | Android **`serial-discovery@1.5.2`** patch (`sync_android.go`) | **G3-D** closed; manager **A8** IPC | **NEXT** |
+| **A9** | Android **`serial-discovery@1.5.2`** patch (`sync_android.go`) | **G3-D** closed; manager **A8** IPC | **IMPLEMENTED** (2026-12-31) |
 | **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** implementation **complete** | **NOT STARTED** |
 | **A10** | Install patched discovery; CLI validation; **G3-R** closure | **A8-H** + **A9** artifacts | **PENDING** |
 | **A11** | Code::Blocks wizard provisioning ([A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative)) | **A10** | **PENDING** |
@@ -73,7 +73,46 @@ IPC / state machine: [A2 IPC v1](versioning_plan_v5_0A_done.md#ipc-design-a2-con
 
 ## A9 — Android serial-discovery adapter (implementation)
 
-**Status:** **NOT STARTED** (specification ready; **G3-D CLOSED**).
+**Status:** **IMPLEMENTED** (2026-12-31). **G3-R:** partial (**NATIVE-BUILD-VERIFIED**, **MOCK-TESTED**); **RUNTIME-VERIFIED** deferred to **A10**.
+
+### Implementation record
+
+| Item | Value |
+|------|--------|
+| Upstream pin | **`fcbd39ac7c612a1dd8a9a300d0534324315e5908`** (`v1.5.2`) |
+| Dev tree (Mac) | `~/git/serial-discovery` @ pin (detached HEAD) |
+| Tablet experiment | `~/experiments/a9-serial-discovery-20261231/serial-discovery` (copy of M1 pin + patch; **M1 tree untouched**) |
+| Files changed | `sync/sync_linux.go` (`//go:build linux && !android`); **new** `sync/sync_android.go`, `sync/manager_ipc_android.go`, `sync/sync_android_test.go` |
+| Patch | `android_usb_serial/patches/serial-discovery-v1.5.2-android.patch` + [README](android_usb_serial/patches/README-serial-discovery-v1.5.2-android.md) |
+| Deviations from G3-D | None — matches polled **LIST_PORTS**, **3 s** interval, **`processUpdates`** / **`toDiscoveryPort`** reuse |
+
+**Native Termux build (required):**
+
+```bash
+cd ~/experiments/a9-serial-discovery-20261231/serial-discovery
+go build -o serial-discovery-a9 .
+```
+
+| Field | Result |
+|-------|--------|
+| `go version` | **go1.27.5 android/arm64** |
+| `GOOS` / `GOARCH` / `GOHOSTOS` / `GOHOSTARCH` | **android** / **arm64** / **android** / **arm64** |
+| Binary | `serial-discovery-a9` |
+| SHA-256 | **`1596d83744aa589f62aedf47585b18dc81ab73701bfc615831953f5058b831c8`** |
+| `sync` package (android) | `sync.go`, `manager_ipc_android.go`, `sync_android.go` — **no** `sync_linux.go` |
+
+**Mock IPC test (tablet, no real manager / no USB):**
+
+```bash
+go test -c -o ../sync.test ./sync
+../sync.test -test.v -test.run TestAndroidMockManagerIPC
+```
+
+**Result:** **PASS** (9.13s) — `provision=true` then `provision=false` polls; **add** `/dev/pts/7`; **remove**; no duplicate **add**.
+
+**Optional macOS validation:** **NOT TESTED** (`go` not available on host shell used for edit). **Linux build/runtime:** **NOT TESTED** (deferred per policy).
+
+**Restrictions honored:** No install under `~/packages/builtin/tools/serial-discovery/`; no `arduino-cli board list`; no live manager **provision=true**.
 
 ### Target
 
@@ -107,11 +146,20 @@ Full design: [archive G3-D](versioning_plan_v5_0A_done.md#g3-d--design-sign-off-
 
 Arduino CLI; IPC v1 schema; manager; USB→PTY bridge; SerialUSBManager; Termux:API.
 
-### G3-R (closes in A9/A10)
+### G3-R (closes in A9/A10) — **OPEN**
 
-- [ ] **`sync_android.go`** compiles **`GOOS=android`**
-- [ ] Desktop **`GOOS=linux`** build after tag change
-- [ ] Protocol/runtime evidence toward **A10** checklist
+| Criterion | A9 status |
+|-----------|-------------|
+| **`sync_android.go`** compiles **`GOOS=android`** | **NATIVE-BUILD-VERIFIED** (Termux **arm64**) |
+| Mock IPC client / events | **MOCK-TESTED** (`TestAndroidMockManagerIPC` **PASS**) |
+| Desktop **`GOOS=linux`** build after tag change | **NOT TESTED** |
+| **`arduino-cli board list`** / real manager / CPX | **RUNTIME-VERIFIED** → **A10** |
+
+### A10 handoff
+
+- Apply patch or deploy from `~/experiments/a9-serial-discovery-20261231/` after **A8-H** layout.
+- Install to builtin slot per archive; run 20-item checklist + **linux** regression.
+- Close **G3-R** only after **A10** acceptance.
 
 ---
 
@@ -180,6 +228,7 @@ Wizard **Uno fallback** when board identity **B** fails but discovery **A** pass
 - **Role:** Forward plan **from A9**; completed **A1–A8** authoritative in [versioning_plan_v5_0A_done.md](versioning_plan_v5_0A_done.md).
 - **Active doc split:** 2026-12-30 — archive through **A4**; active from **A4-T** (historical).
 - **Reorganized:** 2026-12-31 — **A4-T–A8** + closed gates moved to archive; active reset to **A9 → A8-H → A10 → A11**; **A8-H** implementation scheduled **after A9**.
+- **Revised:** 2026-12-31 — **A9 IMPLEMENTED** — Android **`sync_android`** + patch; Termux native build + mock IPC **PASS**; **G3-R** partial.
 - **Prior revisions (2026-12-30 – 2026-12-31):** See [archive document control](versioning_plan_v5_0A_done.md#document-control-archive) and former active revision list through **G3-D** closure.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [arduino CLI discovery investigation](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)
