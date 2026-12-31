@@ -12,6 +12,16 @@ This plan focuses on making the existing architecture work end-to-end:
 
 This plan is implementation-oriented: each milestone includes concrete implementation tasks and concrete validation commands (or explicit `TO VERIFY` markers where terminal syntax is not yet established).
 
+## Document authority and status (2026-12-31)
+
+| Role | Document |
+|------|----------|
+| **Current working runtime** (architecture, provenance, validation matrix) | [reports/android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) |
+| **USB manager, discovery patch, A4–A10 execution record** | [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md), [versioning_plan_v5_0A_done.md](versioning_plan_v5_0A_done.md) |
+| **This file (`versioning_plan_v5_0.md`)** | Original **M1–M8 roadmap**, M1 experiment notebook, and Code::Blocks-centric acceptance targets — **not** the live status board for manager/discovery work |
+
+Milestone outcomes achieved **outside** the narrative of this file (tablet / v5.0A) are summarized under each **M2–M8** heading below. Prefer the runtime reference for “what works today.”
+
 ## Objective and final acceptance criteria
 Final acceptance criteria (milestone-gated):
 
@@ -54,24 +64,22 @@ The plan must specify how these conditions are distinguished during validation:
 
 ## Existing verified baseline to preserve
 
+**Note (2026-12-31):** Subsections below mix **long-lived baselines** with **pre–M1 / pre–v5.0A tablet evidence**. Post–A10 facts (CLI init, CPX `board list`, manager + patched discovery) live in the [runtime reference](../reports/android_arduino_runtime_reference.md) §1.4 and §11.
+
 ### Native Code::Blocks
 - Code::Blocks runs natively on Android ARM64.
 - Environment: Termux, Termux:X11, XFCE, GTK3, native Clang.
 - Verified: GUI startup, C++ editing, compilation, execution, and integrated Build and Run.
 
 ### Arduino CLI (tablet)
-- Tablet binary runs but fails initialization due to builtin tool flavor matching for `GOOS=android`.
-- Verified observed failure:
-  - `no versions available for the current OS` for builtin tools including `serial-monitor`, `serial-discovery`, `mdns-discovery`, etc.
-  - consequence: missing `packages/builtin/tools` directory under the CLI data dir.
+- **Historical (pre–M1 natives, captured at M1 opening):** init failed with builtin flavor matching for `GOOS=android` — `no versions available for the current OS` for tools including `serial-monitor`, `serial-discovery`, `mdns-discovery`; missing `packages/builtin/tools` under the CLI data dir.
+- **Current (v5.0A / A10 — see runtime reference):** five native builtins installed under `~/packages/builtin/tools/`; **`arduino-cli board list --format json`** init and CPX PTY discovery **VERIFIED** with patched **serial-discovery** + **android_usb_serial** manager (A10).
+- **Source tree (tablet, verified 2026-12-31):** `$HOME/arduino-cli` on `master` at **`969ba18d7fe0fa5deb77f8f6859936814e008e78`**; native build command recorded as **`go build -o arduino-cli`**. Installed `~/.local/bin/arduino-cli` **commit identity not established** (runtime reference §7.1).
 
 ### USB communication and PTY bridge
-- Working USB->PTY bridge exists (Termux:USB access via Termux:API; a POSIX PTY created by the bridge).
-- Verified bidirectional comms via PTY:
-  - Board -> PTY: `Hello World`
-  - PTY -> Board: `ping\n`
-  - Board -> PTY: `pong\n`
-- The working bridge must be preserved.
+- Working USB→PTY bridge (Termux:API **`termux-usb`**, **`ptyserial`** + **libusbuart**; production stack in **android_usb_serial** — runtime reference §4.2, §5).
+- Verified bidirectional application-mode CDC via PTY (Hello World; **`ping`/`pong`** — PTY-S2 baseline and manager-mediated sessions per v5.0A archive).
+- The working bridge must be preserved; do not replace with stock Linux **`ttyACM`** assumptions.
 
 ### Remote access
 - SSH commands can be executed via `ssh android-tablet ...`.
@@ -148,24 +156,31 @@ Verified behavior:
    - Prefer bypassing discovery for monitor open by using `arduino-cli monitor` flags that avoid `board list` when possible (`--protocol serial` and possibly `--fqbn` if needed).
 3. After monitor connects by explicit PTY, enhance discovery so `/dev/pts/N` created by the bridge is listed in the dropdown without listing arbitrary terminal PTYs:
    - use an Android-specific discovery extension or an explicit bridge registration mechanism.
+   - **Implemented (v5.0A):** patched **serial-discovery@1.5.2** + manager IPC **`LIST_PORTS`** (not arbitrary `/dev/pts` scan). **M4** acceptance partially met on tablet (A10); Linux **G3-R** regression still open (runtime reference).
 
-## Confirmed blockers
+## Confirmed blockers (historical evidence; resolution status)
+
+These blockers motivated **M1** and early **M2** design. **B1** and **B2** are **addressed on the reference tablet** for the validated CPX discovery path (A10); final wizard/Code::Blocks milestones **M5–M8** remain open.
 
 ### Blocker B1: Arduino CLI builtin tool initialization fails on GOOS=android
-Evidence (tablet):
+**Original evidence (tablet, pre–M1 natives):**
 - `arduino-cli board list --format json` returns warnings:
   - `Error downloading builtin:<tool>@<ver>: no versions available for the current OS`
 - Consequences:
   - missing `packages/builtin/tools` directory
   - `discovery builtin:<tool> not installed`
 
+**Resolution (2026-12-31):** Native Termux builds installed for all five indexed builtins; CLI init gate passes for **`board list`** (A10). Details: runtime reference Appendix A; v5.0A A10.
+
 ### Blocker B2: Serial discovery is USB-oriented; PTY-only exposure may not be discoverable
-Evidence from upstream tool behavior (code inspection, not yet executed on Android here):
+**Original evidence** (upstream tool behavior; code inspection at M1-E):
 - Arduino builtin `serial-discovery` uses a USB-focused filter and port name regex that does not include `pts/*`.
 
-Impact:
+Impact (original plan):
 - PTY may work for monitoring once a port path is known.
 - `board list`/dropdown discovery may still be empty until PTY discovery is extended.
+
+**Resolution (2026-12-31):** Patched **serial-discovery** polls **android_usb_serial_manager** IPC; A10 **VERIFIED** CPX **`detected_ports`** with PTY + vid/pid. Unpatched M1 binary retained as **`.m1-pre-a10.bak`** rollback.
 
 ## Key architectural decisions
 
@@ -189,6 +204,8 @@ Impact:
 | M6 | wizard compile works for CPX on Android | Yes | Implement | Yes (compile-only) |
 | M7 | upload works through existing bootloader (safety gated) | Yes | Implement | Yes (explicit approval) |
 | M8 | end-to-end wizard flow | Yes | Implement | Yes (full workflow) |
+
+**Milestone status snapshot (2026-12-31, tablet / v5.0A):** **M1** complete in this file. **M2** init + **`board list`** **VERIFIED** (A10). **M4** PTY listing for CPX **VERIFIED** (A10). **M3** monitor invoked, **PTY I/O NOT TESTED** (blocked at FQBN/platform). **M5–M8** **NOT TESTED** / not satisfied. Authoritative detail: [runtime reference](../reports/android_arduino_runtime_reference.md) §1.4, §11–§12.
 
 ## Milestones (M1-M8)
 
@@ -314,13 +331,13 @@ M1 status update:
 - Mark M1-L as NATIVE BUILD/STARTUP FEASIBILITY COMPLETED for `ctags@5.8-arduino12` (**Outcome A**; **POSIX regex disabled** — see regcomp probe / **M1-L2**).
 - Mark M1-L2 as **COMPLETED** (regcomp probe patch validated as part of **M1-M** build; no separate `arduino-ctags-m1l2` tree).
 - Mark M1-M as **COMPLETED SUCCESSFULLY** (`ctags` patched native build + filesystem install; **Outcome A**).
-- Overall M1: **FILESYSTEM PREPARATION COMPLETE** for all indexed builtin tools (M1-A through M1-M). **Arduino CLI runtime recognition remains UNVERIFIED** (M2). **M1 remains open** for deferred runtime evidence only if explicitly tracked elsewhere; toolchain install gate satisfied on tablet.
-- M2: **NOT STARTED**.
+- Overall M1: **FILESYSTEM PREPARATION COMPLETE** for all indexed builtin tools (M1-A through M1-M). Toolchain install gate satisfied on tablet.
+- **M2+ runtime (tracked in v5.0A, not re-written in M1 transcripts):** Arduino CLI init and **`board list`** with patched discovery + manager **VERIFIED** (A10). This file’s **M2** section remains the original acceptance spec; see **Document authority and status** above.
 
 Files/components involved
 - Arduino CLI (tablet):
-  - `/data/data/com.termux/files/usr/bin/arduino-cli` (runtime)
-  - `$HOME/arduino-cli` (source)
+  - `~/.local/bin/arduino-cli` (runtime; SHA-256 in runtime reference §7.1)
+  - `$HOME/arduino-cli` (source; **`HEAD` = `969ba18…` verified 2026-12-31**)
 - Repo sources:
   - `internal/arduino/cores/tools.go`
   - `internal/arduino/cores/packagemanager/download.go`
@@ -1347,6 +1364,8 @@ Acceptance criteria for M1
 M2: Arduino CLI initialization on Android
 ========================================================
 
+**Status (2026-12-31):** **SATISFIED on reference tablet** for init + **`board list --format json`** (empty bus and CPX paths, A10). Evidence: v5.0A / [runtime reference](../reports/android_arduino_runtime_reference.md) §11. This section preserves the original M2 spec and M1-era planning text below.
+
 Objective
 - Make `arduino-cli board list --format json` initialize without builtin tool flavor/download errors.
 
@@ -1428,6 +1447,8 @@ Explicit out-of-scope items
 ========================================================
 M3: Arduino CLI serial monitoring through PTY
 ========================================================
+
+**Status (2026-12-31):** **MONITOR INVOCATION TESTED**; **PTY I/O NOT TESTED** — blocked during board/platform resolution (`arduino:samd` / FQBN) before serial-monitor opens the PTY (runtime reference §11–§12). Not a USB-bridge failure.
 
 Objective
 - Make `arduino-cli monitor` communicate with the existing `/dev/pts/N` PTY bridge.
@@ -1523,6 +1544,8 @@ Explicit out-of-scope items
 M4: Android-aware PTY discovery
 ========================================================
 
+**Status (2026-12-31):** **PARTIALLY SATISFIED on Android** — CPX PTY + vid/pid in **`board list`** **VERIFIED** (A10); implementation is **patched serial-discovery** + **manager IPC** (v5.0A A9/A10), not an in-tree Code::Blocks change. **G3-R** Linux **`serial-discovery`** regression **NOT TESTED** (runtime reference: **G3-R PARTIAL**).
+
 Objective
 - Make `arduino-cli board list --format json` return only the active USB->PTY bridge PTY as a serial port, without listing unrelated terminal PTYs.
  - Before choosing any PTY registration/identification mechanism, inspect both the USB->PTY bridge behavior and the existing `serial-discovery` implementation code to determine what signals can be used reliably on Android/Termux.
@@ -1601,6 +1624,8 @@ Explicit out-of-scope items
 M5: Code::Blocks Arduino Serial Monitor integration
 ========================================================
 
+**Status (2026-12-31):** **NOT TESTED** in A10 scope (direct **`arduino-cli`** validated; IDE Serial Monitor pane + wizard permission flow not acceptance-tested — runtime reference §1.1).
+
 Objective
 - Verify end-to-end in the Code::Blocks UI:
   - PTY appears in the port dropdown (after M4)
@@ -1668,6 +1693,8 @@ Explicit out-of-scope items
 ========================================================
 M6: Adafruit SAMD toolchain and compilation
 ========================================================
+
+**Status (2026-12-31):** **NOT TESTED** — no **adafruit:samd** platform on reference tablet; board identity **B** **NOT SATISFIED** (runtime reference §11).
 
 Objective
 - Make Arduino CLI compile an Adafruit Circuit Playground Express sketch on Android natively.
@@ -1743,6 +1770,8 @@ Explicit out-of-scope items
 ========================================================
 M7: Android sketch upload through existing bootloader (safety gated)
 ========================================================
+
+**Status (2026-12-31):** **NOT TESTED**. Upload constraints: stock **`bossac`** cannot use raw Termux USB FD; **`--port`** on a discovered PTY may be possible in principle; bootloader SAM-BA / serial-control **unverified**; **no BOSSA modification selected** (runtime reference §7.3).
 
 Objective
 - Upload a sketch to the physical Circuit Playground Express through the existing bootloader path using Arduino CLI uploader.
@@ -1822,6 +1851,8 @@ Explicit out-of-scope items
 ========================================================
 M8: Android Arduino Wizard end-to-end validation
 ========================================================
+
+**Status (2026-12-31):** **NOT TESTED** — depends on **M3–M7**; clean-device one-shot provision **NOT DEMONSTRATED** (runtime reference §1.4).
 
 Objective
 - Confirm that the complete Code::Blocks wizard workflow operates correctly end-to-end on Android.
@@ -1988,7 +2019,7 @@ Builtin tool (serial-discovery evidence for M1-F/M1-G):
   - M1-G: installed to `$HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery` with SHA-256 verified match; installed binary `-v` probe exit code `0`
 
 Arduino CLI builtin init/discovery (evidence for M1-H–M1-M planning):
-- `arduino/arduino-cli` @ `969ba18d7fe0fa5deb77f8f6859936814e008e78`
+- `arduino/arduino-cli` @ `969ba18d7fe0fa5deb77f8f6859936814e008e78` — **VERIFIED** at `$HOME/arduino-cli` on tablet (2026-12-31); build **`go build -o arduino-cli`**; installed ELF commit identity **not established** ([runtime reference](../reports/android_arduino_runtime_reference.md) §7.1, Appendix A)
   - `commands/instances.go` — `builtinToolsToInstall` / install loop during instance init
   - `internal/arduino/cores/packagemanager/loader.go` — default `pluggable_discovery.required.*`; `loadBuiltinDiscoveries()` (`serial-discovery`, `mdns-discovery`)
   - `internal/arduino/cores/tools.go` — `ToolRelease.IsInstalled()` / `GetCompatibleFlavour()` (`runtime.GOOS` / `GOARCH`)
@@ -2002,5 +2033,8 @@ Previous v4.x plans:
 - `plans/versioning_plan_v4_10B.md`
 - `plans/versioning_plan_v4_4.md`
 - `plans/versioning_plan_v4_4_1.md`
+Android runtime (authoritative, 2026-12-31):
+- `reports/android_arduino_runtime_reference.md`
+- `plans/versioning_plan_v5_0A.md`, `plans/versioning_plan_v5_0A_done.md`
 
 <!-- end -->

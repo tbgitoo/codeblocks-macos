@@ -425,7 +425,7 @@ Do **not** describe **ptyserial** as independently opening the USB device throug
 
 **Design rule (G1-D/G1-R):** Manager does **not** treat **`waitpid(bridge_pid)`** as primary supervision; liveness uses **socket IPC**, **SHUTDOWN_BRIDGE**, unplug, and registry exportability tests.
 
-**Stale `pty_active`:** Reconcile when PTY node not exportable → downgrade to **candidate** (implementation in `device_state.c` / provision — **VERIFIED** in coordinated replug tests per [versioning_plan_v5_0A.md](../plans/versioning_plan_v5_0A.md)).
+**Stale `pty_active`:** Reconcile when PTY node not exportable → downgrade to **candidate** (implementation in `device_state.c` / provision — **VERIFIED** in coordinated replug tests per [versioning_plan_v5_0A_done.md](../plans/versioning_plan_v5_0A_done.md#h5--regression-status)).
 
 **Autostart:** **Manual** per A8-H policy — wizard may add service later (**DESIGN-ONLY** for A11).
 
