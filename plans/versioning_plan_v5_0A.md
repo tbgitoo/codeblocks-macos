@@ -8,7 +8,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 
 ---
 
-## Status (2026-12-30)
+## Status (2026-12-31)
 
 | Item | State |
 |------|--------|
@@ -21,6 +21,7 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **G1-D** | **CLOSED** (2026-12-30) — [sign-off](#g1-d-design-sign-off) |
 | **G1-R** | **OPEN** — runtime validation during **A6–A8** |
 | **G3-D / G3-R** | Design partial (sign-off open) / build regression **OPEN** |
+| **A8-H** | **PLANNING ONLY** — [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md); no migration |
 
 ---
 
@@ -46,10 +47,11 @@ Companion to [versioning_plan_v5_0.md](versioning_plan_v5_0.md). **Goal:** Ardui
 | **A5** | CDC-ACM classifier | **COMPLETED** — see [A5](#a5-cdc-acm-classifier) |
 | **A6** | Manager singleton + IPC | **UNBLOCKED** — **G1-D CLOSED**; **A5** + **A4-T** ready |
 | **A7** | Async authorization + bridge launch | **USER-VERIFIED** launch (**`-r -e`**, **ptyserial**); **G1-R** open until **A8** |
-| **A8** | PTY registration, unplug, stale | **A7**; **G1-R** |
+| **A8** | PTY registration, unplug, stale | **USER-VERIFIED**; **G1-R** partially open |
+| **A8-H** | Termux inventory + consolidation **plan** | **PLANNING ONLY** — [A8-H doc](versioning_plan_v5_0A_A8H_cleanup.md); blocks no runtime work |
 | **A9** | `serial-discovery` Android patch | **G3-D**; **A8** |
 | **A10** | Install + CLI validation | **A9**; **G3-R** |
-| **A11** | Code::Blocks provisioning plan | **A10** |
+| **A11** | Code::Blocks wizard provisioning (**implements A8-H contract**) | **A10**; normative layout in [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative) |
 
 IPC/state machine: authoritative in [archive A2 / IPC v1](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1). Bridge: **`android_usb_serial/bridge`** @ zombie-fix **`4ac2f671…`**.
 
@@ -598,10 +600,52 @@ bash ~/experiments/a8-manager-20261231/manager/scripts/a8-interactive-bridge-tes
 
 ---
 
+## A8-H — Termux environment consolidation (planning only)
+
+**Status:** **A8-H PLANNING ONLY** (2026-12-31). **No migration, no tablet mutations, no commits** from this milestone.
+
+**Deliverable:** [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md) — inventory, canonical layout, H1–H5 staged migration, regression matrix, rollback, open questions.
+
+### Fixed decisions (do not reopen)
+
+| Decision | Rule |
+|----------|------|
+| Git-derived source | Ultimately **`~/git/`** only (repos currently under `~/arduino-cli/`, `~/experiments/arduino-*-m1*`, partial `~/git/android_usb_serial` → planned relocation) |
+| Arduino package discovery | **`~/packages/`** CLI hierarchy (**`builtin/tools/`**, indexes, inventory) preserved; **independent** of CLI executable and source locations |
+| Source vs install | **`~/experiments/`** retains verified **A7/A8** baselines; production binaries must not depend on experiment paths after H3 |
+| Cleanup | Evidence-based **KEEP / INSTALL / ARCHIVE / REVIEW** only — no operational delete in A8-H |
+
+### Verified baselines preserved in plan
+
+- **`~/experiments/a8-manager-20261231/`** — USER-VERIFIED A8 (do not disturb until migration H5).
+- **`~/experiments/a7-manager-20261231/`** — A7 baseline.
+- **`~/experiments/serialusb-a4t/`** — A4-T transport (fixed receiver path until standardized).
+
+### A11 installation contract (normative; implement in A11 only)
+
+Directory conventions from A8-H are **binding for Code::Blocks Arduino wizard provisioning** on clean Termux:
+
+- All Git checkouts under **`~/git/`**.
+- Arduino CLI package/builtin-tool discovery works from **any cwd** via **explicit absolute config** (`directories.data` / `user` → **`~/packages`** or successor) — not cwd-relative `inventory.yaml`.
+- Installed binaries **outside** experiment trees; deterministic manager runtime (**`~/.android_usb_serial/run`** + **`state/`** target).
+- Dependencies via established managers (`pkg`, pinned `git` builds, filesystem install into **`~/packages/builtin/tools/`**).
+- **Pinned versions** and Android patches (incl. **ctags** regex, **serial-discovery** A9 patch).
+- Provisioning **repeatable, idempotent**; detect/preserve existing installs unless explicit upgrade; **rollback** on failure.
+
+**Do not implement wizard provisioning during A8-H.** Full contract: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative).
+
+### Gates unchanged
+
+- **G1-R** — **OPEN** (not closed by A8-H).
+- **G3-D / G3-R** — unchanged; **A9** still after **A8**, not blocked by A8-H paperwork.
+
+---
+
 ## Downstream milestones (summary)
 - **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A8** bridge integration; **G1-R** open.
 - **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8** tablet sign-off.
 - **A8:** **USER-VERIFIED** CPX register/ready/**`LIST_PORTS`** + unplug — [A8 section](#a8--bridge-registration-pty-lifecycle-unplug--stale--restart-implementation); **G1-R** partially open.
+- **A8-H:** Termux consolidation **plan only** — [A8-H section](#a8-h--termux-environment-consolidation-planning-only); **A11 contract** in [cleanup plan §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative).
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
 - **A10:** Install patched discovery; matrix **A10-A–H** (no `/dev` error, PTY addresses, vid/pid, async grant, regressions); feeds **M2** evidence only.
 - **A11:** Pinned `android_usb_serial`, autostart docs, permission/refresh UX, Uno fallback.
