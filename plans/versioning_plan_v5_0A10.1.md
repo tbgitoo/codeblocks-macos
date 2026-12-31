@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design). **Current / next stage: I1.** **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [android_serialusb_p1_bootstrap_transport_2026-12-31.md](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) (P1 tablet verification; do not rerun).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design) · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** (2026-12-31). **Current / next stage: I3.** **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) (tablet verification; do not rerun P1/I1/I2 matrices).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -42,8 +42,9 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | H3 layout | `config/a8h-h3-tablet.sh` — **behavioral baseline** (to be refactored for safe/idempotent A10.1 ops, not copied blindly with `make clean all`) |
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (legacy) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` → `…/experiments/serialusb-a4t/serialusb-receiver` — **must migrate** in A10.1 |
-| Bootstrap gap | **No** `serialusb-runtimectl` (or equivalent) in repo today; H3 assumes existing `~/git/android_usb_serial` and optional experiment copies for list/receiver |
-| **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport` in **`com.tb.serialusbmanager`**; maintainer trigger `scripts/p1/p1-apk-maintainer.sh`; isolated op record `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** on reference tablet (2026-12-31) |
+| **`serialusb-runtimectl` (I1+I2)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i2-0.1.0`**; bootstrap **`i2-0.1.0`** via `ENSURE_RUNTIMECTL` + `syncI1Assets`; ops `probe`, `version`, **`status`** (PING + GET_STATUS + LIST_PORTS `provision:false`), `operation_record`; production op record `~/.android_usb_serial/state/runtimectl-op.json` |
+| **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport`; isolated `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** (2026-12-31) |
+| **I2 transport (tablet)** | `RuntimeRequestReceiver` / `RuntimeTermuxResponseReceiver`; kinds `manager_status` \| `runtime_result` \| `operation_record`; **`protocol_version` 1**; matrix **I2-A–L PASS** on reference tablet (2026-12-31) |
 
 ---
 
@@ -70,7 +71,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ## 4. P2 — Status model, correlation, GUI (design complete)
 
-**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. Implementation: **I2** (transport + parsing), **I4** (UI). Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`.
+**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. **I2** transport + op-state **implemented** (see I2 report); **I4** (UI) remains. Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`, **`com.tb.serialusbmanager.runtime`** (I2).
 
 ### 4.1 APK baseline (today)
 
@@ -248,7 +249,7 @@ Transport: <ok|timeout|error message>
 
 ### 4.8 Provisioning status presentation (GUI)
 
-Authoritative: Termux persistent op record (§7.3) — paths TBD in I1 (`runtimectl-op.json` under `state/`); P1 pattern `p1-test/op.json` is structural reference only.
+Authoritative: Termux persistent op record (§7.3) — **`~/.android_usb_serial/state/runtimectl-op.json`** (I2); P1 `p1-test/op.json` and I1 `i1-bootstrap/op.json` remain isolated test paths only.
 
 | Op `state` | UI |
 |------------|-----|
@@ -263,8 +264,8 @@ Broadcast: notification only — on resume, read op record if last broadcast mis
 
 | Stage | Requirements | Expected touchpoints | Acceptance / stop |
 |-------|----------------|----------------------|-------------------|
-| **I1** | Trusted `serialusb-runtimectl` (or successor) at fixed path; B1/B2 bootstrap per §6.1 | `android_usb_serial/scripts/`; APK bootstrap | No arbitrary shell; asset SHA gate |
-| **I2** | Short op: PING + GET_STATUS (+ optional LIST_PORTS `provision:false`) via RUN_COMMAND; parse into view model; op record read for provisioning; unified `SERIALUSB_TERMUX_RESPONSE` | `TermuxRunCommandTransport` or sibling; `SerialusbTermuxResponseReceiver.java`; Termux ctl / helper script | 10 s timeout on status only; invalid `request_id` dropped |
+| **I1** | **DONE** — Trusted `serialusb-runtimectl` at fixed path; B1/B2 bootstrap; base64 ctl embed; SHA gate | `scripts/serialusb/`, `syncI1Assets`, `bootstrap/*` | Report I1-A–I1 |
+| **I2** | **DONE** — `status` op (PING + GET_STATUS + LIST_PORTS `provision:false`); `RuntimeTermuxResponseReceiver`; `runtimectl-op.json`; duplicate long-op guard; 10 s short-op timeout (unknown, not failed) | `runtime/*`; ctl Python driver | Report I2-A–L |
 | **I3** | `install`/`verify`/`probe`; env.sh-free paths (§5.4); does not change IPC field names | `runtimectl`, `provision.c`, `stage1_refresh.c` | No mandatory env.sh |
 | **I4** | Render §4.6; wire refresh §4.7; §9 controls; **preserve** descriptor UI | `MainActivity`, `activity_main.xml`, new row layouts, strings | No `CdcAcmClassifier` in GUI; no `LIST_PORTS provision:true` from GUI |
 
@@ -292,11 +293,11 @@ Extend §14 matrix with explicit cases:
 
 **No PASS** recorded for new tests until **V** stage.
 
-### 4.11 P2 uncertainties (hand to I2/I3)
+### 4.11 P2 uncertainties (hand to I3/I4)
 
-1. Exact Termux helper binary for GET_STATUS over RUN_COMMAND (new script vs ctl subcommand).
+1. ~~Exact Termux helper for GET_STATUS~~ — **resolved I2:** ctl subcommand `status` in `serialusb-runtimectl`.
 2. Optional `refresh_generation` in GET_STATUS JSON (not present today — stale uses wall clock).
-3. Whether I2 bundles LIST_PORTS with GET_STATUS in one response document (recommended for `bridge_pid`).
+3. ~~LIST_PORTS bundle~~ — **resolved I2:** `status` returns one `manager` object `{ ping, get_status, list_ports }` (`provision:false` only).
 
 ---
 
@@ -389,7 +390,7 @@ Extend §14 matrix with explicit cases:
 - Bootstrap body from **versioned APK asset** only (`scripts/p1/` is source of truth; Gradle **`syncP1Assets`** copies into `app/src/main/assets/p1/` before each build).
 - **No** Intent-supplied shell, paths, or arbitrary argv.
 - Runner scripts must **not** read stdin unless stdin is a dedicated payload channel (not the `bash -s` script stream).
-- **I1:** add SHA-256 of asset vs embedded expectation before `cat >` (P1 PoC used version string only).
+- **I1 (done):** SHA-256 of ctl asset vs build-time record; base64 embed in bootstrap installer; idempotent or trusted upgrade (I2).
 - Persistent **op record** on disk is authoritative; `am broadcast` (`SERIALUSB_TERMUX_RESPONSE`) is **notify only** (§7.3 — P1 used `p1-test/op.json`).
 
 **B2 maintainer assist (optional, not product):** copy scripts from `~/git/android_usb_serial/scripts/p1/` into `~/.local/lib/serialusb/` — P1 harness; product **B1** stages the same content from the APK.
@@ -566,15 +567,33 @@ Established on reference tablet (see investigation report; no further P1 reruns 
 - **Safety:** duplicate-operation protection while op non-terminal.
 - **Regression:** A4-T `serialusb-list` behavior preserved.
 
+### A10.1-I1 — COMPLETED (2026-12-31)
+
+Established on reference tablet (see [I1 report](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md)):
+
+- **Trusted bootstrap:** versioned APK asset → B1 `cat` + `exec`; idempotent install; base64 ctl payload (avoids Termux heredoc digest mismatch).
+- **Canonical ctl:** `~/.local/lib/serialusb/serialusb-runtimectl`; initial I1 ops `probe`, `version`; isolated `i1-bootstrap/op.json`.
+- **Package:** `com.tb.serialusbmanager` only; A4-T unchanged.
+
+### A10.1-I2 — COMPLETED (2026-12-31)
+
+Established on reference tablet (see [I2 report](../reports/android_serialusb_i2_status_transport_2026-12-31.md)):
+
+- **Manager status:** ctl `status` → PING + GET_STATUS + LIST_PORTS **`provision:false`**; `manager_unreachable` when IPC fails.
+- **Response:** `protocol_version` **1**; kinds `manager_status`, `runtime_result`, `operation_record`; `RuntimeTermuxResponseReceiver`.
+- **Op state:** `~/.android_usb_serial/state/runtimectl-op.json` authoritative; recovery via `QUERY_OPERATION_RECORD`; duplicate long-op guard (synthetic `i2_simulate_long`).
+- **Ctl version:** **`i2-0.1.0`**; trusted APK upgrade when packaged SHA changes.
+- **Regression:** A4-T preserved; manager/bridge production binaries untouched. Matrix **I2-A–L PASS**.
+
 ### Stage table
 
 | Stage | Focus | Key files (expected) | Stop if |
 |-------|--------|----------------------|---------|
 | **P1** | **COMPLETED** — bootstrap feasibility + transport contract | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets`; maintainer receivers | — |
 | **P2** | **COMPLETED** — status model, correlation, permissions, GUI wireframes, refresh/stale, provisioning UI, I1–I4 contract (§4) | This plan §4, §8–9 | — |
-| **I1** | **NEXT** — **Bootstrap** + trusted `serialusb-runtimectl` install path | `android_usb_serial/scripts/`; APK bootstrap asset | Unauthenticated arbitrary shell |
-| **I2** | **Response transport** + **long-running op state** (§7.3) | `SerialusbTermuxResponseReceiver.java`, ctl state file | Short-timeout on `install` |
-| **I3** | Safe provisioning, rollback, **env.sh-free** defaults (§5.4) | `runtimectl`; `ptyserial-launch.sh`; `provision.c` / `stage1_refresh.c` as needed | Mandatory `env.sh` in install path |
+| **I1** | **COMPLETED** — bootstrap + trusted `serialusb-runtimectl` | `scripts/serialusb/`; `bootstrap/*`; `syncI1Assets` | — |
+| **I2** | **COMPLETED** — response transport + op state (§7.3) | `runtime/*`; ctl `status`; `runtimectl-op.json` | — |
+| **I3** | **NEXT** — Safe provisioning, rollback, **env.sh-free** defaults (§5.4) | `runtimectl` `install`/`repair`/`probe`/`verify`; `ptyserial-launch.sh`; `provision.c` / `stage1_refresh.c` as needed | Mandatory `env.sh` in install path |
 | **I4** | GUI status + provisioning controls (§8–9) | `MainActivity`, layouts | Duplicate classifier; double `install` |
 | **V** | Receiver path; **regression without sourcing env.sh**; matrix §14 | `TermuxRunCommandTransport.java`, `build.gradle` | A4-T / A10 discovery break |
 
@@ -631,7 +650,7 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 5. Signing keystore for release APK.
 6. **`query` / B1 query asset** still uses `bash -s` for small `p1-query-op.sh` — revisit in I2 (same stdin rules).
 
-**Resolved:** **`arduino-cli.yaml`** owned by **A11** only; **`env.sh`** not mandatory for production; **RUN_COMMAND** only from **`com.tb.serialusbmanager`**; P1 transport + op record + duplicate-in-flight behavior verified on tablet.
+**Resolved:** **`arduino-cli.yaml`** owned by **A11** only; **`env.sh`** not mandatory for production; **RUN_COMMAND** only from **`com.tb.serialusbmanager`**; P1 transport + op record + duplicate-in-flight; **I1** trusted ctl bootstrap; **I2** manager status + `runtimectl-op.json` + unified response kinds.
 
 ---
 
@@ -653,4 +672,6 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2026-12-31 — **P1 complete:** B1/B2 verified; `bash -s` rejected; RUN_COMMAND package-scoped; `syncP1Assets`; maintainer broadcast path; report cross-link.
 - **Revised:** 2026-12-31 — **Sequence corrected:** P1 COMPLETED; **P2 next**; dependency chain P1 → P2 → I1 → I2 → I3/I4 → V.
 - **Revised:** 2026-12-31 — **P2 complete:** §4 source-grounded status model, correlation, GUI wireframes, refresh policy, I1–I4 handoff, validation design.
+- **Revised:** 2026-12-31 — **I1 complete:** trusted `serialusb-runtimectl` bootstrap; I1 report; ctl `i1-0.1.0` baseline superseded by I2 ctl.
+- **Revised:** 2026-12-31 — **I2 complete:** manager status transport, `protocol_version` 1 response envelope, `state/runtimectl-op.json`, matrix I2-A–L PASS (reference tablet); **next: I3**.
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).

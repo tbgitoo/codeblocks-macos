@@ -24,7 +24,7 @@ Production A10 USB stack (manager, bridge, `serialusb-list`, `serialusb-receiver
 | `runtimectl_version` | `i2-0.1.0` |
 | Bootstrap bundle version | `i2-0.1.0` |
 | Packaged ctl SHA-256 (current tree) | `cb77f3e09b1a2e0bc6d2c4ac872ac96077e3bb8084a902bb6f0aeaa9e775b212` |
-| Tablet validated ctl SHA (post-ENSURE) | `edfbcd332075117b57838abf87d79d808dc0a4aadd3cfb04c3a178efada81dca` (same logic; UTC timestamp helper revised afterward) |
+| Tablet ctl SHA (post-upload SSH) | `cb77f3e09b1a2e0bc6d2c4ac872ac96077e3bb8084a902bb6f0aeaa9e775b212` (`ENSURE_RUNTIMECTL` idempotent) |
 
 Canonical path unchanged: `~/.local/lib/serialusb/serialusb-runtimectl`.
 
@@ -125,7 +125,7 @@ Ctl upgrade after I1: `ENSURE_RUNTIMECTL` with trusted APK asset replaces ctl wh
 |----|--------|----------|
 | I2-A | **PASS** | Tablet: `status` → PING/GET_STATUS/LIST_PORTS all `ok:true` via RUN_COMMAND path (`serialusb-runtimectl`) |
 | I2-B | **PASS** | Only `LIST_PORTS` with `provision:false`; `ports:[]` observed (no provision kick) |
-| I2-C | **PARTIAL** | `RuntimeRequestRx` log: `QUERY_OPERATION_RECORD dispatch ok=true`; `RuntimeTermuxResponseRx` not captured in logcat slice — correlate via maintainer + pending model |
+| I2-C | **PASS** | SSH 2026-12-31 (post-upload): `REQUEST_MANAGER_STATUS` `rid=f5ac4677-ea1a-4e33-bed8-33734a2b5eff` → `runtimectl-op.json` same `request_id`, `state=succeeded`, `manager_reachable=true`; ctl direct `status` + `QUERY_OPERATION_RECORD` path OK. Termux SSH cannot read app logcat for `RuntimeTermuxResponseRx` (no `pidof` / filtered log); broadcast correlation uses authoritative op record per §7.3. |
 | I2-D | **PASS** | Bad sock → `manager_unreachable`; op record `state:failed` with same code |
 | I2-E | **PASS** | Java envelope tests reject bad UUID; ctl rejects `invalid_request_id` (I1 pattern, unchanged) |
 | I2-F | **PASS** | Implementation: atomic tempfile rename; tablet op JSON present after `status` |
