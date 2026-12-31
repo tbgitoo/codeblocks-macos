@@ -307,7 +307,11 @@ Termux uid (single security domain)
 | Tablet | `~/experiments/a6c-manager-20261230/manager` — **`make clean all test`** | **PASS** (unit suites; full log may be slow over SSH) |
 | Tablet **`manager_a6c_test`** | `./bin/manager_a6c_test` | **PASS** |
 
-**Live `serialusb-list` + manager GET_STATUS with CPX:** **Outstanding** in this session — `serialusb-list` blocks on RUN_COMMAND until timeout when no USB/app response; repeat with CPX connected using `ANDROID_USB_SERIAL_SERIALUSB_LIST=~/experiments/serialusb-a4t/serialusb-list`.
+**Live tablet (user, 2026-12-30):** **PASS** — `serialusb-list` → CPX **`usb_enumeration` v1** (**0x239A/0x8018**); manager on `~/experiments/a6c-manager-20261230/run-live` with **`ANDROID_USB_SERIAL_SERIALUSB_LIST`** → **GET_STATUS** one **`candidate`** at `/dev/bus/usb/001/002`, **`summary.active/pending` 0**; **PING** `manager_version` **0.1.0**, `uptime_sec` **51**.
+
+**Regression (user, 2026-12-31):** **PASS** — **Adafruit CPX** connected; `~/experiments/a6c-manager-20261230/manager` binary on **`run-live`**; **PING** / **GET_STATUS** (`candidate`, **0x239A/0x8018**) / **LIST_PORTS** (`ports:[]`) via Unix socket; **SIGINT** (foreground **Ctrl+C**, pid **6285**) → stderr **`shutting down`** then **`shutdown complete`** (Stage 1 child process-group teardown). Background **SIGTERM** also reaches **`shutdown complete`**; bash **`&`** may need **Enter** for prompt redraw (cosmetic).
+
+**Shutdown note (code):** `stage1_refresh_shutdown()` kills **`serialusb-list`** process group on exit; redeploy via rsync/tar + **`make all`** on tablet.
 
 ---
 
@@ -359,5 +363,6 @@ Termux uid (single security domain)
 - **Revised:** 2026-12-30 — **A6-A** native manager singleton, shutdown, stale recovery; host + Termux tests **PASS**; see [A6-A](#a6-a-manager-singleton-startup-shutdown-stale-recovery).
 - **Revised:** 2026-12-30 — **A6-B** IPC v1 **PING** / **GET_STATUS** / **LIST_PORTS**; host + Termux **`make test`** **PASS**; see [A6-B](#a6-b-manager-ipc-v1-server).
 - **Revised:** 2026-12-30 — **A6-C** Stage 1 **`serialusb-list`** + CDC-ACM + **`GET_STATUS`**; see [A6-C](#a6-c-stage-1-metadata-refresh-and-classification).
+- **Revised:** 2026-12-31 — User **CPX regression** on tablet: full IPC smoke + clean **SIGINT** shutdown (`shutdown complete`).
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
