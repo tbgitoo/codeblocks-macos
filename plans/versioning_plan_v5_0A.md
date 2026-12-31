@@ -19,7 +19,7 @@ Forward implementation plan from **A9** onward. **Companion:** [versioning_plan_
 | **A1–A8** | **COMPLETED** — [archive](versioning_plan_v5_0A_done.md#implementation-and-validation-record-a4-t-through-a8) |
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **OPEN** — closes during **A9/A10** |
-| **A8-H** | **PLANNING COMPLETE**; **implementation NOT STARTED** (after **A9**) |
+| **A8-H** | **H3/H4-A done**; **H5 partial** (A4-T + A8 **PASS**; **A7** **USER** optional) — [A8-H implementation](#a8-h--termux-consolidation-implementation-2026-12-31) |
 | **A9** | **IMPLEMENTED** — native Termux build + mock IPC **PASS**; **G3-R** partial |
 | **A10**, **A11** | **PENDING** |
 
@@ -47,7 +47,7 @@ A9  →  A8-H  →  A10  →  A11
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
 | **A9** | Android **`serial-discovery@1.5.2`** patch (`sync_android.go`) | **G3-D** closed; manager **A8** IPC | **IMPLEMENTED** (2026-12-31) |
-| **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** implementation **complete** | **NOT STARTED** |
+| **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** complete | **IN PROGRESS** — H3 accepted; H5 A4-T + A8 **PASS** (2026-12-31); A7 optional |
 | **A10** | Install patched discovery; CLI validation; **G3-R** closure | **A8-H** + **A9** artifacts | **PENDING** |
 | **A11** | Code::Blocks wizard provisioning ([A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative)) | **A10** | **PENDING** |
 
@@ -163,17 +163,104 @@ Arduino CLI; IPC v1 schema; manager; USB→PTY bridge; SerialUSBManager; Termux:
 
 ---
 
-## A8-H — Termux consolidation (implementation reference)
+## A8-H — Termux consolidation (implementation 2026-12-31)
 
-| Field | Value |
-|-------|--------|
-| **Planning** | **COMPLETE** — [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md) |
-| **Implementation** | **PENDING** — **after A9**, **before A10** |
-| **Sequence** | **H1 → H2 → H3 → H4-A → H5 → H4-B** (authoritative in A8-H doc only) |
+**Authoritative plan:** [versioning_plan_v5_0A_A8H_cleanup.md](versioning_plan_v5_0A_A8H_cleanup.md) (plan text unchanged). **Sister-repo scripts:** `android_usb_serial/config/`.
 
-**Fixed decisions (do not reopen):** Git source under **`~/git/`**; Arduino **`directories.data`** = target **`$HOME`** (packages under **`~/packages/`**); production binaries outside **`~/experiments/`**; deterministic **`~/.android_usb_serial/run`** + **`state/`**; **H4-B** cleanup only after **H5** and user approval.
+### H2 installation decisions (resolved 2026-12-31)
 
-**A11 contract:** normative layout in [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative) — implemented in **A11**, not during **A8-H** paperwork.
+| §16 topic | Decision |
+|----------|----------|
+| Executable prefix | **`~/.local/bin`** (+ **`~/.local/lib/android_usb_serial`**, **`~/.local/lib/serialusb`**) |
+| Go module cache | **`~/go`** retained (no move) |
+| `inventory.yaml` | **Keep both** `$HOME/inventory.yaml` and `~/packages/inventory.yaml`; **no merge** |
+| Termux-serial-tty | **KEEP** `~/git/Termux-serial-tty`; production bridge from **`~/git/android_usb_serial/bridge`** |
+| A4-T receiver | **Canonical copy** `~/.local/lib/serialusb/serialusb-receiver`; **APK still uses** `~/experiments/serialusb-a4t/serialusb-receiver` until coordinated APK update |
+| Manager autostart | **Manual** — no Termux service in A8-H |
+| Platform cores | Under **`~/packages/`** per Arduino **`PackagesDir()`** (unchanged) |
+
+### H3 results (tablet)
+
+| Item | Result |
+|------|--------|
+| Canonical source | **`~/git/android_usb_serial`** full repo (rsync from host + `.git`) |
+| Config | **`~/.config/arduino-cli/arduino-cli.yaml`** — `directories.data: /data/data/com.termux/files/home` |
+| Env | **`~/.config/android_usb_serial/env.sh`** |
+| Production bins | **`~/.local/bin`**: `android_usb_serial_manager`, `ptyserial`, `ptyserial-launch.sh`, `serialusb-list`, `arduino-cli` |
+| Manager runtime | **`~/.android_usb_serial/run`** + **`state`** — **PING OK** (H3 smoke) |
+| **`make test`** (manager) | **PASS** from **`~/git/android_usb_serial/manager`** (`TMPDIR=$PREFIX/tmp`) |
+| Host **`make test`** | **PASS** after shared fixture changes |
+| Builtin-tool gate | **PARTIAL** — `config dump` from **`/tmp`** shows correct **data** root; five M1 binaries **on disk**; `arduino-cli version` requires **`--config-file`** from **`$HOME`** (inventory write); full CLI recognition w/o download **→ H5/A10** (`board list` deferred) |
+| Patched discovery | **Not** installed to **`~/packages/builtin/tools/`** (A10) |
+| Experiment baselines | **Untouched** (`a7`, `a8`, `g1r`, `a9`, `serialusb-a4t`, M1 trees) |
+
+**Install idempotency:** `bash ~/git/android_usb_serial/config/a8h-h3-tablet.sh`
+
+### Test organization (H3)
+
+- **`tests/fixtures/usb_enumeration/`** — canonical five JSON files (manager + Gradle consume; legacy duplicate trees retained)
+- **`tests/integration/tablet/`** — A7/A8/G1-R interactive scripts (defaults → **`~/.local/bin/serialusb-list`**)
+- **`manager/scripts/`** — same scripts retained (dual path until **H4-B**)
+
+### H4-A
+
+Additive **`~/experiments/ARCHIVE/`** tarballs of baseline experiment trees + config snapshots + A9 patch copy — script **`config/a8h-h4a-archive-tablet.sh`**.
+
+### H5 — regression status
+
+| Area | Result |
+|------|--------|
+| Termux / PATH | **`~/.local/bin`** install verified |
+| Manager suite | **PASS** (tablet) |
+| Arduino CLI config | **PASS** arbitrary cwd **`config dump`** |
+| **A8 interactive** (CPX + USB grant) | **USER-VERIFIED PASS** (2026-12-31) — see below |
+| **A4-T** (`serialusb-list`) | **USER-VERIFIED PASS** (2026-12-31) — see below |
+| **A7** interactive | **Optional** — provision-only smoke; script paths need same fix as A8 pre-**H4-B** |
+
+**A4-T `serialusb-list` (tablet, 2026-12-31, production path):**
+
+```bash
+source ~/.config/android_usb_serial/env.sh
+~/.local/bin/serialusb-list
+```
+
+| Check | Outcome |
+|-------|---------|
+| Preconditions | **`~/.local/bin/serialusb-list`** + **`~/experiments/serialusb-a4t/serialusb-receiver`** executable; **`termux-usb -l`** → **`/dev/bus/usb/001/002`** |
+| CPX connected | **`usb_enumeration` v1** on stdout — **vendor_id 9114**, **product_id 32792** (`0x239A`/`0x8018`); CDC comm **0x02/0x02**, data **0x0A**, bulk endpoints (matches [archive A4-T](versioning_plan_v5_0A_done.md#a4-t-metadata-transport)) |
+| Unplug (empty bus) | **`{"schema_version":1,"devices":[]}`**; **`exit=0`** |
+| Replug stability | Two consecutive calls → **`1 /dev/bus/usb/001/002`** each |
+| APK receiver | Still **`~/experiments/serialusb-a4t/serialusb-receiver`** (H3 copy under **`~/.local/lib/serialusb/`** is not used by APK until coordinated update) |
+
+**A8 interactive bridge test (tablet, 2026-12-31T12:12:15Z):**
+
+```bash
+source ~/.config/android_usb_serial/env.sh
+bash ~/git/android_usb_serial/tests/integration/tablet/a8-interactive-bridge-test.sh
+```
+
+| Check | Outcome |
+|-------|---------|
+| Production paths | Manager **`~/.local/bin/android_usb_serial_manager`**; run/state **`~/.android_usb_serial/{run,state}`**; ptyserial **`~/.local/bin/ptyserial`** |
+| Manager lifecycle | Started by script (pid **8645**); **PING** OK; clean shutdown at end |
+| Stage 1 CPX | **`/dev/bus/usb/001/002`** — **vid `0x239A`**, **pid `0x8018`** → **`candidate`** |
+| **`LIST_PORTS` `provision=false`** | **`ports: []`** (pre-provision) |
+| Single **`provision=true`** | Batch **`interactive-20261231T121215Z-8629`**; pending **`bridge_starting`** → **`pty_active`** **`/dev/pts/2`** |
+| Registry | **`registration_id`** **`779d31dc-1f54-4853-9365-ec4a9f4c8004`**; **`bridge_pid`** **8867**; **`LIST_PORTS`** lists active port |
+| Script verdict | **`=== A8 SUCCESS (pending USER-VERIFIED) ===`** — consolidation layout + IPC path fix validated under production **`env.sh`** |
+| Log | **`~/experiments/a8-manager-20261231/a8-interactive-20261231T121215Z.log`** |
+
+**Pre-requisite fix (same day):** integration script no longer uses **`tests/integration/bin/`** — defaults align with H3 (**`MANAGER_BIN`**, **`ptyserial-launch.sh`**, canonical run dir unless **`A8_EXPERIMENT_DIR`** set).
+
+**Optional A7 (isolated run dir; pre-start production manager — see maintainer notes):**
+
+```bash
+# bash ~/git/android_usb_serial/tests/integration/tablet/a7-interactive-provision-test.sh
+```
+
+### H4-B
+
+**NOT EXECUTED.** Proposed manifest: `android_usb_serial/config/a8h-h4b-cleanup-manifest.md` — requires **H5** hardware sign-off (**A4-T** + **A8** **DONE**; **A7** optional) + **explicit user approval**.
 
 ---
 
@@ -229,6 +316,9 @@ Wizard **Uno fallback** when board identity **B** fails but discovery **A** pass
 - **Active doc split:** 2026-12-30 — archive through **A4**; active from **A4-T** (historical).
 - **Reorganized:** 2026-12-31 — **A4-T–A8** + closed gates moved to archive; active reset to **A9 → A8-H → A10 → A11**; **A8-H** implementation scheduled **after A9**.
 - **Revised:** 2026-12-31 — **A9 IMPLEMENTED** — Android **`sync_android`** + patch; Termux native build + mock IPC **PASS**; **G3-R** partial.
+- **Revised:** 2026-12-31 — **A8-H H3/H4-A** on tablet — canonical **`~/git/android_usb_serial`**, **`~/.local/bin`**, Arduino **`directories.data=$HOME`**; manager tests **PASS**; **H5** hardware pending; **H4-B** not executed.
+- **Revised:** 2026-12-31 — **H5 A8 interactive** **USER-VERIFIED PASS** on tablet (CPX **8018**, production manager/ptyserial, **`provision=true`** → **PTY active**); A4-T/A7 still **USER** pending; **H4-B** not executed.
+- **Revised:** 2026-12-31 — **H5 A4-T** **USER-VERIFIED PASS** — **`~/.local/bin/serialusb-list`**: CPX enumeration, unplug **devices:[]** **`exit=0`**, replug stable **`/dev/bus/usb/001/002`** ×2; **H4-B** still not executed (needs explicit approval).
 - **Prior revisions (2026-12-30 – 2026-12-31):** See [archive document control](versioning_plan_v5_0A_done.md#document-control-archive) and former active revision list through **G3-D** closure.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [arduino CLI discovery investigation](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)
