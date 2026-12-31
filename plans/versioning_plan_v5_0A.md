@@ -513,12 +513,83 @@ kill -TERM 8648   # → shutdown complete
 
 **Historical (pre-fix SSH run):** See checklist below — **`launcher_exit_1`** / **`Permission denied.`** before **`-r`** fix; retain for comparison only.
 
-### Remaining **A8** dependencies
+## A8 — Bridge registration, PTY lifecycle, unplug / stale / restart (implementation)
 
-- Persistent bridge socket; **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE**.
-- **`LIST_PORTS` `ports[]`** populated only after **BRIDGE_READY**.
-- **`summary.active`**, **`registration_id`**, liveness / **Stale** (not launcher **`waitpid`**).
-- Optional **SHUTDOWN_BRIDGE** on unplug while socket exists.
+**Overall status:** **USER-VERIFIED PASS** (2026-12-31, tablet Termux, isolated **`~/experiments/a8-manager-20261231/`**). **HOST-TESTED** + **Termux `make clean all test`** on same tree. **G1-R** partially closed — see matrix below (restart / forced **SIGTERM** still open).
+
+### A8 subtask status
+
+| Subtask | Scope | Status |
+|---------|--------|--------|
+| **A8-A** | Bridge IPC client (`manager_ipc.c`) + **ptyserial** hooks | **DONE** |
+| **A8-B** | Manager **`bridge_registry`** — hello, **REGISTER_BRIDGE**, **BRIDGE_READY**, **GOODBYE** | **DONE** |
+| **A8-C** | **`GET_STATUS`** / **`LIST_PORTS` `ports[]`** + **`summary.active`** | **DONE** |
+| **A8-D** | Socket disconnect → **10 s** grace → **stale**; launcher exit does not clobber registered bridge | **DONE** (host) |
+| **A8-E** | USB unplug → **SHUTDOWN_BRIDGE** push + clear registration; manager shutdown broadcasts **SHUTDOWN_BRIDGE** | **USER-VERIFIED** unplug teardown (see below); **SHUTDOWN_BRIDGE** push not log-verified |
+| **A8-F** | Manager restart / orphan adoption / **30 s** reconcile | **PARTIAL** (identity + **REGISTER_BRIDGE** reuse rules; full restart tablet test **NOT TESTED**) |
+
+### Files changed (`android_usb_serial`)
+
+**Manager:** `include/bridge_registry.h`, `include/device_state.h`, `include/ipc_json.h`, `src/bridge_registry.c`, `src/device_state.c`, `src/ipc_json.c`, `src/ipc_server.c`, `src/ipc_v1.c`, `src/provision.c`, `src/main.c`, `Makefile`, `tests/a8_bridge_test.c`, `scripts/a8-interactive-bridge-test.sh`
+
+**Bridge:** `examples/manager_ipc.c`, `examples/manager_ipc.h`, `examples/ptyserial.cpp`, `Makefile`
+
+### Architecture (brief)
+
+- **ptyserial** (post-**`forkpty`**, after USB attach for **BRIDGE_READY**): Unix socket → **`hello` / `role: bridge`** → **REGISTER_BRIDGE** (real **`pty_path`**, **`(bridge_pid, bridge_starttime)`**) → **BRIDGE_READY** → main loop polls for **SHUTDOWN_BRIDGE** → **GOODBYE** on exit.
+- **Manager:** persistent bridge slots on **`ipc_server`**; only **BRIDGE_READY** + live socket exports **`ports[]`**; **provision.c** ignores launcher exit when **`registration_id`** set or **pty_active**.
+
+### Host tests (2026-12-31)
+
+```text
+cd android_usb_serial/manager && make clean all test
+```
+
+**PASS:** **A6-A/B/C**, **A7**, **A8** (`inproc_register_ready_list`, `reject_bad_identity`, `integration_manager_socket`, `grace_stale`).
+
+### Termux build (tablet 2026-12-31)
+
+**`~/experiments/a8-manager-20261231/`** — **`manager` `make clean all test`** **PASS**; **`bridge` `make ptyserial`** with **`manager_ipc`**. Launcher: **`bin/ptyserial-launch.sh`** (sets **`ANDROID_USB_SERIAL_RUN_DIR`** / **`MANAGER_SOCK`** for **termux-callback**). Tablet fixes: **`/proc` starttime** field-20 parse; manager IPC **fd ≥ 100**; **`bridge_registry_is_port_exportable`** match by **`registration_id`**.
+
+### Interactive CPX — USER-VERIFIED (2026-12-31)
+
+| Run | Evidence |
+|-----|----------|
+| **`a8-interactive-20261231T094043Z.log`** | Batch **`interactive-20261231T094043Z-18530`**; poll **1** ~**6 s** after provision |
+| **GET_STATUS** | **`pty_active`**, **`registration_id` `0d94936a-f7ba-4b4f-8cbb-ad7ab84ff1dd`**, **`pty_path` `/dev/pts/2`**, **`summary.active`: 1**, **`pending`: 0** |
+| **LIST_PORTS** | **`ports[]`** with **`0x239A`/`0x8018`**, **`bridge_pid` 18654**, **`bridge_starttime` 37679929**, **`registered_at`** |
+| **Unplug** (prior run same session, polls 17–19) | **`disconnected`**, **`last_error` `usb_unplugged`**, registration cleared, **`active`: 0**, **`ports[]`** empty |
+
+Command (Termux, CPX connected):
+
+```bash
+export ANDROID_USB_SERIAL_SERIALUSB_LIST=~/experiments/serialusb-a4t/serialusb-list
+bash ~/experiments/a8-manager-20261231/manager/scripts/a8-interactive-bridge-test.sh
+```
+
+**Note:** `kill -TERM $(cat …/manager.pid)` may print **`cat: … No such file`** when **`run/`** was already cleared — harmless.
+
+### G1-R criteria 4–8 (runtime acceptance)
+
+| # | Criterion (from archive) | Status |
+|---|--------------------------|--------|
+| 4 | End-to-end **REGISTER_BRIDGE** / **BRIDGE_READY** / **GOODBYE** on tablet | **PARTIAL** — register + ready **PASS**; orderly **GOODBYE** not isolated |
+| 5 | **PTY active** in **LIST_PORTS**; **`summary.active`** | **PASS** (user run **09:40:49Z**) |
+| 6 | Persistent socket liveness / **10 s** grace / **stale** | **PARTIAL** (host **`grace_stale`**; tablet disconnect-after-unplug **PASS**) |
+| 7 | Unplug + manager shutdown / restart adoption | **PARTIAL** — unplug **PASS**; manager restart / orphan adoption **NOT TESTED** |
+| 8 | Safe **SIGTERM** via **`(pid, starttime)`** | **NOT TESTED** |
+
+**G1-R:** **OPEN** for restart adoption, explicit **GOODBYE** / **SHUTDOWN_BRIDGE** logs, and criterion **8**.
+
+### Deviations
+
+- **`devices.json` reload** on manager restart remains minimal (Stage 1 refresh reconciles USB presence); orphan **REGISTER_BRIDGE** matches **`(pid,starttime)`** + **`pty_path`** per A2.
+- Host tests use **`ANDROID_USB_SERIAL_TEST_SKIP_IDENTITY=1`** when **`/proc`** starttime is unavailable (Linux/Android production paths use real **`identity_ok`**).
+- **LIST_PORTS** omits top-level **`summary`** (per A2 schema); **`summary.active`** is on **GET_STATUS** only.
+
+### Remaining **A9** prerequisites
+
+- **`serial-discovery`** Android patch (**A9**) consuming **IPC v1** **`LIST_PORTS`** (A8 CPX path **verified** above).
 
 ### Deviations from A2
 
@@ -529,8 +600,8 @@ kill -TERM 8648   # → shutdown complete
 
 ## Downstream milestones (summary)
 - **A6:** **A6-A/B/C done** (singleton, IPC v1 client, Stage 1); milestone **not closed** — **A8** bridge integration; **G1-R** open.
-- **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8**.
-- **A8:** **PTY active** via bridge registration; unplug → **remove**; **Stale** via liveness (not **`waitpid(bridge_pid)`**).
+- **A7:** **USER-VERIFIED** **`termux-usb -r -e`** + **ptyserial** — [interactive test](#a7-interactive-usb-test-tablet-terminal); **G1-R** open until **A8** tablet sign-off.
+- **A8:** **USER-VERIFIED** CPX register/ready/**`LIST_PORTS`** + unplug — [A8 section](#a8--bridge-registration-pty-lifecycle-unplug--stale--restart-implementation); **G1-R** partially open.
 - **A9:** Patch **`serial-discovery@1.5.2`**: `sync_linux.go` → `linux && !android`; **`sync_android.go`** IPC client per **A2**; quick **START_SYNC** return + poll loop.
 - **A10:** Install patched discovery; matrix **A10-A–H** (no `/dev` error, PTY addresses, vid/pid, async grant, regressions); feeds **M2** evidence only.
 - **A11:** Pinned `android_usb_serial`, autostart docs, permission/refresh UX, Uno fallback.
@@ -548,7 +619,7 @@ kill -TERM 8648   # → shutdown complete
 | **Bridge** | Zombie-fix **`4ac2f671…`** validated |
 | **A2 IPC v1** | **Design done** — [archive](versioning_plan_v5_0A_done.md#ipc-design-a2-contract-v1) |
 | **G1-D** | **CLOSED** — **A6 unblocked** (design) |
-| **Manager** | **A6-A/B/C + A7** — Stage 1 + async **`termux-usb -e`** launch; **A8** bridge registration outstanding |
+| **Manager** | **A6–A8** implemented; **A8** tablet / **G1-R** outstanding |
 | **M1 serial-discovery slot** | Installed; replace at **A10** |
 | **adafruit:samd** for CPX FQBN | **TO VERIFY** |
 
@@ -580,5 +651,7 @@ kill -TERM 8648   # → shutdown complete
 - **Revised:** 2026-12-31 — **A7 tablet validation** on `~/experiments/a7-manager-20261231/` — **`make clean all test`** **PASS**; live **`provision=true`** → **`launcher_exit_1`** / **`Permission denied.`**; [tablet section](#tablet-validation-2026-12-31-agent-ssh-android-tablet).
 - **Revised:** 2026-12-31 — **A7 fix:** **`termux-usb -r -e`** + **`provision_launcher_last.log`** + **`a7-interactive-provision-test.sh`**; interactive USB test **PENDING**.
 - **Revised:** 2026-12-31 — **User interactive A7 PASS** — permission via SSH/bash; **ptyserial** **10898**, **PTY `/dev/pts/2`**; stable **`bridge_starting`** (A8 required for **`pty_active`**).
+- **Revised:** 2026-12-31 — **A8** bridge IPC + **`bridge_registry`**; host **`make test`** **PASS**; **`a8-interactive-bridge-test.sh`**; CPX runtime **PENDING**.
+- **Revised:** 2026-12-31 — **User interactive A8 PASS** — **`pty_active`** + **`LIST_PORTS` `/dev/pts/2`** (batch **`interactive-20261231T094043Z-18530`**); unplug → **`disconnected`**; experiment **`a8-manager-20261231`**.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md)
