@@ -6,6 +6,8 @@
 
 **Document control (2026-12-31):** Final planning corrections — migration sequence **H4-A → H5 → H4-B**; generated test artifact policy (§10A.2). **Arduino CLI data-root regression** — root cause established ([investigation report](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)): **`directories.data` = parent of `packages/`** (`$HOME`), not `$HOME/packages`; **H3 gate remains OPEN** until runtime validation with corrected absolute config; **no operational changes** in A8-H. Prior entry: H3 gate + test organization (§10A, §12, §15.6–15.7).
 
+**Document control (2026-12-31, H5 hardware):** Tablet **H5** USB stack items **A4-T**, **A8 interactive**, and **A8 coordinated** multi-cycle — **USER-VERIFIED PASS** under production **`~/.local/bin`** + **`~/.android_usb_serial`** (detail §12 **H5 record**; mirror [active plan H5](versioning_plan_v5_0A.md#h5--regression-status)). **H5 sign-off** still **blocked** on **§12 H3** builtin-tool gate (8 criteria) and **H4-B** not started.
+
 **Normative for A11:** Directory conventions, **test organization**, and provisioning rules in [§15 — A11 installation contract](#15-a11-installation-contract-normative) and [§10A — Test organization contract](#10a-test-organization-contract-normative-for-a11) are the **Code::Blocks Arduino wizard provisioning contract** on Android/Termux. A11 implements; A8-H does not.
 
 ---
@@ -455,6 +457,7 @@ Only **A** belongs in the default Git tree. **B** must be reproducible via **`ma
 | **A4-T operational smoke** | `scripts/serialusb-list` (built receiver path per A4-T) | N/A | CPX / empty bus |
 | **A7 interactive** | `bash tests/integration/tablet/a7-interactive-provision-test.sh` *(after H3)* | N/A | **CPX + USB permission**; isolated `run-interactive/` |
 | **A8 interactive** | `bash tests/integration/tablet/a8-interactive-bridge-test.sh` *(after H3)* | N/A | **CPX**; `A8_PREP_ONLY=1` for non-provision checks |
+| **A8 coordinated** | `bash tests/integration/tablet/a8-coordinated-plug-test.sh` *(after H3)* | N/A | **CPX**; SSH-friendly **15s** countdowns per cable action; default **2** plug rounds (**empty → plug → unplug → plug → unplug**); optional **`A8_COORD_COUNTDOWN_SEC`**, **`A8_COORD_PLUG_ROUNDS`** |
 | **G1-R interactive** | `bash tests/integration/tablet/g1r-interactive-lifecycle-test.sh <mode>` *(after H3)* | N/A | **CPX**; one `provision=true` per invocation |
 
 **Offline tablet regression:** no prebuilt `*_test` in Git and none required in clone — from **`~/git/android_usb_serial/manager`**, **`export TMPDIR=$PREFIX/tmp`**, then **`make clean all test`** (builds then runs **`bin/manager_*_test`** in the working tree only).
@@ -535,6 +538,7 @@ Until **H5** completes successfully:
 | `manager/scripts/a7-interactive-provision-test.sh` | `tests/integration/tablet/a7-interactive-provision-test.sh` | **A7** manager + **termux-usb** + **ptyserial** | Built `manager/bin/android_usb_serial_manager`, `python3`, defaults to `~/experiments/serialusb-a4t/serialusb-list` and zombiefix **ptyserial** | **CPX**, USB permission UI | `manager/README.md` (line 70); [v5.0A A7 interactive](versioning_plan_v5_0A.md#a7-interactive-usb-test-tablet-terminal); H1 path grep |
 | `manager/scripts/a8-interactive-bridge-test.sh` | `tests/integration/tablet/a8-interactive-bridge-test.sh` | **A8** register + **LIST_PORTS** + unplug | A8 experiment layout or env overrides; **`ptyserial-launch.sh`** wrapper | **CPX**; `A8_PREP_ONLY=1` needs no USB provision | [v5.0A A8](versioning_plan_v5_0A.md); default **`A8_EXPERIMENT_DIR`** |
 | `manager/scripts/g1r-interactive-lifecycle-test.sh` | `tests/integration/tablet/g1r-interactive-lifecycle-test.sh` | **G1-R** shutdown / liveness / restart / unplug | Same stack as A8; **`G1R_EXPERIMENT_DIR`** | **CPX** per mode | New script (2026-12-31); G1-R matrix in v5.0A |
+| *(new — integration only)* | `tests/integration/tablet/a8-coordinated-plug-test.sh` | **A8** multi-cycle plug/unplug + **`provision=true`** under production layout | **`~/.local/bin/android_usb_serial_manager`**, **`ptyserial-launch.sh`**, **`~/.android_usb_serial/{run,state}`**; host may drive via **`ssh android-tablet 'bash …'`** | **CPX**; USB Allow per plug round | Sister repo only (2026-12-31); **USER-VERIFIED PASS** — §12 H5 record |
 | `manager/bin/manager_*_test`, `mock_g1r_bridge` *(tracked today)* | Working-tree **class B** — `manager/bin/` via **`make all`**; **not** production install | **A6–G1-R** | `make clean all test` | No | **H4-B**: `.gitignore` + untrack; until then may exist locally or in Git (legacy) |
 | `manager/tests/fixtures/*.json` **and** `app/src/test/resources/fixtures/*.json` | **`tests/fixtures/usb_enumeration/*.json`** *(planned)* | **A5/A6-C** | §10A.5 Makefile + Gradle | No | Remove legacy dirs **H4-B** only |
 
@@ -550,7 +554,8 @@ Until **H5** completes successfully:
 | Script | Isolated runtime dirs | Default external binaries | User involvement |
 |--------|----------------------|----------------------------|------------------|
 | **A7** | `…/run-interactive`, `state-interactive` under parent of `manager/` | `~/experiments/serialusb-a4t/serialusb-list`, zombiefix **ptyserial** | Approve USB dialog; **`provision=true`** once per run |
-| **A8** | `~/experiments/a8-manager-20261231/run`, `state` | **`ptyserial-launch.sh`**, bridge under experiment tree | CPX attach/unplug; poll **GET_STATUS** / **LIST_PORTS** |
+| **A8** | `~/experiments/a8-manager-20261231/run`, `state` *(interactive script defaults)*; **coordinated script** uses **`~/.android_usb_serial`** | **`ptyserial-launch.sh`**, **`~/.local/bin/ptyserial`** | CPX attach/unplug; poll **GET_STATUS** / **LIST_PORTS** |
+| **A8 coordinated** | **`~/.android_usb_serial/run`** + **`state`** (script starts/stops manager) | **`~/.local/bin/`** production install (manager, **ptyserial**, **ptyserial-launch.sh**) | Staged countdowns; **2×** plug→**`pty_active`**→unplug; same **`/dev/pts/2`** pattern per successful round (2026-12-31) |
 | **G1-R** | `~/experiments/g1r-validation-20261231/` (override **`G1R_EXPERIMENT_DIR`**) | Same pattern as A8 | Mode-specific (**shutdown**, **liveness**, **restart**, **unplug**) |
 
 These **must never** run from A11 default provisioning (§15.6). Logs are class **C** (§10A.2).
@@ -674,6 +679,22 @@ From an **arbitrary working directory**, with **absolute** `directories.data` = 
 | **User involvement** | CPX USB tests |
 | **Rollback** | §14 — H3 binary restore, config restore, **`packages`** tarball; **do not** proceed to **H4-B** |
 
+#### H5 hardware validation record (executed 2026-12-31 on tablet)
+
+**Authoritative narrative:** [versioning_plan_v5_0A.md — H5](versioning_plan_v5_0A.md#h5--regression-status). **This section** maps results to §13 matrix rows **C** and **F**.
+
+| §13 / script | Status | Notes |
+|--------------|--------|-------|
+| **C. A4-T** — **`~/.local/bin/serialusb-list`** | **PASS** | CPX **usb_enumeration v1**; unplug **`devices:[]`**; replug stable |
+| **F. A8** — **`a8-interactive-bridge-test.sh`** (production paths) | **PASS** | Single **`provision=true`** → **`pty_active`** **`/dev/pts/2`** |
+| **F. A8** — **`a8-coordinated-plug-test.sh`** | **PASS** | **~128s**; **empty → plug×2 (provision each) → unplug×2**; countdown UX (**PHASE 0** = stay unplugged, not “pull cable”); rounds registered distinct **`registration_id`** values; **`=== FULL SUCCESS ===`** |
+| **E. A7** interactive | **Optional / not required** for H4-B USB sign-off | Script paths still experiment-oriented pre-**H4-B** |
+| **G1-R** interactive matrix | **Not closed** via H5 | §13 note unchanged — separate from migration USB smoke |
+| **B. Arduino CLI** — §12 H3 gate (8 criteria) | **OPEN** | Partial **`config dump`** from **`/tmp`** only; full gate → **H5/A10** |
+| **H4-B** | **NOT EXECUTED** | Awaiting **H5** full sign-off + explicit user approval |
+
+**Sister-repo artifacts (not in this repo until pinned):** `tests/integration/tablet/a8-coordinated-plug-test.sh`; **`ptyserial-launch.sh`** exec target **`ANDROID_USB_SERIAL_PTYSERIAL_BIN`** (avoids wrapper self-exec when **`env.sh`** sets launcher path).
+
 ### H4-B — Final cleanup (after successful H5 only)
 
 | | |
@@ -696,7 +717,7 @@ From an **arbitrary working directory**, with **absolute** `directories.data` = 
 | **C. A4-T** | `serialusb-list`; RUN_COMMAND round-trip; CPX VID/PID; empty bus | CPX / APK |
 | **D. A6** | Singleton lock; PING; GET_STATUS; Stage 1 classification | Yes |
 | **E. A7** | `provision=true`; USB dialog; `termux-usb -r -e`; bridge launch | **User CPX** |
-| **F. A8** | REGISTER_BRIDGE; BRIDGE_READY; `pty_active`; LIST_PORTS `/dev/pts/N`; unplug; liveness | **User CPX** |
+| **F. A8** | REGISTER_BRIDGE; BRIDGE_READY; `pty_active`; LIST_PORTS `/dev/pts/N`; unplug; liveness; **coordinated** multi-cycle (`a8-coordinated-plug-test.sh`) | **User CPX** — interactive + coordinated **PASS** 2026-12-31 (§12 H5 record); G1-R modes not substituting for this row |
 | **G. Preservation** | No IPC v1 schema change; no usb_enumeration v1 change; Termux:API still works | Mixed |
 | **H. Test organization** | §10A.3 **`make test`** + **`testDebugUnitTest`**; shared **`tests/fixtures/usb_enumeration/`**; **`tests/integration/tablet/`** (or legacy paths pre-**H4-B**); production install excludes test sources/class **B** binaries | Mixed (install audit yes; CPX for integration) |
 | **I. Migration phase** | **H5** sign-off requires **B** + **H**; **H4-B** not started | Yes |
@@ -834,6 +855,7 @@ Arduino CLI **must** discover installed packages, platforms, libraries, and buil
 | Mis-set data root (regression) | `ARDUINO_DIRECTORIES_DATA=$HOME/packages` → `PackagesDir()` under **`packages/packages`** |
 | A11 data root (documented, not validated) | Absolute **`directories.data`** = **`$HOME`** in **`--config-file`** (§5.5, §12 H3) |
 | A8 binary checksums | `md5sum` on manager + ptyserial |
+| H5 A8 coordinated plug cycle | **`a8-coordinated-plug-test.sh`** over SSH; 2× **pty_active** + final empty bus — 2026-12-31 |
 | Git under ~/git | `git status` in each repo |
 | Partial android_usb_serial | `ls ~/git/android_usb_serial` → scripts only |
 | No manager running | `ps -ef` grep |

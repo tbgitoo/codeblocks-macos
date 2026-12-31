@@ -18,10 +18,11 @@ Forward implementation plan from **A9** onward. **Companion:** [versioning_plan_
 |------|--------|
 | **A1–A8** | **COMPLETED** — [archive](versioning_plan_v5_0A_done.md#implementation-and-validation-record-a4-t-through-a8) |
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
-| **G3-R** | **OPEN** — closes during **A9/A10** |
+| **G3-R** | **PARTIAL** — Android runtime **PASS** (**A10**); desktop **linux** regression **NOT TESTED** |
 | **A8-H** | **H3/H4-A done**; **H5** A4-T + A8 + **coordinated lifecycle** **PASS** (**A7** optional) — [A8-H implementation](#a8-h--termux-consolidation-implementation-2026-12-31) |
 | **A9** | **IMPLEMENTED** — native Termux build + mock IPC **PASS**; **G3-R** partial |
-| **A10**, **A11** | **PENDING** |
+| **A10** | **IMPLEMENTED** — patched discovery installed; empty bus + CPX **PASS** (2026-12-31); **G3-R** partial (no Linux regression) |
+| **A11** | **PENDING** |
 
 ---
 
@@ -29,7 +30,7 @@ Forward implementation plan from **A9** onward. **Companion:** [versioning_plan_
 
 | Gate | Blocks | Status |
 |------|--------|--------|
-| **G3-R** | **A10** discovery acceptance | **OPEN** — Android build + desktop **linux** regression + protocol/runtime tests |
+| **G3-R** | **A10** discovery acceptance | **PARTIAL** — Android build + runtime **PASS**; **linux** regression **NOT TESTED** (no host) |
 | **A8-H H3** (builtin-tool layout) | **A10** production install confidence | **OPEN** until post-**A9** runtime — [investigation](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md) |
 
 Closed gates (**G1-D**, **G1-R**, **G2-B**, **G3-D**) — full matrices in [archive](versioning_plan_v5_0A_done.md).
@@ -48,7 +49,7 @@ A9  →  A8-H  →  A10  →  A11
 |-----------|--------|--------------|--------|
 | **A9** | Android **`serial-discovery@1.5.2`** patch (`sync_android.go`) | **G3-D** closed; manager **A8** IPC | **IMPLEMENTED** (2026-12-31) |
 | **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** complete | **IN PROGRESS** — H3 accepted; H5 A4-T + A8 + coordinated plug cycle **PASS** (2026-12-31); A7 optional |
-| **A10** | Install patched discovery; CLI validation; **G3-R** closure | **A8-H** + **A9** artifacts | **PENDING** |
+| **A10** | Install patched discovery; CLI validation; **G3-R** closure | **A8-H** + **A9** artifacts | **IMPLEMENTED** (2026-12-31) — [A10 record](#a10--install-and-cli-validation) |
 | **A11** | Code::Blocks wizard provisioning ([A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative)) | **A10** | **PENDING** |
 
 **A8-H implementation must not begin before A9 is completed.** Migration steps remain authoritative only in [A8-H doc](versioning_plan_v5_0A_A8H_cleanup.md) (inventory, **H1–H5**, rollback) — not duplicated here.
@@ -146,20 +147,20 @@ Full design: [archive G3-D](versioning_plan_v5_0A_done.md#g3-d--design-sign-off-
 
 Arduino CLI; IPC v1 schema; manager; USB→PTY bridge; SerialUSBManager; Termux:API.
 
-### G3-R (closes in A9/A10) — **OPEN**
+### G3-R (closes in A9/A10) — **PARTIAL**
 
-| Criterion | A9 status |
-|-----------|-------------|
-| **`sync_android.go`** compiles **`GOOS=android`** | **NATIVE-BUILD-VERIFIED** (Termux **arm64**) |
-| Mock IPC client / events | **MOCK-TESTED** (`TestAndroidMockManagerIPC` **PASS**) |
+| Criterion | Status |
+|-----------|--------|
+| **`sync_android.go`** compiles **`GOOS=android`** | **NATIVE-BUILD-VERIFIED** (Termux **arm64**, **A9**) |
+| Mock IPC client / events | **MOCK-TESTED** (**A9**) |
 | Desktop **`GOOS=linux`** build after tag change | **NOT TESTED** |
-| **`arduino-cli board list`** / real manager / CPX | **RUNTIME-VERIFIED** → **A10** |
+| **`arduino-cli board list`** / real manager / CPX | **RUNTIME-VERIFIED** (**A10**, 2026-12-31) |
 
 ### A10 handoff
 
 - Apply patch or deploy from `~/experiments/a9-serial-discovery-20261231/` after **A8-H** layout.
 - Install to builtin slot per archive; run 20-item checklist + **linux** regression.
-- Close **G3-R** only after **A10** acceptance.
+- **G3-R** closes fully only after desktop **linux** regression (still **NOT TESTED**).
 
 ---
 
@@ -206,7 +207,7 @@ Arduino CLI; IPC v1 schema; manager; USB→PTY bridge; SerialUSBManager; Termux:
 
 Additive **`~/experiments/ARCHIVE/`** tarballs of baseline experiment trees + config snapshots + A9 patch copy — script **`config/a8h-h4a-archive-tablet.sh`**.
 
-### H5 — regression status
+### H5 — regression status {#h5--regression-status}
 
 | Area | Result |
 |------|--------|
@@ -284,17 +285,114 @@ bash ~/git/android_usb_serial/tests/integration/tablet/a8-coordinated-plug-test.
 
 ## A10 — Install and CLI validation
 
-**Prerequisite:** **A9** build + **A8-H** production layout (no experiment-path **`serial-discovery`**).
+**Status:** **IMPLEMENTED** (2026-12-31). **G3-R:** **PARTIAL** (Android **RUNTIME-VERIFIED**; desktop **linux** **NOT TESTED**).
 
-**Objectives:**
+**Prerequisite:** **A9** build + **A8-H** production layout — satisfied.
 
-- Install patched **`serial-discovery@1.5.2`** to **`$HOME/packages/builtin/tools/serial-discovery/1.5.2/`** (rollback **`.bak`**).
-- **`arduino-cli board list`** — no `/dev` permission error; **PTY** addresses; **vid/pid** on port properties.
-- Async USB grant → later **`add`** event; unplug → **`remove`**.
-- Desktop **Linux** **`serial-discovery`** regression (tag narrowing only).
-- Close **G3-R**.
+### Installation record
 
-**Checklist:** 20 items — [archive testing checklist](versioning_plan_v5_0A_done.md#testing-checklist-plan-only--do-not-run-in-v50a). Board identity **A** vs **B**: [archive](versioning_plan_v5_0A_done.md#board-identity-and-matching-separate-acceptance).
+| Item | Value |
+|------|--------|
+| Install path | **`$HOME/packages/builtin/tools/serial-discovery/1.5.2/serial-discovery`** |
+| Pre-A10 binary (M1 ARM64) SHA-256 | **`e2892aa0e114f4a35ad3566b6be5d1ba0cb72c29656927eeef061cc9d5f0a682`** |
+| Rollback copy | **`…/serial-discovery.m1-pre-a10.bak`** (same SHA as pre-install; `cmp` verified) |
+| Installed A9 binary SHA-256 | **`1596d83744aa589f62aedf47585b18dc81ab73701bfc615831953f5058b831c8`** (matches A9 record) |
+| Source artifact | **`~/experiments/a9-serial-discovery-20261231/serial-discovery/serial-discovery-a9`** |
+| Other builtin tools | **Unchanged** (spot-check **serial-monitor**, **mdns-discovery** SHA unchanged) |
+
+### Arduino CLI configuration
+
+| Item | Value |
+|------|--------|
+| Config | **`~/.config/arduino-cli/arduino-cli.yaml`** |
+| **`directories.data`** | Absolute **`/data/data/com.termux/files/home`** (= **`$HOME`**) |
+| Invocation | **`arduino-cli board list --config-file ~/.config/arduino-cli/arduino-cli.yaml`** from **`/tmp`** (cwd-independent) |
+| Pre-A10 symptom | **`open /dev: permission denied`** on **`START_SYNC`** (unpatched M1 **serial-discovery**) |
+| Post-A10 empty bus | **`{"detected_ports":[]}`**, exit **0**, **no** `/dev` error, **no** download attempts observed |
+
+### H3 builtin-tool gate (runtime, 2026-12-31)
+
+| # | Criterion | A10 result |
+|---|-----------|------------|
+| 1 | **`config dump`** → **`directories.data`** = absolute **`$HOME`** | **PASS** (from **`/tmp`**) |
+| 2–4 | Recognize five builtins; correct paths; no spurious download | **PASS** (inferred — **`board list`** launches patched **serial-discovery** without install/download errors) |
+| 5 | Cwd-independent | **PASS** (**`/tmp`**) |
+| 6–8 | Exec path / no **`~/git`** dep / manifest docs | **PARTIAL** — not exhaustively re-probed (e.g. rename **`~/git/arduino-cli`**); A11 inherits §12 H3 |
+
+### Manager (A10 session)
+
+| Item | Value |
+|------|--------|
+| Production socket | **`~/.android_usb_serial/run/manager.sock`** |
+| Start policy | Started only when socket absent (**pid 6679**); **PING** / **GET_STATUS** OK |
+| Note | Stale **G1-R** experiment manager (**pid 24150**) had **no** production socket — left running per manual policy; production manager coexisted |
+
+### Runtime validation
+
+**Empty bus (CPX unplugged):**
+
+- **`termux-usb -l`** → **`[]`**
+- **`GET_STATUS`** → **`devices:[]`**
+- **`board list --format json`** → **`detected_ports: []`**
+
+**CPX interactive** — script **`tests/integration/tablet/a10-cpx-discovery-test.sh`** (SSH-driven, 2026-12-31T15:14Z):
+
+| Check | Outcome |
+|-------|---------|
+| Stage 1 / metadata | **`serialusb-list`** / manager: **0x239A** / **0x8018** |
+| **`provision=true`** via discovery poll | USB Allow (user); **`pty_active`** without duplicate bridge on poll **2** |
+| **PTY** | **`/dev/pts/1`** (not hardcoded — session-specific) |
+| **LIST_PORTS** | Active port with matching **`registration_id`** |
+| **Board list JSON** | **`detected_ports[].port.address`** = **`/dev/pts/1`**; **`protocol`** **`serial`**; **`properties.vid`/`pid`** **`0x239A`** / **`0x8018`** |
+| **Unplug** | Removal poll **1**: **`detected_ports: []`** — **=== A10 CPX DISCOVERY SUCCESS ===** (~50s) |
+
+### Board identity (archive A vs B)
+
+| ID | Result |
+|----|--------|
+| **A — port discovery** | **PASS** — PTY + **serial** + **vid/pid** properties |
+| **B — board identification** | **NOT SATISFIED** — **`arduino-cli core list`** → **no platforms installed**; **`board list`** still reported **`matching_boards`** with FQBN **`arduino:samd:adafruit_circuitplayground_m0`** (index heuristic, not **`adafruit:samd:…`** with installed SAMD core). **Do not** claim **B** for wizard upload path; **Uno fallback** policy unchanged for **A11**. |
+
+### G3-R matrix (A10)
+
+| Criterion | Status |
+|-----------|--------|
+| **`sync_android.go`** compiles **`GOOS=android`** | **PASS** (**A9**, unchanged) |
+| Mock IPC **LIST_PORTS** / add-remove | **PASS** (**A9**) |
+| Real manager IPC + **START_SYNC** | **PASS** (**A10**) |
+| **`board list`** integration / no **`/dev`** enum | **PASS** (**A10**) |
+| Add/remove on plug/unplug | **PASS** (**A10** JSON) |
+| Desktop **linux** regression after tag change | **NOT TESTED** (no Linux VM/host per task) |
+
+### 20-item checklist (proportional scope)
+
+| # | Item | Evidence |
+|---|------|----------|
+| 1 | No USB | **A10** empty bus **PASS** |
+| 2–7 | CPX permission → PTY | **A10** poll **2** (+ prior **H5** A8) |
+| 4 | Permission on **`board list`** | **A10** observed |
+| 8–9 | Deny / duplicate prompts | **Not re-tested** (prior **H5** + single-session **A10**) |
+| 10 | No duplicate bridges | **A10** single **`pty_active`** |
+| 11–12 | Disconnect / reconnect | **A10** remove **PASS**; full reconnect cycle covered by **H5 coordinated** |
+| 13–16 | Concurrent clients / Hello / ping | **Out of A10 scope** (archive + **G1-R**) |
+| 17 | No unrelated PTYs | **A10** only **`/dev/pts/1`** when active |
+| 18 | Desktop regression | **NOT TESTED** |
+| 19 | Refresh after async grant | **A10** poll **2** (grant during discovery) |
+| 20 | **A** vs **B** separate | **A** **PASS**; **B** **blocked** (no SAMD core) |
+
+### Rollback
+
+Restore: **`cp -a …/serial-discovery.m1-pre-a10.bak …/serial-discovery`**; verify SHA **`e2892aa0…`**.
+
+### A11 handoff
+
+- Patched **serial-discovery** path and rollback **`.bak`** documented above.
+- **`a10-cpx-discovery-test.sh`** for maintainer re-check (not wizard default install).
+- Install **`adafruit:samd`** (or pin in manifest) before claiming **B** / upload UX.
+- **G3-R** remains **PARTIAL** until **linux** regression is run somewhere.
+- **H4-B** not executed.
+
+**Corrective changes:** None required (install-only + test script).
 
 ---
 
@@ -312,15 +410,15 @@ Wizard **Uno fallback** when board identity **B** fails but discovery **A** pass
 |------------|--------|
 | **Manager + IPC v1 (A8)** | Implemented — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-D** | **CLOSED** |
-| **G3-R** | **OPEN** |
-| **M1 serial-discovery slot** | Installed; replace at **A10** |
-| **adafruit:samd** (CPX FQBN **B**) | **TO VERIFY** at **A10** |
+| **G3-R** | **PARTIAL** — Android runtime **PASS**; **linux** **NOT TESTED** |
+| **M1 serial-discovery slot** | **Replaced** with A9 patch (**`.m1-pre-a10.bak`** rollback) |
+| **adafruit:samd** (CPX FQBN **B**) | **BLOCKED** — no platform installed; index-only match observed |
 
 ---
 
 ## Open uncertainties
 
-- **G3-R** compile/link and **`go.bug.st/serial`** dead code on android (**A9/A10**).
+- **G3-R** desktop **linux** regression after **`sync_linux.go`** tag change — **NOT TESTED**.
 - **A8-H H3** builtin-tool path vs cwd-relative **`inventory.yaml`** ([A8-H](versioning_plan_v5_0A_A8H_cleanup.md)).
 - **A4-T** residual: transport error tablet matrix item **9** not exhaustive (host tests cover policy).
 
@@ -338,6 +436,7 @@ Wizard **Uno fallback** when board identity **B** fails but discovery **A** pass
 - **Revised:** 2026-12-31 — **H5 A8 interactive** **USER-VERIFIED PASS** on tablet (CPX **8018**, production manager/ptyserial, **`provision=true`** → **PTY active**); A4-T/A7 still **USER** pending; **H4-B** not executed.
 - **Revised:** 2026-12-31 — **H5 A4-T** **USER-VERIFIED PASS** — **`~/.local/bin/serialusb-list`**: CPX enumeration, unplug **devices:[]** **`exit=0`**, replug stable **`/dev/bus/usb/001/002`** ×2; **H4-B** still not executed (needs explicit approval).
 - **Revised:** 2026-12-31 — **H5 A8 coordinated** **USER-VERIFIED PASS** — **`a8-coordinated-plug-test.sh`**: two full **plug → provision → unplug** cycles over SSH (**`/dev/pts/2`** each round); **FULL SUCCESS**; **H4-B** still not executed (needs explicit approval).
+- **Revised:** 2026-12-31 — **A10 IMPLEMENTED** — patched **serial-discovery@1.5.2** installed to builtin slot; empty bus + CPX **`board list`** (**`/dev/pts/1`**, **0x239A:0x8018**); add/remove **PASS**; identity **A** **PASS** / **B** blocked (no SAMD core); **G3-R** partial (no Linux).
 - **Prior revisions (2026-12-30 – 2026-12-31):** See [archive document control](versioning_plan_v5_0A_done.md#document-control-archive) and former active revision list through **G3-D** closure.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [arduino CLI discovery investigation](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)
