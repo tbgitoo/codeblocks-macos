@@ -19,7 +19,7 @@ Forward implementation plan from **A9** onward. **Companion:** [versioning_plan_
 | **A1–A8** | **COMPLETED** — [archive](versioning_plan_v5_0A_done.md#implementation-and-validation-record-a4-t-through-a8) |
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **OPEN** — closes during **A9/A10** |
-| **A8-H** | **H3/H4-A done**; **H5 partial** (A4-T + A8 **PASS**; **A7** **USER** optional) — [A8-H implementation](#a8-h--termux-consolidation-implementation-2026-12-31) |
+| **A8-H** | **H3/H4-A done**; **H5** A4-T + A8 + **coordinated lifecycle** **PASS** (**A7** optional) — [A8-H implementation](#a8-h--termux-consolidation-implementation-2026-12-31) |
 | **A9** | **IMPLEMENTED** — native Termux build + mock IPC **PASS**; **G3-R** partial |
 | **A10**, **A11** | **PENDING** |
 
@@ -47,7 +47,7 @@ A9  →  A8-H  →  A10  →  A11
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
 | **A9** | Android **`serial-discovery@1.5.2`** patch (`sync_android.go`) | **G3-D** closed; manager **A8** IPC | **IMPLEMENTED** (2026-12-31) |
-| **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** complete | **IN PROGRESS** — H3 accepted; H5 A4-T + A8 **PASS** (2026-12-31); A7 optional |
+| **A8-H** | Execute Termux consolidation (**H1→…→H4-B**) | **A9** complete | **IN PROGRESS** — H3 accepted; H5 A4-T + A8 + coordinated plug cycle **PASS** (2026-12-31); A7 optional |
 | **A10** | Install patched discovery; CLI validation; **G3-R** closure | **A8-H** + **A9** artifacts | **PENDING** |
 | **A11** | Code::Blocks wizard provisioning ([A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a11-installation-contract-normative)) | **A10** | **PENDING** |
 
@@ -214,6 +214,7 @@ Additive **`~/experiments/ARCHIVE/`** tarballs of baseline experiment trees + co
 | Manager suite | **PASS** (tablet) |
 | Arduino CLI config | **PASS** arbitrary cwd **`config dump`** |
 | **A8 interactive** (CPX + USB grant) | **USER-VERIFIED PASS** (2026-12-31) — see below |
+| **A8 coordinated** (SSH plug cycles) | **USER-VERIFIED PASS** (2026-12-31) — see below |
 | **A4-T** (`serialusb-list`) | **USER-VERIFIED PASS** (2026-12-31) — see below |
 | **A7** interactive | **Optional** — provision-only smoke; script paths need same fix as A8 pre-**H4-B** |
 
@@ -252,6 +253,23 @@ bash ~/git/android_usb_serial/tests/integration/tablet/a8-interactive-bridge-tes
 
 **Pre-requisite fix (same day):** integration script no longer uses **`tests/integration/bin/`** — defaults align with H3 (**`MANAGER_BIN`**, **`ptyserial-launch.sh`**, canonical run dir unless **`A8_EXPERIMENT_DIR`** set).
 
+**A8 coordinated multi-cycle test (tablet + SSH, 2026-12-31, ~128s end-to-end):**
+
+Script: **`android_usb_serial/tests/integration/tablet/a8-coordinated-plug-test.sh`** (countdown before each cable action; default **2** plug rounds = **empty → plug → unplug → plug → unplug**). Host driver: **`ssh android-tablet 'bash ~/git/android_usb_serial/tests/integration/tablet/a8-coordinated-plug-test.sh'`**.
+
+```bash
+source ~/.config/android_usb_serial/env.sh
+bash ~/git/android_usb_serial/tests/integration/tablet/a8-coordinated-plug-test.sh
+```
+
+| Check | Outcome |
+|-------|---------|
+| **PHASE 0** | Start **unplugged** — **`STAY UNPLUGGED`** countdown → **`termux-usb []`** + **GET_STATUS** **`devices:[]`** |
+| **Round 1** | **PLUG** → **candidate** → **`provision=true`** → **`pty_active`** **`/dev/pts/2`** (**`registration_id`** **`d634d796-2605-4e48-a11c-4085b77eef69`**, poll **1**) → **UNPLUG** → empty bus |
+| **Round 2** | **Replug** → **candidate** → **`pty_active`** **`/dev/pts/2`** (**`65d760ca-9060-4b8f-bbad-ccc76d9aaa55`**, poll **1**) → final **UNPLUG** → empty bus |
+| Verdict | **`=== FULL SUCCESS ===`** — manager clean shutdown; validates stale recovery + replug reprovision under production **`~/.local/bin`** layout |
+| UX | **15s** countdowns for plug/unplug; **PHASE 0** confirms empty (no false “unplug” at start) |
+
 **Optional A7 (isolated run dir; pre-start production manager — see maintainer notes):**
 
 ```bash
@@ -260,7 +278,7 @@ bash ~/git/android_usb_serial/tests/integration/tablet/a8-interactive-bridge-tes
 
 ### H4-B
 
-**NOT EXECUTED.** Proposed manifest: `android_usb_serial/config/a8h-h4b-cleanup-manifest.md` — requires **H5** hardware sign-off (**A4-T** + **A8** **DONE**; **A7** optional) + **explicit user approval**.
+**NOT EXECUTED.** Proposed manifest: `android_usb_serial/config/a8h-h4b-cleanup-manifest.md` — requires **H5** hardware sign-off (**A4-T** + **A8** interactive + **A8 coordinated** **DONE**; **A7** optional) + **explicit user approval**.
 
 ---
 
@@ -319,6 +337,7 @@ Wizard **Uno fallback** when board identity **B** fails but discovery **A** pass
 - **Revised:** 2026-12-31 — **A8-H H3/H4-A** on tablet — canonical **`~/git/android_usb_serial`**, **`~/.local/bin`**, Arduino **`directories.data=$HOME`**; manager tests **PASS**; **H5** hardware pending; **H4-B** not executed.
 - **Revised:** 2026-12-31 — **H5 A8 interactive** **USER-VERIFIED PASS** on tablet (CPX **8018**, production manager/ptyserial, **`provision=true`** → **PTY active**); A4-T/A7 still **USER** pending; **H4-B** not executed.
 - **Revised:** 2026-12-31 — **H5 A4-T** **USER-VERIFIED PASS** — **`~/.local/bin/serialusb-list`**: CPX enumeration, unplug **devices:[]** **`exit=0`**, replug stable **`/dev/bus/usb/001/002`** ×2; **H4-B** still not executed (needs explicit approval).
+- **Revised:** 2026-12-31 — **H5 A8 coordinated** **USER-VERIFIED PASS** — **`a8-coordinated-plug-test.sh`**: two full **plug → provision → unplug** cycles over SSH (**`/dev/pts/2`** each round); **FULL SUCCESS**; **H4-B** still not executed (needs explicit approval).
 - **Prior revisions (2026-12-30 – 2026-12-31):** See [archive document control](versioning_plan_v5_0A_done.md#document-control-archive) and former active revision list through **G3-D** closure.
 - **Companion:** [versioning_plan_v5_0.md](versioning_plan_v5_0.md)
 - **References:** [Android_CodeBlocks_ArduinoCLI_Debug_Log.md](thoughts/Android_CodeBlocks_ArduinoCLI_Debug_Log.md), [arduino CLI discovery investigation](../reports/versioning_plan_v5_0A_arduino_cli_discovery_investigation.md)
