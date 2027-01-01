@@ -49,7 +49,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | **I3 provisioning (ctl + tablet SSH)** | `install` / `repair` / `probe` / `verify` / `start_manager`; `runtime-manifest.json`; pin-driven git checkout; staged backup/rollback — matrix **I3-A–N PASS** (2026-12-31); **I3 APK transport** still requires clean APK rebuild (report) |
 | **I4 backend prerequisites (APK, 2027-01-01)** | `TermuxRuntimePrerequisites`, `TermuxTransportGate`, `TermuxApiPackageGate`, `TermuxBuildDepsGate`, `RuntimeCtlPresenceGate`, `BackendSetupDialogs`, `RuntimeUiCoordinator` — **Install backend** ladder through Termux **`termux-api`** + build-deps; **no ctl** until `mayDispatchRuntimeCtl()`; kinds `termux_api_pkg_status`, `termux_build_deps_status`, `runtime_ctl_presence` + transport ping |
 | **I4 RUNTIME / SERIAL STATUS UX (APK, 2027-01-01)** | RUNTIME banner from ctl **`probe`**; per-device SERIAL STATUS from ctl **`status`** (`ManagerStatusIndex` / `SerialStatusFormatter`); **automatic `status` after successful `probe`** when install valid; **no** ~20 s periodic ctl loop; **`UsbMetadataTransportGate`** (A4-T / `serialusb-list` only when foreground or native-install session); **Info** + **Update / repair** when pin ≠ `git_head`; bootstrap `ok` string fix (`BroadcastExtras.getOk`) |
-| **I5 connect + disconnect (tablet, 2027-01-01)** | Reference tablet (**Lenovo TB336FU**): Adafruit CPX **`239A:8018`** — **Connect** → **`pty_active`** **`/dev/pts/2`**; **`disconnect_serial`** → **Disconnect** + **Disconnecting…** → `candidate`; **reconnect** without second Termux permission dialog; Termux **`ping`→`pong`** + device **Hello World** on same PTY ([I5 report §14.G](../reports/android_serialusb_i5_connect_2027-01-01.md), [screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png)); **§14.G partial** — remaining matrix rows **NOT RUN** |
+| **I5 connect + disconnect (tablet, 2027-01-01)** | Reference tablet (**Lenovo TB336FU**): Adafruit CPX **`239A:8018`** — **Connect** → **`pty_active`** **`/dev/pts/2`**; **`disconnect_serial`** → **Disconnect** + **Disconnecting…** → `candidate`; **reconnect** without second Termux permission dialog; Termux **`ping`→`pong`** + device **Hello World** on same PTY ([I5 report §14.G](../reports/android_serialusb_i5_connect_2027-01-01.md), [screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png)); **§14.G partial** — **I5-9–I5-12** still **NOT RUN** |
 
 ---
 
@@ -735,7 +735,7 @@ Established via SSH / maintainer ctl on reference tablet (see [I3 report](../rep
 
 ### A10.1-I5 — IMPLEMENTATION COMPLETE (interactive USB serial connection)
 
-**Report:** [android_serialusb_i5_connect_2027-01-01.md](../reports/android_serialusb_i5_connect_2027-01-01.md). **§14.G tablet matrix:** **PARTIAL PASS** (2027-01-01) — connect, disconnect, reconnect, bidirectional PTY on CPX **`239A:8018`**; [evidence screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png). Remaining negative-path rows **NOT RUN** (reference hardware: **single USB port** — no multi-device matrix).
+**Report:** [android_serialusb_i5_connect_2027-01-01.md](../reports/android_serialusb_i5_connect_2027-01-01.md). **§14.G tablet matrix:** **PARTIAL PASS** (2027-01-01) — connect, disconnect, reconnect, unplug/replug (**I5-8**), bidirectional PTY on CPX **`239A:8018`**; [evidence screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png). **I5-9–I5-12** **NOT RUN** (reference hardware: **single USB port** — no multi-device matrix).
 
 **Objective:** For a device the manager classifies as **`candidate`**, SerialUSBManager offers **Connect as Serial Port**. The user **explicitly** initiates Termux USB authorization and USB→PTY provisioning. SERIAL STATUS and optional **“Connected”** UI reflect **manager-confirmed** exportable PTY state — not an independent APK connection flag. The app is **usable for USB serial without Arduino CLI or Code::Blocks**.
 
@@ -809,9 +809,9 @@ Keep **APK USB permission** (A), **Termux authorization** (B), and **bridge/PTY*
 
 #### I5 acceptance (§14.G — partial tablet execution)
 
-**Executed (2027-01-01, reference tablet):** **I5-1**, **I5-1b**, **I5-2**, **I5-3**, **I5-4**, **I5-5** (closed — UI), **I5-7**, **I5-13**, **I5-14**. Details in [I5 report](../reports/android_serialusb_i5_connect_2027-01-01.md).
+**Executed (2027-01-01, reference tablet):** **I5-1**, **I5-1b**, **I5-2**, **I5-3**, **I5-4**, **I5-5** (closed — UI), **I5-7**, **I5-8**, **I5-13**, **I5-14**. Details in [I5 report](../reports/android_serialusb_i5_connect_2027-01-01.md).
 
-**Still obligatorily unexecuted in §14.G:** unplug after PTY (**I5-8**), manager down (**I5-9**), GUI restart mid-provision (**I5-10**), discovery regressions (**I5-11**, **I5-12**). **Closed / PASS on tablet (2027-01-01):** **I5-5** — duplicate **Connect** not exercisable (button replaced by **Connecting…** on first tap); **I5-7** — unplug during authorization → honest **failed** / not authorized, no PTY; **I5-3 / I5-4** — USB **cancel-only** UI. Multi-device **out of scope** (single USB port).
+**Still obligatorily unexecuted in §14.G:** manager down (**I5-9**), GUI restart mid-provision (**I5-10**), discovery regressions (**I5-11**, **I5-12**). **I5-8 PASS** (2027-01-01, pin **`0971776`**, build **`49d47e3`**) — replug honest `candidate` / disconnected copy; reconnect + disconnect OK; unplug does not kill manager. **Closed / PASS on tablet (2027-01-01):** **I5-5** — duplicate **Connect** not exercisable (button replaced by **Connecting…** on first tap); **I5-7** — unplug during authorization → honest **failed** / not authorized, no PTY; **I5-3 / I5-4** — USB **cancel-only** UI. Multi-device **out of scope** (single USB port).
 
 Semantics unchanged: **ctl/IPC ok ≠ connected** until manager-confirmed **`pty_active`** + PTY path for selected **`usb_path`** (exportable **`LIST_PORTS`** rule applies to strict “Connected” label; reconnect UX also clears **Connecting…** on non-empty **`pty_path`** when **`pty_active`**).
 
@@ -990,7 +990,7 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 | I5-4 | Permission dialog cancelled / no bridge registration | **PASS** (same session — 2027-01-01) |
 | I5-5 | Duplicate **Connect** while pending — rejected or no-op | **CLOSED** (Connect hidden once **Connecting…** shown — 2027-01-01) |
 | I5-7 | Unplug during authorization | **PASS** (honest **failed**, not authorized, no PTY — 2027-01-01) |
-| I5-8 | Unplug after PTY active — PTY cleared in UI | **NOT RUN** |
+| I5-8 | Unplug after PTY active — PTY cleared in UI; manager survives disconnect→unplug | **PASS** (2027-01-01) |
 | I5-9 | Manager unavailable — Connect disabled / honest UNKNOWN | **NOT RUN** |
 | I5-10 | GUI restart during provision — op record + status recovery | **NOT RUN** |
 | I5-11 | **`board list`** / discovery still works (no regression) | **NOT RUN** |
@@ -1103,4 +1103,5 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-01 — **`android_usb_serial` build tree** **`49d47e3`** (`49d47e38a361d4158562225afab9d4dc20daefcc`): register pin (`runtime_source_pin.json` → **`0971776`**).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-3** / **I5-4 PASS** on tablet (Termux USB cancel-only; no separate Deny).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-5 CLOSED** (no duplicate Connect tap); **I5-7 PASS** (unplug mid-auth).
+- **Revised:** 2027-01-01 — **I5 §14.G:** **I5-8 PASS** on tablet (replug `candidate` / disconnected UX; manager alive after disconnect→unplug; pin **`0971776`**).
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).

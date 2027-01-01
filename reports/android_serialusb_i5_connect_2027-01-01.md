@@ -8,7 +8,7 @@
 
 I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices, a ctl **`connect_serial`** short op, and manager IPC **I5-G1** targeted provisioning. The APK does **not** touch USB data plane, `termux-usb`, or `manager.sock`.
 
-**Status:** **IMPLEMENTATION COMPLETE** (code + host/tablet native tests). **§14.G tablet runtime (partial PASS, 2027-01-01)** — connect, **`disconnect_serial`**, reconnect, and bidirectional PTY on reference tablet (Lenovo TB336FU); remaining §14.G cases **NOT RUN** (see matrix below).
+**Status:** **IMPLEMENTATION COMPLETE** (code + host/tablet native tests). **§14.G tablet runtime (partial PASS, 2027-01-01)** — connect, **`disconnect_serial`**, reconnect, unplug/replug (**I5-8**), and bidirectional PTY on reference tablet (Lenovo TB336FU); **I5-9–I5-12** **NOT RUN** (see matrix below).
 
 ## IPC extension (I5-G1)
 
@@ -126,7 +126,7 @@ I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices
 | I5-4 | Permission dialog **cancelled** — no bridge / **Connect** retry | **PASS** |
 | I5-5 | Duplicate **Connect** while pending | **CLOSED** — first tap replaces button with **Connecting…** (cannot double-tap) |
 | I5-7 | Unplug during authorization | **PASS** — manager **failed**, not authorized, no PTY (honest UI) |
-| I5-8 | Unplug after PTY active — UI/manager reflect unplug/replug | **FAIL → fix in flight** (stale **Connected** until **Refresh**; see below) |
+| I5-8 | Unplug after PTY active — UI/manager reflect unplug/replug; manager survives disconnect then unplug | **PASS** (tablet **0971776** / APK build **49d47e3**, 2027-01-01) |
 | I5-9–I5-12 | manager down, GUI restart, discovery regression | **NOT RUN** |
 
 **I5-3 / I5-4 note (reference tablet, 2027-01-01):** Termux USB permission UI exposes **cancel** only (no separate **Deny** control on this device). Cancelling during **Connect** leaves manager **`authorization_denied`** and/or recoverable **`candidate`**; SERIAL STATUS shows no fake PTY; **Connect** becomes available again after status refresh (no stuck **Connecting…** after APK reconnect/permission UX fixes).
@@ -135,7 +135,7 @@ I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices
 
 **I5-7 (PASS):** Cable unplug during authorization → honest manager **`failed`**, Termux not authorized, no PTY path shown.
 
-**I5-8 (debug, 2027-01-01):** After unplug/replug, GUI showed stale **`pty_active` / Connected** until **Refresh**; **Refresh** briefly flashed **`pty_active`** then corrected. **Causes:** (1) APK only called ctl **`status`** when the **USB path set** changed — replug can reuse the same `/dev/bus/usb/…` path so **ATTACHED/DETACHED** did not refresh manager rows; (2) ctl **`status`** used 8s IPC timeout while Stage-1 drain can take up to **15s**; (3) **`LIST_PORTS`** snapshot without drain could export stale **`ports[]`** while **`devices[]`** already moved. **Fix (round 2):** `onUsbHostBroadcast` on every attach/detach + burst status polls; `usb_absent_latched` on replug after absent ingest; drain before snapshot on **`LIST_PORTS` (provision:false)**; 20s timeouts on GET_STATUS/LIST_PORTS; UI ignores **`usb_unplugged`** / non-`pty_active` port merge. Re-validate on tablet after **manager + APK** (runtimectl asset) deploy.
+**I5-8 (PASS, 2027-01-01, pin `0971776`):** After unplug while **`pty_active`**, replug shows **Manager state:** `candidate`; **APK permission:** unknown until reconnect (may persist until unplug); **Termux/manager:** Disconnected — Connect to verify (permission may be skipped). **Connect** and **Disconnect** behave on second cycle; unplug after **Disconnect** leaves manager alive (no death loop / stable RUNTIME). Supersedes earlier FAIL (stale **Connected** until **Refresh**) after debounced status, `usb_absent_latched`, manager-down UI, and ctl timeout fixes.
 
 Multi-device / duplicate VID/PID matrix cases are **out of scope** on the reference tablet (single USB port).
 
