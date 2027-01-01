@@ -24,7 +24,7 @@ Normative layout history: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a1
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **PARTIAL** — Android runtime **PASS** (**A10**); desktop **linux** regression **NOT TESTED** |
 | **A8-H** | **H3/H4-A/H5 done**; **H4-B** **NOT EXECUTED** |
-| **A10.1** | **I4 IMPLEMENTATION COMPLETE** · **I5 NEXT** · **I6 PLANNED** · **V after I6** — [plan](versioning_plan_v5_0A10.1.md) |
+| **A10.1** | **I4/I5 IMPLEMENTATION COMPLETE** · **I6 NEXT** · **V after I6** — [plan](versioning_plan_v5_0A10.1.md) |
 | **A11** | **PENDING** — wizard + project gen (depends on **A10.1** USB runtime + **I6** Arduino interface; **does not** build natives) |
 
 **Ownership (2027-01-01):** [A10.1 §1.1](versioning_plan_v5_0A10.1.md#11-responsibility-split) — SerialUSBManager owns optional **I6** Arduino install/patches; A11 **consumes** Intents/API only.
@@ -55,7 +55,7 @@ A11    (Code::Blocks — Arduino CLI + builtins + projects)
 
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
-| **A10.1** | USB GUI, connect (**I5**), USB + optional Arduino provision (**I6**), validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **I5 NEXT** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
+| **A10.1** | USB GUI, connect (**I5**), USB + optional Arduino provision (**I6**), validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **I6 NEXT** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
 | **A11** | Wizard UX, projects, CLI consumption | **A10.1** interface (USB + Arduino) | **PENDING** |
 
 **A10.1 is a separate top-level milestone** (not an A11 subtask). Do not renumber A1–A10.
