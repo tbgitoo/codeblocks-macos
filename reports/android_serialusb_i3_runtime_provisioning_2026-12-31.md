@@ -9,8 +9,8 @@ Production A10 stack on the reference tablet was **not** restarted for this stag
 | Field | Value |
 |-------|--------|
 | Remote | `https://github.com/tbgitoo/android_usb_serial` |
-| **Runtime source revision** | `e85e8004a27bf0e5113b32463ae1a32e1755ee7d` (`e85e800` — I3) |
-| **Pin metadata on `master`** | `e31d74b91877abcd75f786c5faf1c505605b39d0` (`pin` — updates `runtime-source-pin.json` only) |
+| **Runtime source revision** | `99c935e43ef1dbe6a8926adfe90c668f5357f9b4` (`99c935e` — I4 backend prerequisites / transport gate; after `bd634c3` broadcast fix) |
+| **Pin metadata on `master`** | bump `runtime-source-pin.json` to match (pin-only commit after `99c935e` transport check) |
 | `runtimectl_version` | `i3-0.1.0` |
 | `build_config_id` | `termux-aarch64-clang` |
 

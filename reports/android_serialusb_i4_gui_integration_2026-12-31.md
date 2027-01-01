@@ -42,7 +42,8 @@ RUNTIME
   Installation / manager reachability / active·pending counts
   Provisioning line (from runtimectl-op.json)
   Transport error (when applicable)
-  [Status] [Verify] [Install] [Repair] [Start Manager]
+  [Verify] [Install] [Repair] [Start Manager]
+  (manager status: Refresh, USB events, ~20 s polling — no Status button)
 
 (scroll) Per USB device:
   DEVICE — path, class, interfaces, endpoints (existing collector output)
@@ -74,7 +75,7 @@ All ops go through existing manifest actions → `RuntimeRequestReceiver` → `R
 
 | Control | Op | Short/long | Notes |
 |---------|-----|------------|-------|
-| Status | `status` | Short (10s watch) | Refreshes manager index |
+| Manager status (`status` op) | `status` | Short (10s watch) | Via Refresh, USB attach/detach, periodic poll — **no UI button** |
 | Verify | `verify` | Short | On success, coordinator re-probes + re-status |
 | Install | `install` | Long | Confirmation dialog; blocked while op `pending`/`running`/`interrupted_or_unknown` |
 | Repair | `repair` | Long | Confirmation dialog; same duplicate guard |

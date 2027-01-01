@@ -121,7 +121,7 @@ Authoritative UX and ops live in [A10.1 §8–9](versioning_plan_v5_0A10.1.md#9-
 
 The **check is mandatory** on first launch when the runtime is not already valid. **Installation is user-approved and deferrable.** The **raw USB descriptor viewer** remains usable **without** the native runtime. SerialUSBManager **must not** block the entire application merely because Termux provisioning is incomplete. The first-run prompt **must not repeat every launch** when the runtime is already valid.
 
-**Persistent runtime controls (A10.1 GUI — not duplicated in A11):** **Status**, **Verify**, **Install** (when missing), **Repair** (when invalid), **Update** (separate, **explicitly user-approved** operation). **Repair** must **not** silently change the **pinned** runtime version. **Update** must **not** occur automatically.
+**Persistent runtime controls (A10.1 GUI — not duplicated in A11):** **Verify**, **Install** (when missing), **Repair** (when invalid), **Start Manager** (when installed but stopped), **Update** (separate, **explicitly user-approved** operation). Manager **status** fetch is via **Refresh** and background polling — no separate Status button. **Repair** must **not** silently change the **pinned** runtime version. **Update** must **not** occur automatically.
 
 **A11 when the wizard needs USB discovery / PTY support:**
 
