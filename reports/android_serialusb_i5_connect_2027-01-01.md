@@ -122,7 +122,22 @@ I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices
 | I5-2 | Grant → **`pty_active`** + real `pty_path` + manager export for same `usb_path` | **PASS** |
 | I5-13 | **`disconnect_serial`** → **Disconnecting…** → `candidate`; **Connect** again → **`pty_active`** without second permission UI when Termux retains grant | **PASS** |
 | I5-14 | Bidirectional traffic on manager-assigned PTY (write `ping`, read `pong` + device TX) | **PASS** (informal — screenshot) |
-| I5-3 … I5-12 | Deny/cancel, duplicate connect, multi-device, unplug, manager down, GUI restart, discovery regression | **NOT RUN** |
+| I5-3 | Permission not granted (denied path) — honest manager/APK state, no invented PTY | **PASS** |
+| I5-4 | Permission dialog **cancelled** — no bridge / **Connect** retry | **PASS** |
+| I5-5 | Duplicate **Connect** while pending | **CLOSED** — first tap replaces button with **Connecting…** (cannot double-tap) |
+| I5-7 | Unplug during authorization | **PASS** — manager **failed**, not authorized, no PTY (honest UI) |
+| I5-8 | Unplug after PTY active — UI/manager reflect unplug/replug | **FAIL → fix in flight** (stale **Connected** until **Refresh**; see below) |
+| I5-9–I5-12 | manager down, GUI restart, discovery regression | **NOT RUN** |
+
+**I5-3 / I5-4 note (reference tablet, 2027-01-01):** Termux USB permission UI exposes **cancel** only (no separate **Deny** control on this device). Cancelling during **Connect** leaves manager **`authorization_denied`** and/or recoverable **`candidate`**; SERIAL STATUS shows no fake PTY; **Connect** becomes available again after status refresh (no stuck **Connecting…** after APK reconnect/permission UX fixes).
+
+**I5-5 (closed):** **Connect** is not tappable twice — UI switches to **Connecting…** on first tap (duplicate-connect scenario N/A on current GUI).
+
+**I5-7 (PASS):** Cable unplug during authorization → honest manager **`failed`**, Termux not authorized, no PTY path shown.
+
+**I5-8 (debug, 2027-01-01):** After unplug/replug, GUI showed stale **`pty_active` / Connected** until **Refresh**; **Refresh** briefly flashed **`pty_active`** then corrected. **Causes:** (1) APK only called ctl **`status`** when the **USB path set** changed — replug can reuse the same `/dev/bus/usb/…` path so **ATTACHED/DETACHED** did not refresh manager rows; (2) ctl **`status`** used 8s IPC timeout while Stage-1 drain can take up to **15s**; (3) **`LIST_PORTS`** snapshot without drain could export stale **`ports[]`** while **`devices[]`** already moved. **Fix (round 2):** `onUsbHostBroadcast` on every attach/detach + burst status polls; `usb_absent_latched` on replug after absent ingest; drain before snapshot on **`LIST_PORTS` (provision:false)**; 20s timeouts on GET_STATUS/LIST_PORTS; UI ignores **`usb_unplugged`** / non-`pty_active` port merge. Re-validate on tablet after **manager + APK** (runtimectl asset) deploy.
+
+Multi-device / duplicate VID/PID matrix cases are **out of scope** on the reference tablet (single USB port).
 
 ## Known limitations
 
