@@ -171,3 +171,7 @@ No APK build, tablet SSH/adb, commits, or source edits in the 2027-01-01 close-o
 ---
 
 **Stop (original 2026-12-31):** I4 implementation + targeted unit validation; authoritative plan updated 2027-01-01 for milestone close-out.
+
+## 11. Planning follow-on (2027-01-01 — plan only)
+
+**I4** remains **IMPLEMENTATION COMPLETE**. Next milestones per [versioning_plan_v5_0A10.1.md](../plans/versioning_plan_v5_0A10.1.md): **I5** (Connect / device-specific provision — **I5-G1** IPC gate), **I6** (optional Arduino toolchain per [android_arduino_runtime_reference.md](android_arduino_runtime_reference.md)), **V** after I6. No implementation in this report update.

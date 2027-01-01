@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design) · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** (2027-01-01 close-out; implementation delivered — **not** Stage V regression sign-off). **Current stage: V** (validation, APK release metadata, A11 handoff contract verification). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** · **A10.1-I5 PLANNED — NEXT** · **A10.1-I6 PLANNED** · **A10.1-V** (after I6). **Technical authority (Arduino toolchain):** [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -14,9 +14,9 @@
 
 | Owner | Owns | Does **not** own |
 |-------|------|------------------|
-| **SerialUSBManager / A10.1** | USB descriptor GUI; manager/bridge/**PTY** status display; **staged Termux environment setup** (F-Droid → Termux → RUN_COMMAND → Termux:API app → Termux **`termux-api`** package); **native `android_usb_serial` provisioning** in Termux (via fixed RUN_COMMAND **`serialusb-runtimectl`** ops only after setup + bootstrap); runtime install/repair/verify; canonical **receiver-path** migration; **APK build, version, signing**; USB **runtime manifest** | Arduino CLI; five Arduino builtins; ctags/serial-discovery patches; `arduino-cli.yaml`; **invoking** `termux-usb` or bridge USB open from GUI; **`LIST_PORTS provision:true`** from GUI |
-| **Termux / `android_usb_serial` (executed under APK request)** | Pinned checkout `~/git/android_usb_serial`; `make` in `manager/` + `bridge/`; install per [H3 baseline](android_usb_serial/config/a8h-h3-tablet.sh) **destinations**; `serialusb-list` / `serialusb-receiver`; canonical paths; `manager.sock` / `devices.json`; staged upgrade/rollback — **no mandatory `env.sh`** (§5.4) | APK UI; Code::Blocks wizard; **`arduino-cli.yaml`**; Arduino discovery protocol |
-| **Code::Blocks / A11** | APK **install** (user-approved); **request** USB runtime probe/verify via **A10.1 contract**; Arduino Git/patch/build; `arduino-cli.yaml`; wizard UX + project gen; **Arduino manifest** (see **§16** pending optional Arduino tooling layer — may supersede “A11 owns Arduino CLI install” in a future plan revision) | `android_usb_serial` build/install; `TermuxRunCommandTransport` / APK source edits; SerialUSBManager feature development; **GUI `LIST_PORTS provision:true`**; **`termux-usb`** |
+| **SerialUSBManager / A10.1** | USB descriptor GUI; **interactive USB→PTY connect** (**I5**); manager/bridge/**PTY** status display; **staged Termux setup**; **native USB runtime** (**I3/I4**); **optional Arduino CLI + five builtins + ctags** (**I6**); **baseline `arduino-cli.yaml`** (create/verify/repair — §13 I6); both **Arduino compatibility patches**; separate USB + **Arduino manifests**; **APK build, version, signing**; published **Android interface** for Code::Blocks | **Direct** `manager.sock`; **`termux-usb`** or USB data plane from APK; arbitrary shell; reimplementing Arduino CLI in APK |
+| **Termux / `android_usb_serial` (executed under APK request)** | Pinned `~/git/android_usb_serial`; manager/bridge **`make`** + install; manager IPC + **`provision.c`**; `serialusb-list` / `serialusb-receiver`; **I6** builds under `~/git/*` per [runtime reference](../reports/android_arduino_runtime_reference.md); **no mandatory `env.sh`** (§5.4) | APK UI; wizard UX |
+| **Code::Blocks / A11** | Wizard UX; compiler profile integration; **ordinary project** generation; **`arduino-cli` invocation** with explicit **`--config-file`**; board/platform workflows outside **I6** install scope; **read/consult** `arduino-cli.yaml`; **modify yaml** when wizard workflows require (must preserve **`directories.data`** invariant); **consume** SerialUSBManager for USB + Arduino tooling status/install | Arduino **Git/patch/native build**; **`RUN_COMMAND`**; duplicate provisioning UI; modify APK Java |
 
 Neither component reimplements Termux:API, the USB bridge, or Arduino **`serial-discovery`** IPC client logic.
 
@@ -25,11 +25,12 @@ Neither component reimplements Termux:API, the USB bridge, or Arduino **`serial-
 Deliver a **versioned, validated SerialUSBManager APK** that:
 
 1. Preserves and extends the **raw USB descriptor** viewer.
-2. Shows **read-only** manager-sourced serial/bridge/authorization state.
-3. **Provisions and repairs** the native USB stack through a **fixed operation protocol** (no arbitrary shell).
-4. Hands off a **documented interface** for A11 to verify the USB runtime without duplicating H3 logic.
+2. Shows manager-sourced serial/bridge/authorization state (**I4** read-only; **I5** user-initiated connect).
+3. **Provisions and repairs** the native USB stack through a **fixed operation protocol** (**I3/I4**).
+4. **Optionally** provisions Arduino CLI + five builtins (**I6**) per [runtime reference](../reports/android_arduino_runtime_reference.md).
+5. Hands off a **documented interface** for A11 — USB runtime + Arduino tooling — without wizard-side Termux builds.
 
-**Out of scope:** Arduino CLI toolchain; sketch compile/upload; serial-monitor UI; clean-device one-shot (separate gate).
+**Out of scope (unchanged boundaries):** Sketch compile/upload acceptance in **I6**; serial-monitor end-to-end; BOSSA/bootloader replacement; clean-device one-shot (**deferred gate** — §16). **I6** automates **documented** M1/A9/A10 toolchain install only — not platform/sketch workflows.
 
 ---
 
@@ -68,13 +69,13 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ### 3.3 Code::Blocks (A11 consumer only)
 
-`resources/arduino/wizard.script`, OGRE `macgit` / `macpatch` / `maccmake` patterns — A11 applies to **Arduino** trees only; see [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md).
+`resources/arduino/wizard.script`, toolchain detection, project templates — **A11 does not** acquire, patch, or natively build Arduino CLI or the five builtins (**I6** owns install/patches). Legacy OGRE **`macgit` / `macpatch` / `maccmake`** patterns apply to **non-Android** or **non-toolchain** flows only; on Android, **`AndroidGitAcquire` / patch / build for the six binaries** is **superseded** by SerialUSBManager **I6**. See [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md).
 
 ---
 
 ## 4. P2 — Status model, correlation, GUI (design complete)
 
-**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. **I2** transport + op-state **implemented** (see I2 report); **I4** GUI + §4.12 backend ladder **implementation complete** (2027-01-01); **V** validation **next**. Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`, **`com.tb.serialusbmanager.runtime`** (I2+).
+**Stage:** P2 **COMPLETED** (2026-12-31). Design baseline for status/GUI (§4); **implementation** through **I4** is **complete**; **active forward work:** **I5** (connect) → **I6** (optional Arduino toolchain) → **V** (integration validation). Do **not** read this section as “Stage V follows I4 directly.” Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) for **I6** toolchain semantics. Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers, **`com.tb.serialusbmanager.runtime`** (I2+).
 
 ### 4.1 APK baseline (today)
 
@@ -289,7 +290,7 @@ Broadcast: notification only — on resume, read op record if last broadcast mis
 | **I1** | **DONE** — Trusted `serialusb-runtimectl` at fixed path; B1/B2 bootstrap; base64 ctl embed; SHA gate | `scripts/serialusb/`, `syncI1Assets`, `bootstrap/*` | Report I1-A–I1 |
 | **I2** | **DONE** — `status` op (PING + GET_STATUS + LIST_PORTS `provision:false`); `RuntimeTermuxResponseReceiver`; `runtimectl-op.json`; duplicate long-op guard; 10 s short-op timeout (unknown, not failed) | `runtime/*`; ctl Python driver | Report I2-A–L |
 | **I3** | **DONE** — `install`/`verify`/`probe`; env.sh-free paths (§5.4); manifest + rollback | `runtimectl`, `runtime_i3_provision.py`, `provision.c`, `stage1_refresh.c` | No mandatory env.sh |
-| **I4** | **IMPLEMENTATION COMPLETE** — §4.12 ladder + §4.6–§4.7 GUI; §9; **B1** bootstrap; descriptor UI preserved; **Stage V** owns §14 execution | `TermuxRuntimePrerequisites`, `RuntimeUiCoordinator`, `UsbMetadataTransportGate`, `ManagerStatusIndex`, `RuntimeProbeModel`, `MainActivity`, layouts, strings | Reopen only on regression — **not** because §14 unfinished |
+| **I4** | **IMPLEMENTATION COMPLETE** — §4.12 ladder + §4.6–§4.7 GUI; §9; **B1** bootstrap; descriptor UI preserved | `TermuxRuntimePrerequisites`, `RuntimeUiCoordinator`, `MainActivity`, … | Reopen only on I4 regression — §14 execution **after I6** (**V**) |
 
 **I4 must not:** call `termux-usb`; trigger provision from GUI beyond sending ctl envelopes via APK transport; request USB permission.
 
@@ -395,7 +396,7 @@ Extend §14 matrix with explicit cases:
 
 **stdin envelope** (APK → entry point): `{ "request_id", "op", "params": { "pin": "…" } }` — fixed op enum only; mirror `RequestIdValidator`.
 
-**Cover (USB only):** `~/git/android_usb_serial`; manager + bridge builds; `ptyserial`, `libusbuart.so`, `ptyserial-launch.sh`, `serialusb-list`, `serialusb-receiver`; canonical dirs (§5.4). **Does not** install or overwrite **`~/.config/arduino-cli/arduino-cli.yaml`** — **A11** owns that file.
+**Cover (USB only — I3 `install`/`repair`):** `~/git/android_usb_serial`; manager + bridge builds; `ptyserial`, `libusbuart.so`, `ptyserial-launch.sh`, `serialusb-list`, `serialusb-receiver`; canonical dirs (§5.4). **Does not** install **`arduino-cli.yaml`** — **I6** owns baseline Arduino config (§13).
 
 **Verification:** post-op `verify`; update USB runtime manifest (§10 Idempotence).
 
@@ -428,7 +429,7 @@ Extend §14 matrix with explicit cases:
 | `ANDROID_USB_SERIAL_BRIDGE_LIB_DIR` | `provision.c` → child `LD_LIBRARY_PATH` in `spawn_launcher`; `ptyserial-launch.sh` | `$HOME/.local/lib/android_usb_serial` | Manager sets `LD_LIBRARY_PATH` for launcher child — **no shell sourcing required** |
 | `ANDROID_USB_SERIAL_TERMUX_USB` | `provision.c` | `$PREFIX/bin/termux-usb` when `PREFIX` set | Keep override; default from `PREFIX` |
 | `ANDROID_USB_SERIAL_USB_{PATH,VID,PID}` | `ptyserial.cpp`; set in `provision.c` before spawn | **Set by manager** on provision — not from `env.sh` | **Required** — manager-owned child env |
-| `ARDUINO_CLI_CONFIG_FILE` | `config/env.sh` only (shell) | N/A for USB stack | **A11** uses explicit `--config-file`; not A10.1 |
+| `ARDUINO_CLI_CONFIG_FILE` | `config/env.sh` only (shell) | N/A for USB stack | **I6** establishes `~/.config/arduino-cli/arduino-cli.yaml`; **A11** and CLI use explicit **`--config-file`** (absolute path) |
 
 **Smallest planned native/shell changes (A10.1 I3 — not in this planning task):**
 
@@ -437,7 +438,7 @@ Extend §14 matrix with explicit cases:
 3. `manager/src/provision.c` — tighten `provision_configure_paths` production defaults to canonical paths (retain env **overrides** and test-only experiment paths behind explicit test env).
 4. A10.1 **`install`** must not `install` `env.sh` into `~/.config/android_usb_serial/` as a required artifact (optional doc-only copy **discouraged**).
 
-**Validation (stage V):** manager start **without** sourcing `env.sh`; `serialusb-list`; provision bridge; A10 `board list` with A11-owned config file — regression matrix §14.
+**Validation (Stage V, after I5/I6):** manager start **without** sourcing `env.sh`; `serialusb-list`; **I5** connect; A10 `board list` with **I6** `arduino-cli.yaml` — regression matrix §14.
 
 ---
 
@@ -598,7 +599,7 @@ Skip **`install`** when `probe` + `verify` + manifest agree **and** no long op r
 
 **Operation record vs runtime manifest:** Manifest reflects **installed** runtime; op record reflects **in-flight or last completed** ctl job — both consulted for idempotence and GUI state.
 
-**Arduino wizard manifest** — **A11** owns separately (`~/.config/codeblocks/` or `arduino-cli` wizard path) — see [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) §A11.7.
+**Arduino runtime manifest** (**I6**): separate from USB manifest — component SHAs, git pins (six binaries), patch SHAs, **`arduino-cli.yaml`** hash, last verify. **Wizard/project manifest** (**A11**): FQBN, platform pins, consumed tool versions — see [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) §A11.7; **does not** replace **I6** install truth.
 
 Historical reference-tablet SHA values: evidence only, not cross-build acceptance.
 
@@ -639,7 +640,7 @@ A4-T **`serialusb-list`** unchanged in protocol.
 
 ## 13. Implementation stages
 
-**Sequence:** **P1 → P2 → I1 → I2 → I3/I4 → V**
+**Sequence:** **P1 → P2 → I1 → I2 → I3 → I4 → I5 → I6 → V**
 
 ### A10.1-P1 — COMPLETED (2026-12-31)
 
@@ -680,7 +681,7 @@ Established via SSH / maintainer ctl on reference tablet (see [I3 report](../rep
 
 ### A10.1-I4 — IMPLEMENTATION COMPLETE (2027-01-01)
 
-**Decision:** Planned I4 APK/GUI work is **delivered**. Completion does **not** assert that every §14 case has been executed or passed. **Stage V** owns remaining validation, release metadata, and formal regression. **Do not reopen I4** solely because Stage V is incomplete.
+**Decision:** Planned I4 APK/GUI work is **delivered**. Completion does **not** assert that every §14 case has been executed or passed. **Validation** is **V after I5 and I6** (§14). **Do not reopen I4** for optional GUI, pkg-config investigation, or because **V** is incomplete.
 
 **Evidence:** [I4 report](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) (2026-12-31 baseline + 2027-01-01 close-out appendix); reference tablet exercises 2027-01-01 (informal, not a §14 matrix).
 
@@ -720,55 +721,212 @@ Established via SSH / maintainer ctl on reference tablet (see [I3 report](../rep
 - **Separate** transport vs `runtime_installation.valid` vs `manager_ipc.ping_ok` (no conflation in UI policy).
 - **No invented** per-device manager state without **`manager_status`** / `GET_STATUS` payload (`managerReachable` gate).
 
-#### Explicitly not I4 scope (preserved prohibitions)
+#### Explicitly not I4 scope (unchanged — **I5** owns connect)
 
-- **No** GUI **`LIST_PORTS provision:true`** and **no** dedicated GUI **Provision** action — USB authorization and bridge provisioning remain **manager / discovery workflow** (§1.1, §17).
-- **No** GUI **`termux-usb`**.
-- **No** APK direct **`manager.sock`** access.
+- **No** user **Connect** / device provisioning control in I4 (read-only SERIAL STATUS only).
+- **No** GUI **`termux-usb`**; **no** APK **`manager.sock`** client.
 
-#### Deferred / Stage V / observations (not I4 blockers)
+#### Deferred from I4 (do not reopen I4)
 
-- §14 validation execution and PASS recording.
-- APK **versioning, signing**, artifact verification (§6).
-- **Fresh-device** full ladder on a second tablet (includes deferred **pkg-config RUN_COMMAND stall** observation — §16).
-- **Optional UX:** automatic **`status`** on every foreground USB attach/detach (§16) — enumeration on USB events is required; extra ctl on each event is refinement only.
-- **`origin` sync** for outstanding I3 sources (maintainer hygiene).
-- **Termux stopped** is **not** an I4 blocker — RUN_COMMAND may start Termux; **no** additional Termux lifecycle handling planned in I4.
-
-### A10.1-V — NEXT (2027-01-01)
-
-**Active stage.** Retains all §14 cases; **do not** mark unexecuted tests PASS. **Do not** rerun P1/I1/I2/I3 matrices unless a specific regression requires it.
-
-| Area | V obligations |
-|------|----------------|
-| GUI regression | Descriptor viewer; RUNTIME vs SERIAL STATUS consistency; Info / Install / Update-repair / Start manager |
-| Manager lifecycle | Stopped vs running; CPX attach/detach; **candidate** / pending / **pty_active**; stale and missing manager records |
-| Operations | Op-record recovery after GUI kill; idempotent **repair**; duplicate **install** guard |
-| Integration | A4-T regression; **env.sh-free** manager/bridge; A10 discovery regression (`board list` + config file) |
-| Release | APK versionCode/versionName policy; signing; GitHub release artifact for A11 |
-| Handoff | A11 consumer contract (`ENSURE_RUNTIME`, verify-only Intent) against implemented GUI |
-
-**Fresh-device provisioning** remains a **separate deferred gate** (not required to close I4).
-
-### Stage table
-
-| Stage | Focus | Key files (expected) | Stop if |
-|-------|--------|----------------------|---------|
-| **P1** | **COMPLETED** | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets` | — |
-| **P2** | **COMPLETED** | This plan §4, §8–9 | — |
-| **I1** | **COMPLETED** | `scripts/serialusb/`; `bootstrap/*`; `syncI1Assets` | — |
-| **I2** | **COMPLETED** | `runtime/*`; ctl `status`; `runtimectl-op.json` | — |
-| **I3** | **COMPLETED** | `runtimectl`; `runtime_i3_provision.py`; manifest | Mandatory `env.sh` in install path |
-| **I4** | **IMPLEMENTATION COMPLETE** | `RuntimeUiCoordinator`, gates, `MainActivity`, [I4 report](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) | Reopen only on implementation regression |
-| **V** | **NEXT** — §14 matrix, release, A11 handoff | `build.gradle`, signing, tablet regression logs | A4-T / A10 discovery break |
-
-**Dependencies:** P1 → **P2** → I1 → I2 → I3 → **I4** → **V**.
+- Fresh-device **pkg-config** RUN_COMMAND stall (§16.8).
+- Optional per-USB-event auto-**`status`** (§16.9).
 
 ---
 
-## 14. Validation matrix (Stage V — execution owner)
+### A10.1-I5 — PLANNED — NEXT (interactive USB serial connection)
 
-**Owner:** **A10.1-V** (2027-01-01). I4 implementation is complete; this section lists **obligations**, not completed results. **No PASS claims** below unless a future validation report explicitly records them.
+**Objective:** For a device the manager classifies as **`candidate`**, SerialUSBManager offers **Connect as Serial Port**. The user **explicitly** initiates Termux USB authorization and USB→PTY provisioning. SERIAL STATUS and optional **“Connected”** UI reflect **manager-confirmed** exportable PTY state — not an independent APK connection flag. The app is **usable for USB serial without Arduino CLI or Code::Blocks**.
+
+**Authority:** Manager **`GET_STATUS` `state`** and **`usb_path`** — **not** APK CDC classifier or VID/PID alone. Correlation **path-only**.
+
+#### Connection success semantics (mandatory — no APK-side connection state machine)
+
+Distinguish these phases; **do not** conflate them in UI or ops:
+
+| Phase | Meaning | GUI |
+|-------|---------|-----|
+| **1. Connect request accepted** | Fixed ctl short op dispatched; manager IPC provision path **armed** for selected **`usb_path`** (post **I5-G1**). ctl/IPC **`ok`** here means **request accepted**, **not** serial ready. | “Connecting…” / Connect disabled; **not** “Connected” |
+| **2. USB authorization** | Manager `authorization_pending` / Termux permission UI | Termux auth line from manager `state` |
+| **3. Bridge registered** | Manager progresses toward `bridge_starting`; `registration_id` populated when registry accepts | Bridge line from **`GET_STATUS`** / **`LIST_PORTS`** |
+| **4. PTY active and exportable** | Selected **`usb_path`**: `state == pty_active`, **nonempty** `pty_path`, and matching **`LIST_PORTS` `ports[]`** entry with **exportable** registration per **`bridge_registry_is_port_exportable`** (same rule as §4.1 — empty `ports[]` does **not** count as connected) | May show **“Connected”**; display **actual** `pty_path`; refresh via **`status`** |
+
+**No invented PTY** at any phase. After ctl/IPC success, poll **`status`** until phase 4 or terminal failure/deny. Unplug clears presentation per existing manager lifecycle.
+
+#### Verified architecture path (preserve)
+
+```text
+APK → fixed RUN_COMMAND (serialusb-runtimectl connect op — illustrative)
+  → manager IPC (LIST_PORTS provision:true or successor)
+  → existing provision.c / termux-usb -r -e → ptyserial + libusbuart.so
+  → REGISTER_BRIDGE / BRIDGE_READY → PTY
+```
+
+APK **must not:** open USB for data plane; pass raw USB FDs; spawn a new bridge; call **`termux-usb`**; connect to **`manager.sock`**; invent manager state.
+
+#### Source inspection — device-specific provisioning (**I5 gate I5-G1**)
+
+**Finding (read-only, `manager/src/ipc_v1.c`, `provision.c`):**
+
+| Behavior | Today |
+|----------|--------|
+| **`LIST_PORTS` `provision: true`** | Arms batch via `provision_request_batch`; `provision_tick` → **`process_batch()`** |
+| **Targeting** | **`process_batch` iterates all rows**; for each **eligible** `DS_CANDIDATE`, calls **`start_one_candidate(row->usb_path, batch)`** — **all candidates** in one batch, not one selected path |
+| **`provision_batch`** | Dedupe/skip via `should_skip_provision(row, batch)`; optional string in IPC params |
+| **`usb_path` on LIST_PORTS** | Parsed on request object for **`GET_STATUS`** filter — **not** used to limit provision scope today |
+| **Internal primitive** | **`start_one_candidate(usb_path, batch)`** already exists — suitable for single-device connect |
+
+**Smallest compatible extension (plan — do not implement in this task):**
+
+1. **Preferred:** Extend IPC v1 **`LIST_PORTS` `params`** with optional **`usb_path`** when **`provision: true`**. If present and valid (`/dev/bus/usb/…`), **`process_batch`** (or a dedicated path) provisions **only** that row if **`eligible_candidate`**. If absent, preserve **batch-all-candidates** behavior for **`serial-discovery`** / A10 scripts.
+2. **Alternative:** New method e.g. **`CONNECT_SERIAL`** with required `usb_path` — same backend call to **`start_one_candidate`** after stage1 kick.
+3. **Ctl surface:** Fixed short op e.g. **`connect_serial`** (illustrative) with argv `request_id`, `usb_path`, optional `provision_batch` (UUID) — Termux invokes manager IPC; APK never parses socket NDJSON directly.
+
+**Backward compatibility:** `provision: false` unchanged; discovery clients omit `usb_path`; batch provision without `usb_path` unchanged.
+
+**Async / errors:** Reuse existing states (`authorization_pending`, `authorization_denied`, `bridge_starting`, `failed`, `last_error`); duplicate Connect disabled while pending for same path+batch; unplug → existing disconnect lifecycle.
+
+#### GUI state model (planned)
+
+| Manager `state` | Connect button | SERIAL STATUS |
+|-----------------|----------------|---------------|
+| `candidate` | **Enabled** (user tap) | Show state; no PTY |
+| `authorization_pending` | Disabled | Termux auth pending |
+| `authorization_denied` | Retry when manager returns eligible | Show `last_error` |
+| `bridge_starting` | Disabled | Bridge starting |
+| `pty_active` (exportable per §4.1) | Hidden or **“Connected”** only if phase **4** | Show **`pty_path`**; `registration_id`; bridge pid when in `ports[]` |
+| `pty_active` not exportable | Disabled Connect / “Starting…” | Show manager `state`; PTY line **—** until exportable |
+| `failed` / `stale` | Retry per policy | Actual `last_error`; no invented PTY |
+| Manager unreachable / transport timeout | Disabled | UNKNOWN / transport message (I4 rules) |
+
+Keep **APK USB permission** (A), **Termux authorization** (B), and **bridge/PTY** (C) **separate** in UI copy.
+
+#### Lifecycle (planned)
+
+- **Termux stopped:** RUN_COMMAND may start Termux — **no** extra Termux lifecycle UI (same as I4).
+- Permission dialog pending, GUI backgrounded/recreated, unplug mid-auth, manager restart — **status** + op correlation refresh; disable duplicate Connect; preserve I2 timeout semantics.
+
+#### I5 acceptance design (§14.G — not executed)
+
+See §14.G — includes **ctl/IPC ok ≠ connected**; **Connected** only at exportable **`pty_active`** for selected **`usb_path`**.
+
+---
+
+### A10.1-I6 — PLANNED (optional native Arduino CLI infrastructure)
+
+**Objective:** SerialUSBManager **optionally** installs, verifies, repairs, and updates the **established** Android Arduino toolchain documented in [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Optional** — USB serial runtime (**I3/I4/I5**) must work **without** Arduino tooling. **Required** for Code::Blocks wizard paths that need **`arduino-cli`** — wizard **consumes** A10.1 interface; **does not** build or patch natives.
+
+**Provenance class labels:** **HISTORICAL** / **VERIFIED** / **SOURCE-CONFIRMED** / **DERIVED** / **NOT YET VALIDATED** per reference Appendix A — automated I6 installer is **NOT YET VALIDATED** until Stage V / I6 reports.
+
+#### Six required binaries (+ CLI)
+
+| # | Component | Pinned revision (reference Appendix A) | Install destination |
+|---|-----------|----------------------------------------|---------------------|
+| 1 | **arduino-cli** | `969ba18d7fe0fa5deb77f8f6859936814e008e78` | `$HOME/.local/bin/arduino-cli` |
+| 2 | **serial-monitor** 0.15.0 | `13b8e8058fd5c3eb24e97cba091f3a897aa20afb` | `$HOME/packages/builtin/tools/serial-monitor/0.15.0/serial-monitor` |
+| 3 | **serial-discovery** 1.5.2 | `fcbd39ac7c612a1dd8a9a300d0534324315e5908` | `.../serial-discovery/1.5.2/serial-discovery` (**patched**) |
+| 4 | **mdns-discovery** 1.1.0 | `435f0445a9d70f48d7bbd4910da23394e8a44bf9` | `.../mdns-discovery/1.1.0/mdns-discovery` |
+| 5 | **dfu-discovery** 0.1.2 | `d8474a7eb0279e7afb30ebd0a5f5de97fbb29530` | `.../dfu-discovery/0.1.2/dfu-discovery` |
+| 6 | **ctags** 5.8-arduino12 | `740e75e1dca4adaaae8e66f16fc1573220235107` | `.../ctags/5.8-arduino12/ctags` |
+
+All five builtins required for CLI init even if not all run during **`board list`**.
+
+#### Canonical Termux layout (production — not `~/experiments` or legacy `~/arduino-cli`)
+
+| Purpose | Path |
+|---------|------|
+| Git sources | `$HOME/git/arduino-cli`, `$HOME/git/serial-monitor`, `$HOME/git/serial-discovery`, `$HOME/git/mdns-discovery`, `$HOME/git/dfu-discovery`, `$HOME/git/ctags` |
+| Arduino data | `$HOME/packages/…` via **`directories.data =` absolute `$HOME`** |
+| CLI config | **`$HOME/.config/arduino-cli/arduino-cli.yaml`** — **I6 owner** (below) |
+| Invocation | **`arduino-cli --config-file`** with **absolute** path to that file; not cwd-relative |
+
+#### `arduino-cli.yaml` ownership (**I6**)
+
+**Owner:** **A10.1-I6** — create baseline, **verify**, **repair**, record hash in **Arduino manifest**.
+
+| Rule | Requirement |
+|------|-------------|
+| **`directories.data`** | **Must** resolve to the **absolute Termux `$HOME`** path (e.g. `/data/data/com.termux/files/home`). **Must NOT** be `$HOME/packages` — that creates an incorrect **`packages/packages`** nest. |
+| **Preserve user settings** | **Do not** blind-overwrite an existing yaml. **Merge or preserve** unrelated keys (e.g. extra **board_manager.additional_urls**) where safe. |
+| **Conflict repair** | If existing **`directories.data`** violates the invariant, **report** in verify/repair output and apply a **documented safe repair policy** (user-visible; prefer minimal fix to `directories.data` + re-verify). |
+| **A11** | May **read** and **consult** for project generation; may **modify** when a wizard workflow requires — **must** preserve the **`directories.data`** invariant and canonical **`$HOME/packages`** layout. **Does not** own initial native install of the file. |
+
+**Build environment:** Native **Termux aarch64** only (`GOOS=android GOARCH=arm64` for Go; **Clang** for ctags/dfu CGO). Mac = edit + SSH only — **no** cross-compile.
+
+#### Build dependencies
+
+**Reuse I4:** git, make, clang, pkg-config, libusb.
+
+**Additional (from M1 / reference §10 — identify in I6 implementation, do not invent):** **Go** toolchain; **autoconf/automake** (or Termux equivalents) for **ctags** `configure.ac` regeneration; any **dfu-discovery** CGO deps per M1-J records. **Not** in I4 USB manager scope: golang/cmake/ncurses for unrelated experiments unless reference mandates for Arduino chain.
+
+#### Patches (mandatory)
+
+| Patch | Planned authoritative home | Notes |
+|-------|---------------------------|--------|
+| **serial-discovery** Android | `android_usb_serial/patches/serial-discovery-v1.5.2-android.patch` | Preserve `linux && !android`, `sync_android.go`, `manager_ipc_android.go`, IPC **`LIST_PORTS`**, pluggable-discovery protocol — **A9/A10 VERIFIED** behavior |
+| **ctags** regex | **Move authority to `android_usb_serial/patches/`** (planned path TBD in I6, e.g. `patches/ctags-5.8-arduino12-android.patch`) | Deprecate **`codeblocks-macos/android/patches/ctag_regex_test.patch`** as authoritative; plugin may **ship read-only copy** for wizard manifest SHA only; **apply** from sister repo in I6; **`autoheader && autoconf`** after `configure.ac` patch (Appendix B) |
+
+**Planning only:** no physical patch move in this task; update **§15** and **A11** references when I6 lands.
+
+#### Installation operations (illustrative namespace — separate from USB ctl)
+
+Follow I1–I3 patterns: fixed op ids, trusted RUN_COMMAND entry (extend bootstrap or sibling **`arduino-runtimectl`** script — **design in I6**), user consent, **`arduino-runtimectl-op.json`** or separate op record, duplicate-op guard, pinned git, staged build/install, backup/rollback, structured errors, **no mandatory `env.sh`**.
+
+Candidate ops: **`arduino_probe`**, **`arduino_verify`**, **`arduino_install`**, **`arduino_repair`** (names illustrative).
+
+**Separate manifest:** e.g. `~/.config/android_usb_serial/arduino-runtime-manifest.json` — **do not** merge with USB `runtime-manifest.json`.
+
+#### I6 installation acceptance (design)
+
+- Six binaries present at destinations; pins match table above; patches applied; hashes recorded; five builtins discovered; **`arduino-cli config`** / init succeeds with **`--config-file`**; patched discovery uses manager IPC; **`board list`** works when **I5** PTY path available.
+
+**Later integration (not I6 install acceptance):** platform install, FQBN, monitor PTY I/O, compile, upload, BOSSA — **NOT ESTABLISHED** in I6.
+
+#### Code::Blocks consumer interface (planned)
+
+Intents or documented actions for: Arduino tooling **status**, **verify**, user-authorized **install/repair**. Wizard **must not** use **`RUN_COMMAND`** or Termux package installs for Arduino natives. Security: validate caller/package, correlate `request_id`, explicit consent — **no** assumed safe exported service without contract (**verify in I6/V**).
+
+Reference: [runtime reference §13](../reports/android_arduino_runtime_reference.md) A11 wizard contract — update A11 plan to **consume** I6, not duplicate builds.
+
+---
+
+### A10.1-V — AFTER I6 (integration validation and release)
+
+**Not active until I5 and I6 implementation complete** (unless a scoped V sub-matrix is explicitly approved earlier for I4-only regression — default: **V after I6**).
+
+Retains §14 **A–F** plus **G (I5)** and **H (I6)**; **no** PASS without executed reports. **Do not** rerun P1/I1/I2/I3 matrices except targeted regression.
+
+| Area | Obligations |
+|------|----------------|
+| I4 regression | Descriptor viewer; RUNTIME/SERIAL STATUS; backend ladder; USB ctl transport |
+| **I5** | §14.G connect matrix; permission semantics; multi-device paths |
+| **I6** | §14.H install/verify; pin integrity; patch SHA; config file; discovery + **`board list`** with PTY |
+| Integration | A4-T; env.sh-free USB stack; A10 discovery; op-record recovery |
+| Release | versionCode/versionName; signing; GitHub artifact |
+| A11 handoff | Intents/API for USB + Arduino status/install; **no** wizard RUN_COMMAND |
+
+**Fresh-device provisioning** remains a **deferred gate** (§16.8).
+
+### Stage table
+
+| Stage | Focus | Stop if |
+|-------|--------|---------|
+| **P1** | **COMPLETED** — bootstrap + transport | — |
+| **P2** | **COMPLETED** — status/GUI design | — |
+| **I1** | **COMPLETED** — trusted ctl bootstrap | — |
+| **I2** | **COMPLETED** — status transport + op record | — |
+| **I3** | **COMPLETED** — USB runtime ctl provision | Mandatory `env.sh` in install path |
+| **I4** | **IMPLEMENTATION COMPLETE** — backend ladder + read-only status GUI | Reopen only on I4 regression |
+| **I5** | **PLANNED — NEXT** — Connect + ctl-mediated provision + **I5-G1** IPC | APK opens USB data plane or `termux-usb` |
+| **I6** | **PLANNED** — optional Arduino toolchain ctl + patches + **`arduino-cli.yaml`** + manifest | A11 performs Arduino native build/install |
+| **V** | **AFTER I6** — §14 execution, release, handoff | A4-T / A10 discovery break |
+
+**Dependencies:** P1 → P2 → I1 → I2 → I3 → I4 → **I5 → I6 → V**.
+
+---
+
+## 14. Validation matrix (I5 / I6 / Stage V — execution owners)
+
+**Owners:** **I5** (connect matrix **§G**), **I6** (Arduino install matrix **§H**), **V** (integration **§A–F** + release). I4 implementation is **complete**; cases below are **obligations**, not results. **No PASS claims** unless a validation report records them.
 
 ### A. Descriptor GUI
 
@@ -803,11 +961,46 @@ RUN_COMMAND; request correlation; broadcast as **notify only**; authoritative re
 
 ### E. Regression
 
-A4-T `serialusb-list` (10 s unchanged); A8 manager/bridge **without** `source env.sh`; A10 `board list` with **`--config-file`** (A11 yaml).
+A4-T `serialusb-list` (10 s unchanged); A8 manager/bridge **without** `source env.sh`; A10 `board list` with **`--config-file`** (**I6** `arduino-cli.yaml`).
 
 ### F. env.sh-free
 
 Start manager from bare shell; bridge provision; discovery — **no** `env.sh` on path.
+
+### G. I5 — Interactive connect (acceptance design — not executed)
+
+**Success semantics:** Phases **1–4** (§13 I5 — connect request accepted → USB authorization → bridge registered → **exportable** `pty_active`). A provision ctl/IPC **`ok`** proves only phase **1** (request accepted). **“Connected”** in GUI is valid only at phase **4** for the user-selected **`usb_path`** (`state == pty_active`, nonempty `pty_path`, exportable **`LIST_PORTS`** `ports[]` entry). No APK-side connection state machine; use **`registration_id`** / bridge registry semantics from manager JSON.
+
+| ID | Scenario |
+|----|----------|
+| I5-1 | `candidate` → **Connect** arms provision for selected `usb_path` only (**I5-G1**) |
+| I5-1b | ctl/IPC **`ok`** after Connect → UI **not** “Connected” until phase 4 |
+| I5-2 | Permission granted → exportable **`pty_active`** + real `pty_path` + `LIST_PORTS` port for same `usb_path` |
+| I5-3 | `authorization_denied` — show manager error; no fake PTY |
+| I5-4 | Permission dialog cancelled / no bridge registration |
+| I5-5 | Duplicate **Connect** while pending — rejected or no-op |
+| I5-6 | Two devices same VID/PID — connect targets correct `usb_path` only (**requires I5-G1**) |
+| I5-7 | Unplug during authorization |
+| I5-8 | Unplug after PTY active — PTY cleared in UI |
+| I5-9 | Manager unavailable — Connect disabled / honest UNKNOWN |
+| I5-10 | GUI restart during provision — op record + status recovery |
+| I5-11 | **`board list`** / discovery still works (no regression) |
+| I5-12 | A4-T metadata transport unchanged |
+
+### H. I6 — Arduino toolchain (acceptance design — not executed)
+
+| ID | Scenario |
+|----|----------|
+| I6-1 | **`arduino_probe`** — six components + pins + manifest |
+| I6-2 | Fresh **`arduino_install`** on pinned commits (Termux native build) |
+| I6-3 | **`arduino_verify`** — hashes, patch SHA, builtin paths |
+| I6-4 | **`arduino_repair`** idempotent; no silent overwrite without policy |
+| I6-5 | **`arduino-cli.yaml`** — `directories.data` = absolute `$HOME`; not `$HOME/packages`; repair preserves extra URLs where possible |
+| I6-6 | **`arduino-cli --config-file … board list`** with I5 PTY (when device present) |
+| I6-7 | Patched **serial-discovery** uses **`LIST_PORTS`** (manager IPC) |
+| I6-8 | USB runtime valid **without** Arduino installed |
+| I6-9 | Duplicate long op rejected |
+| I6-10 | Wizard Intent **verify_only** / install offer (contract smoke — **V**) |
 
 **No PASS claims in this document.**
 
@@ -817,9 +1010,11 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 
 | Patch | Owner | Location |
 |-------|-------|----------|
-| USB native build/install | **A10.1** | Scripts + ctl |
-| ctags regex | **A11** | `codeblocks-macos/android/patches/ctag_regex_test.patch` shipped in plugin |
-| serial-discovery Android | **A11** applies | Authoritative file: `android_usb_serial/patches/serial-discovery-v1.5.2-android.patch` — sync by **patch file SHA** in both manifests; A10.1 **does not** apply |
+| USB native build/install | **A10.1 I3** | `scripts/serialusb/` + ctl |
+| serial-discovery Android | **A10.1 I6** | Authoritative: `android_usb_serial/patches/serial-discovery-v1.5.2-android.patch` — A11 **consumes** SHA via manifest; **does not apply** in wizard |
+| ctags regex | **A10.1 I6** (planned) | **Move authority** from `codeblocks-macos/android/patches/ctag_regex_test.patch` to `android_usb_serial/patches/` — plugin may retain **read-only** copy for packaging; **I6 applies** at install time |
+
+**Historical note:** [runtime reference](../reports/android_arduino_runtime_reference.md) Appendix B and M1 records reference the Code::Blocks copy — **superseded for automation** by I6 ownership above; archive evidence unchanged.
 
 ---
 
@@ -833,7 +1028,9 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 6. **`query` / B1 query asset** still uses `bash -s` for small `p1-query-op.sh` — revisit if stdin policy tightens.
 7. ~~**B1 bootstrap must stage Python ctl bundle**~~ — **resolved 2027-01-01** (`syncI1Assets`).
 
-**Resolved (I4 close-out):** **`arduino-cli.yaml`** owned by wizard layer (today **A11**); **`env.sh`** not mandatory; **RUN_COMMAND** package-scoped; **I4** GUI complete; **no GUI `provision:true`** / **no GUI `termux-usb`**; product paths under **`~/.local/lib/serialusb/`**; **probe → chained `status`** for SERIAL STATUS; periodic background ctl **removed**.
+**Resolved (I4 close-out):** **`env.sh`** not mandatory; **RUN_COMMAND** package-scoped; **I4** GUI complete; **no I4** user connect / **no GUI `termux-usb`**; product paths under **`~/.local/lib/serialusb/`**; **probe → chained `status`** for SERIAL STATUS; periodic background ctl **removed**.
+
+**Resolved (I6 planning):** **`arduino-cli.yaml` baseline owned by I6**; **A11** may read/consult/modify with **`directories.data`** invariant; Arduino native install owned by **I6**, not **A11**.
 
 **Fresh-device validation (deferred gate — Stage V):**
 
@@ -843,18 +1040,24 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 
 9. **Automatic `status` on every foreground USB attach/detach** — refinement beyond enumeration + probe/status/Refresh; may be implemented later without reopening I4.
 
-**Pending cross-plan architecture (record only — do not implement in I4/V USB scope):**
+**I5 implementation gate:**
 
-10. **Arduino CLI + five builtins** may move to an **optional SerialUSBManager provisioning layer**, superseding the older assumption that **A11 alone** installs Arduino CLI. **A11 plan revision** required before implementation; **no** Arduino tooling in I4.
+11. **I5-G1 — device-specific provision:** Today **`LIST_PORTS provision:true`** provisions **all** eligible candidates (`provision.c` **`process_batch`**). I5 requires **single-`usb_path`** connect — plan IPC/ctl extension in §13 I5; **do not assume** current IPC is sufficient without **`usb_path` filter** or new method.
+
+**I6 planning:**
+
+12. **Arduino ctl entry point** — extend `serialusb-runtimectl` vs sibling script vs nested subcommand (**decide in I6**).
+13. **Go / autoconf package** enumeration from M1 logs — finalize before I6 implementation.
 
 ---
 
 ## 17. Stop conditions
 
 - ~~P1 bootstrap/transport gate fails without approved B2.~~ (**Passed 2026-12-31.**)
-- A4-T protocol or action strings changed.
-- GUI triggers `LIST_PORTS provision:true` or `termux-usb`.
-- A11 asked to run `make` in `android_usb_serial` (architecture violation).
+- A4-T protocol or action strings changed without V regression plan.
+- APK invokes **`termux-usb`**, opens USB data plane, or connects to **`manager.sock`** directly.
+- Uncontrolled provisioning (GUI bypasses fixed ctl op / validation).
+- **A11** (or any non-APK component) runs **`make`** / **`git clone`** for **USB** or **Arduino** natives in Termux — must use SerialUSBManager published interface.
 
 ---
 
@@ -872,5 +1075,7 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-01 — **I3 complete** (ctl/tablet); **I4 in progress:** §4.12 backend prerequisite ladder, transport/pkg gates, GUI gating (`mayDispatchRuntimeCtl`, progress install, no post-pkg ctl spam); §9 split setup vs native provisioning; §14 C.1; pin **`22dce5c`**; B1 Python ctl bundle in bootstrap template (`syncI1Assets`).
 - **Revised:** 2027-01-01 — **I4 UX (tablet):** §4.7 probe + chained **`status`**, **`UsbMetadataTransportGate`**, no periodic ctl; §4.7.1 RUNTIME vs SERIAL STATUS; product **`serialusb-receiver`** path; **Info** / **Update / repair**; bootstrap `ok` parsing; §16 resolved probe/status UNKNOWN mismatch.
 - **Revised:** 2027-01-01 — §4.7 USB enumeration + probe/status/Refresh policy; optional per-event **`status`** noted §16.
-- **Revised:** 2027-01-01 — **I4 IMPLEMENTATION COMPLETE** close-out; **Stage V NEXT**; I4 scope summary §13; removed erroneous open item **GUI `provision:true`**; pkg-config stall deferred §16; pending optional Arduino tooling layer §16.
+- **Revised:** 2027-01-01 — **I4 IMPLEMENTATION COMPLETE** close-out; pkg-config stall deferred §16.
+- **Revised:** 2027-01-01 — **I5** (interactive Connect + I5-G1 IPC gate) and **I6** (optional Arduino toolchain per runtime reference); **V after I6**; ownership split §1.1; §14.G/H; patch ownership §15; A11 consumes I6.
+- **Revised:** 2027-01-01 — Consistency pass: **I6 owns `arduino-cli.yaml`**; **A11** consult/modify rights; **`directories.data`** invariant; §4 sequence **I5→I6→V**; §3.3 / §5.2 / §5.4 / §10 A11-native-build refs corrected; **dfu-discovery** pin full SHA; **I5** exportable PTY success criteria; document-control only.
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).

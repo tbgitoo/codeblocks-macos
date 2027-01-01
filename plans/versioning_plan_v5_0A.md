@@ -24,10 +24,10 @@ Normative layout history: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a1
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **PARTIAL** — Android runtime **PASS** (**A10**); desktop **linux** regression **NOT TESTED** |
 | **A8-H** | **H3/H4-A/H5 done**; **H4-B** **NOT EXECUTED** |
-| **A10.1** | **I4 IMPLEMENTATION COMPLETE** · **Stage V NEXT** — [plan](versioning_plan_v5_0A10.1.md) (validation / release; not all §14 executed) |
-| **A11** | **PENDING** — Arduino wizard provisioning (depends on **A10.1-V** validated APK + interface) |
+| **A10.1** | **I4 IMPLEMENTATION COMPLETE** · **I5 NEXT** · **I6 PLANNED** · **V after I6** — [plan](versioning_plan_v5_0A10.1.md) |
+| **A11** | **PENDING** — wizard + project gen (depends on **A10.1** USB runtime + **I6** Arduino interface; **does not** build natives) |
 
-**Pending architecture note (not implemented):** Arduino CLI + five builtins may move to an **optional SerialUSBManager** provisioning layer — see [A10.1 §16](versioning_plan_v5_0A10.1.md#16-open-uncertainties). Future **A11** plan revision required; current A11 text still describes wizard-owned Arduino install until updated.
+**Ownership (2027-01-01):** [A10.1 §1.1](versioning_plan_v5_0A10.1.md#11-responsibility-split) — SerialUSBManager owns optional **I6** Arduino install/patches; A11 **consumes** Intents/API only.
 
 ---
 
@@ -55,8 +55,8 @@ A11    (Code::Blocks — Arduino CLI + builtins + projects)
 
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
-| **A10.1** | USB GUI, status transport, native runtime provision, validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **I4 done** · **V NEXT** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
-| **A11** | Arduino-only wizard provisioning | **A10.1-V** APK + interface sign-off | **PENDING** |
+| **A10.1** | USB GUI, connect (**I5**), USB + optional Arduino provision (**I6**), validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **I5 NEXT** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
+| **A11** | Wizard UX, projects, CLI consumption | **A10.1** interface (USB + Arduino) | **PENDING** |
 
 **A10.1 is a separate top-level milestone** (not an A11 subtask). Do not renumber A1–A10.
 
@@ -95,18 +95,18 @@ Full transcripts, SHA-256, test logs, and rollback steps are **only** in the arc
 
 **Normative contracts:** [runtime reference §13 + Appendix A–B](../reports/android_arduino_runtime_reference.md), [v5.0 objectives](versioning_plan_v5_0.md) (Uno fallback, init failure vs no board).
 
-**Scope boundary:** A11 provisions **Arduino toolchain + config** and delegates **USB serial runtime** to **SerialUSBManager (A10.1)**. Not a generic Termux installer.
+**Scope boundary:** A11 is **wizard UX + Arduino project generation** and **consumes** SerialUSBManager for **USB runtime (I3/I4/I5)** and **optional Arduino toolchain (I6)**. Not a generic Termux installer.
 
-### Responsibility boundary (governing)
+### Responsibility boundary (governing — 2027-01-01)
 
 | Component | Owns |
 |-----------|------|
-| **A10.1 / SerialUSBManager** | See [A10.1 §1](versioning_plan_v5_0A10.1.md#1-governing-architecture) |
-| **A11 / Code::Blocks** | **Detect** SerialUSBManager APK; **user-approved** install of pinned **GitHub-release** artifact when missing/incompatible; **read-only** runtime **verify** via A10.1 contract; **open** SerialUSBManager **setup / first-run** when native runtime missing or invalid (user chooses **Install** or **Later** — §[first-run](#serialusbmanager-first-run-contract-a101--a11-consumer)); **resume** Arduino provisioning only when **verified** runtime result is required and satisfied; Arduino Git/patch/build; **own** `~/.config/arduino-cli/arduino-cli.yaml` (`directories.data` = absolute `$HOME`, **not** `$HOME/packages`); wizard UX; **Arduino manifest** — **no** `env.sh` |
+| **A10.1 / SerialUSBManager** | [A10.1 §1.1](versioning_plan_v5_0A10.1.md#11-responsibility-split): USB GUI; **Connect** (**I5**); USB runtime install/repair; **optional** Arduino CLI + five builtins + **both patches** (**I6**); **baseline `arduino-cli.yaml`** (create/verify/repair — **I6**); Android **consumer API** for Code::Blocks |
+| **A11 / Code::Blocks** | APK detect/install (pinned release); **Intent** into SerialUSBManager for USB setup + **Arduino tooling** install/verify when needed; wizard pages; **`arduino-cli` / `board list`** with `--config-file`; **read/consult/modify** `arduino-cli.yaml` (preserve **`directories.data`** invariant); compiler profile; templates; **wizard/project manifest** (consumer of **I6** install truth) — **no** `env.sh` |
 
-**Forbidden in A11:** `git clone` / checkout **`android_usb_serial`**; manager/bridge **`make`**; install **`serialusb-*`** / **`serialusb-receiver`**; invoke provisioning shell (**`a8h-h3-tablet.sh`**, ctl **`install`/`repair`/`update`** as wizard-driven ops); **`TermuxRunCommandTransport`** / APK source changes; **`AndroidRuntimeBuild`** for USB components; **duplicate** SerialUSBManager Install/Repair/Update GUI; **modify** SerialUSBManager source; **automatically grant** Android USB or Termux permissions.
+**Forbidden in A11:** `git clone` / **`make`** for **USB or Arduino** natives; apply **serial-discovery** / **ctags** patches in wizard; **`RUN_COMMAND`**; ctl **`install`/`repair`** for USB or Arduino; duplicate SerialUSBManager provisioning UI; modify APK Java.
 
-**APK owns** native USB runtime provisioning (pinned Git build in Termux under **`RUN_COMMAND`**). **A11 owns** Arduino CLI, five builtin tools, Arduino configuration, and project generation.
+**Historical plan text** (wizard-owned Arduino Git/build) in §A11.2–A11.3 below is **superseded** for **native install** by **I6** — retain flow structure but replace **AndroidGitAcquire / AndroidPatchApply / AndroidRuntimeBuild** for the six toolchain binaries with **SerialUSBManager I6** handoff. **Do not rewrite** full A11.3 in this task.
 
 ### SerialUSBManager first-run contract (A10.1 — A11 consumer)
 
@@ -123,7 +123,7 @@ Authoritative UX and ops live in [A10.1 §8–9](versioning_plan_v5_0A10.1.md#9-
 
 The **check is mandatory** on first launch when the runtime is not already valid. **Installation is user-approved and deferrable.** The **raw USB descriptor viewer** remains usable **without** the native runtime. SerialUSBManager **must not** block the entire application merely because Termux provisioning is incomplete. The first-run prompt **must not repeat every launch** when the runtime is already valid.
 
-**Persistent runtime controls (A10.1 GUI — not duplicated in A11):** **Verify**, **Install** (when missing), **Repair** (when invalid), **Start Manager** (when installed but stopped), **Update** (separate, **explicitly user-approved** operation). Manager **status** fetch is via **Refresh** and background polling — no separate Status button. **Repair** must **not** silently change the **pinned** runtime version. **Update** must **not** occur automatically.
+**Persistent runtime controls (A10.1 GUI — not duplicated in A11):** **Info**, USB **Install** / **Update-repair**, **Start manager**; **Connect** per device (**I5**); optional **Arduino install/repair** (**I6**). Status via **Refresh** + probe/**status** chain — no separate Status button.
 
 **A11 when the wizard needs USB discovery / PTY support:**
 
@@ -148,8 +148,8 @@ The **check is mandatory** on first launch when the runtime is not already valid
 | `IO.ExecuteAndGetOutputAndError` | Used today for `board list` without `--config-file` | **Android:** must use absolute **`--config-file`** (runtime reference §3.2) — wizard + plugin follow-up |
 | `src/plugins/arduino/arduino_cli_shared.cpp` | `ExecuteArduinoBoardList` — synchronous `board list` | **Gap:** no `--config-file` today; A11 should add Android config path or env ([open design](#a11-13-open-design-choices)) |
 | OGRE helpers `macgit.*`, `macpatch.*`, `maccmake.*` | Pattern for **compiled-in** ids | **`#if defined(__ANDROID__)`** Arduino helpers only — **not** USB runtime |
-| `android_usb_serial/config/arduino-cli.yaml` (template) | **`directories.data` = absolute `$HOME`** | **A11** installs/verifies `~/.config/arduino-cli/arduino-cli.yaml` via `AndroidArduinoConfigEnsure`; **A10.1 does not** install or overwrite this file |
-| Patches | `android/patches/ctag_regex_test.patch`; `android_usb_serial/patches/serial-discovery-v1.5.2-android.patch` | **A11 applies** both to **Arduino** trees; patch files shipped in plugin `resources/patches/`; serial-discovery patch **authoritative in sister repo** — identity = **patch file SHA** in Arduino manifest ([A10.1 §14](versioning_plan_v5_0A10.1.md#14-patch-ownership-cross-milestone)) |
+| `arduino-cli.yaml` | **`directories.data` = absolute `$HOME`** (not `$HOME/packages`) | **A10.1 I6** creates baseline, verify/repair (preserve user keys); A11 **reads/consults** for wizard/CLI; may **modify** when workflows require — must preserve **`directories.data`**; always **`--config-file`** absolute path |
+| Patches | `android_usb_serial/patches/` (serial-discovery + planned ctags) | **A10.1 I6 applies** at install; wizard manifest references **patch SHA**; Code::Blocks plugin may ship **read-only** copies — [A10.1 §15](versioning_plan_v5_0A10.1.md#15-patch-ownership-cross-milestone) |
 | A10.1 APK + interface | [A10.1 §12](versioning_plan_v5_0A10.1.md#12-apk-deliverable-contract-for-a11) | Wizard ships **pinned GitHub-release** APK; runtime via **`verify`** + **setup Intent** — **no** H3 shell; **no** wizard-driven ctl `install`/`repair`/`update` |
 
 **Does not exist yet (A11):** `AndroidGitAcquire` (Arduino repos only); `AndroidUsbRuntimeEnsure`; `AndroidApkInstall`; Android wizard pages; Squirrel `__ANDROID__` branch ([`config.script`](src/plugins/scriptedwizard/resources/config.script)).
@@ -163,10 +163,9 @@ BeginWizard (Arduino, Android only)
   → AndroidUsbRuntimeProbe (verify_only) → valid: continue | missing/invalid: Intent → SerialUSBManager setup (Install / Later) (§A11.3 H)
   → When discovery path required: wait for verified runtime_result; user Later → offline/Uno-eligible paths only
   → User notices (allow-external-apps; device USB auth only when provisioning hardware — separate from runtime install)
-  → For each Arduino sourceId: AndroidGitAcquire under ~/git/ (skip if HEAD matches)
-  → AndroidPatchApply — ctags + serial-discovery only (skip if already_applied)
-  → AndroidRuntimeBuild / InstallStaged — Arduino builtins + arduino-cli only (§A11.7 skip rules)
-  → AndroidArduinoVerify(configured) — five builtins + config dump
+  → **I6 handoff (normative):** SerialUSBManager **arduino_install** / **arduino_verify** — six binaries, both patches, baseline yaml (§A11.3 E superseded for install)
+  → **Legacy helpers (§A11.3 B–D):** AndroidGitAcquire / AndroidPatchApply / AndroidRuntimeBuild — **do not run** for toolchain on Android; retained as pattern reference only
+  → AndroidArduinoVerify(configured) — consume **I6** manifest; five builtins + config dump via **`--config-file`**
   → Existing Arduino pages: CLI detect, board list --config-file, core check, compiler, project path
   → Generate ordinary project (unchanged templates)
 ```
@@ -240,7 +239,7 @@ Same safe-build policy: no indiscriminate `make clean`; staged install; per-inst
 
 | API (proposed) | Action |
 |----------------|--------|
-| `Wizard.AndroidArduinoConfigEnsure(explanation, confirmLabel)` | Install or verify `~/.config/arduino-cli/arduino-cli.yaml` from packaged template; **`directories.data` must be absolute `$HOME`** (Arduino packages under `$HOME/packages/` — **not** `directories.data = $HOME/packages`); all CLI invocations use **`--config-file`**; **never** source `env.sh` |
+| `Wizard.AndroidArduinoConfigEnsure(explanation, confirmLabel)` | **Verify** `~/.config/arduino-cli/arduino-cli.yaml` exists and **`directories.data`** resolves to **absolute `$HOME`** (packages under `$HOME/packages/` — **not** `directories.data = $HOME/packages`); if missing/invalid → **Intent** to SerialUSBManager **I6** install/repair (**I6** owns baseline create — no blind template overwrite); wizard may **patch yaml** for workflow needs while preserving invariant; all CLI invocations use **`--config-file`**; **never** source `env.sh` |
 
 #### F. Verification (Arduino levels)
 
@@ -310,12 +309,9 @@ Ordered pipeline (each step skippable per §A11.7 when Arduino manifest + probes
 2. **`allow-external-apps`** — user notice for APK install Intent when needed.
 3. **`AndroidApkProbe` / `AndroidApkInstall`** — user-approved install of **pinned GitHub-release** APK only when missing or incompatible (§A11.3 G).
 4. **`AndroidUsbRuntimeProbe`** — **verify_only** first; **`AndroidUsbRuntimeEnsure`** opens **SerialUSBManager setup** when invalid — user **Install** or **Later**; when discovery required, block until **verified** runtime or user accepts offline path; honor **long-running** op completion via A10.1 contract ([§7.3](versioning_plan_v5_0A10.1.md#73-long-running-operation-contract)); **no** wizard ctl `install`/`repair`; **no** `env.sh`.
-5. **Directories** — `~/packages`, `~/git`, `~/.config/arduino-cli` (USB install dirs owned by **A10.1** provision).
-6. **`AndroidGitAcquire`** — **Arduino upstream repos only** (§A11.4).
-7. **`AndroidPatchApply`** — ctags; serial-discovery (patch from plugin; sister-repo SHA recorded).
-8. **Build/install builtins** — order per runtime reference §10; staged + backup for serial-discovery.
-9. **Build/install `arduino-cli`** → `~/.local/bin/arduino-cli`.
-10. **`AndroidArduinoConfigEnsure`** — verify `arduino-cli.yaml` / `directories.data`.
+5. **Directories** — `~/packages`, `~/git`, `~/.config/arduino-cli` (USB dirs: **A10.1 I3**; Arduino toolchain + baseline yaml: **I6**).
+6. **Arduino toolchain** — **`AndroidArduinoToolingEnsure`** (proposed): **verify_only** → SerialUSBManager **I6** install/repair Intent when invalid — **replaces** wizard steps **6–10** below for Android (**I6** owns git/patch/native build + baseline yaml).
+6–10. *(Superseded on Android — historical §A11.3 B–D)* **`AndroidGitAcquire`**, **`AndroidPatchApply`**, build/install builtins, **`arduino-cli`**, **`AndroidArduinoConfigEnsure`** install-from-template — **not** executed by A11; see [A10.1 §13 I6](versioning_plan_v5_0A10.1.md#13-milestone-specifications).
 11. **`AndroidArduinoVerify(discovery)`** — empty-bus `board list` with `--config-file` (USB stack **verified** per step 4 when this level runs).
 12. **Proceed** to existing Arduino wizard pages + project generation.
 
@@ -447,8 +443,8 @@ Templates: `files-template` / `files-template-cpx-neopixel` per selected FQBN un
 |-------|--------|
 | **P** | Consume [A10.1 §11](versioning_plan_v5_0A10.1.md#11-apk-deliverable-contract-for-a11) contract; Intent/result spike |
 | **I1** | `AndroidApkProbe` / `AndroidApkInstall` |
-| **I2** | `AndroidGitAcquire` + `AndroidPatchApply` (Arduino only) |
-| **I3** | `AndroidRuntimeBuild` (Arduino buildIds) + manifest |
+| **I2** | Consume **A10.1 I6** Arduino install Intent/verify (replaces wizard `AndroidGitAcquire` / `AndroidPatchApply` on Android) |
+| **I3** | Wizard **Arduino manifest** consumer + `AndroidArduinoVerify` levels |
 | **I4** | `wizard.script` integration + `AndroidUsbRuntimeProbe`/`Ensure` (setup Intent) + USB-absent UX + `--config-file` |
 | **V** | §A11.9 matrix on reference tablet |
 
@@ -465,7 +461,7 @@ Templates: `files-template` / `files-template-cpx-neopixel` per selected FQBN un
 7. **Optional `pkg install` helper** — consent vs doc-only for **Arduino** packages only.
 8. **GitHub release ↔ plugin vendoring** — process to refresh pinned release APK + SHA in wizard manifest when A10.1 ships (**UNVERIFIED** workflow).
 
-**Resolved:** USB native install **A10.1** (APK bootstrap + Termux build, **not** bundled natives); **first-run / Repair / Update UX** **SerialUSBManager-only**; A11 **verify + setup Intent** only; **`arduino-cli.yaml` owned by A11**; **`env.sh` not required**; receiver path **A10.1**; historical SHA **not** acceptance thresholds; serial-discovery patch **applied by A11**; Termux:API checks **not duplicated** in A11.
+**Resolved:** USB native install **A10.1** (APK bootstrap + Termux build, **not** bundled natives); **first-run / Repair / Update UX** **SerialUSBManager-only**; A11 **verify + setup Intent** only; **`arduino-cli.yaml` baseline owned by A10.1 I6** — A11 may read/consult/modify with **`directories.data`** invariant; **`env.sh` not required**; receiver path **A10.1**; historical SHA **not** acceptance thresholds; **both Arduino patches applied by I6**; Termux:API checks **not duplicated** in A11.
 
 ### A11.13 Gates explicitly outside A11
 
