@@ -138,4 +138,36 @@ No changes under `manager/`, `bridge/`, or ctl Python provisioners in the I4 wor
 
 ---
 
-**Stop:** I4 implementation + targeted validation complete; no commit; authoritative plans not edited.
+## 10. I4 close-out appendix (2027-01-01 — documentation only)
+
+**Project decision:** **A10.1-I4 is IMPLEMENTATION COMPLETE.** Next stage: **A10.1-V**. This appendix does **not** claim §14 matrix PASS on tablet or fresh device.
+
+### Supersedes / clarifies §1–§9 above (historical 2026-12-31 snapshot)
+
+| Topic | 2026-12-31 report | 2027-01-01 close-out |
+|--------|-------------------|---------------------|
+| RUNTIME **Verify** button | Listed | **Info** dialog (`requestRuntimeInfo`, `RuntimeInfoFormatter`); **Update / repair** when pin ≠ `git_head` |
+| Periodic ctl | ~20 s while resumed | **Removed**; one-shot **probe** on resume + chained **`status`**; manual **Refresh** |
+| Receiver path §8 | Migrate from experiments | **Done** — `I1Constants.SERIALUSB_RECEIVER_PATH` → `~/.local/lib/serialusb/serialusb-receiver` |
+| Backend ladder | Not in Dec 31 report scope | **Implemented** — §4.12 gates (`TermuxApiPackageGate`, `TermuxBuildDepsGate`, `RuntimeCtlPresenceGate`, `UsbMetadataTransportGate`) |
+| GUI **`LIST_PORTS provision:true`** | Not applicable | **Explicitly out of scope** — not an I4 open item; manager/discovery owns provision |
+| USB attach/detach | `refreshAll()` in §6 | Enumeration required; manager status via **probe/status/Refresh**; per-event auto-**status** = **optional** UX only (plan §16) |
+
+### Implemented scope confirmed (see [A10.1 plan §13](../plans/versioning_plan_v5_0A10.1.md#13-implementation-stages))
+
+Sections **A–D** (backend ladder, native runtime integration, GUI, transport) match implementation in `android_usb_serial/SerialUSBManager` as referenced by the authoritative plan. **No discrepancy** found vs close-out checklist beyond the UI label / polling deltas in the table above.
+
+### Deferred to Stage V
+
+- Formal §14 execution and PASS records.
+- APK signing / release metadata.
+- Fresh-second-tablet install (including optional reproduction of **pkg-config** RUN_COMMAND stall — plan §16; root cause **not** proven).
+- A11 handoff Intent verification.
+
+### Not performed in this close-out
+
+No APK build, tablet SSH/adb, commits, or source edits in the 2027-01-01 close-out task.
+
+---
+
+**Stop (original 2026-12-31):** I4 implementation + targeted unit validation; authoritative plan updated 2027-01-01 for milestone close-out.

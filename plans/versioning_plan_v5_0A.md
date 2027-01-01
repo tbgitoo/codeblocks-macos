@@ -16,7 +16,7 @@ Normative layout history: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a1
 
 ---
 
-## Status (2026-12-31)
+## Status (2027-01-01)
 
 | Item | State |
 |------|--------|
@@ -24,8 +24,10 @@ Normative layout history: [A8-H §15](versioning_plan_v5_0A_A8H_cleanup.md#15-a1
 | **G1-D**, **G1-R**, **G2-A**, **G2-B**, **G3-D** | **CLOSED** — [archive](versioning_plan_v5_0A_done.md) |
 | **G3-R** | **PARTIAL** — Android runtime **PASS** (**A10**); desktop **linux** regression **NOT TESTED** |
 | **A8-H** | **H3/H4-A/H5 done**; **H4-B** **NOT EXECUTED** |
-| **A10.1** | **PENDING** — SerialUSBManager USB runtime + APK ([plan](versioning_plan_v5_0A10.1.md)) |
-| **A11** | **PENDING** — Arduino wizard provisioning (depends on **A10.1**) |
+| **A10.1** | **I4 IMPLEMENTATION COMPLETE** · **Stage V NEXT** — [plan](versioning_plan_v5_0A10.1.md) (validation / release; not all §14 executed) |
+| **A11** | **PENDING** — Arduino wizard provisioning (depends on **A10.1-V** validated APK + interface) |
+
+**Pending architecture note (not implemented):** Arduino CLI + five builtins may move to an **optional SerialUSBManager** provisioning layer — see [A10.1 §16](versioning_plan_v5_0A10.1.md#16-open-uncertainties). Future **A11** plan revision required; current A11 text still describes wizard-owned Arduino install until updated.
 
 ---
 
@@ -53,8 +55,8 @@ A11    (Code::Blocks — Arduino CLI + builtins + projects)
 
 | Milestone | Focus | Prerequisite | Status |
 |-----------|--------|--------------|--------|
-| **A10.1** | USB GUI, status transport, native runtime provision, validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **PENDING** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
-| **A11** | Arduino-only wizard provisioning | **A10.1** validated APK + runtime interface | **PENDING** |
+| **A10.1** | USB GUI, status transport, native runtime provision, validated APK | **A10** + [runtime reference](../reports/android_arduino_runtime_reference.md) | **I4 done** · **V NEXT** — [versioning_plan_v5_0A10.1.md](versioning_plan_v5_0A10.1.md) |
+| **A11** | Arduino-only wizard provisioning | **A10.1-V** APK + interface sign-off | **PENDING** |
 
 **A10.1 is a separate top-level milestone** (not an A11 subtask). Do not renumber A1–A10.
 

@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design) · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** (ctl + tablet SSH matrix; see [I3 report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)). **Current stage: I4** (APK GUI + **backend prerequisite ladder** + **tablet UX hardening**; in progress 2027-01-01, SERIAL STATUS ↔ probe aligned on reference tablet). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) (tablet verification; do not rerun P1/I1/I2 matrices unless regression).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** (2026-12-31 design) · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** (2027-01-01 close-out; implementation delivered — **not** Stage V regression sign-off). **Current stage: V** (validation, APK release metadata, A11 handoff contract verification). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -16,7 +16,7 @@
 |-------|------|------------------|
 | **SerialUSBManager / A10.1** | USB descriptor GUI; manager/bridge/**PTY** status display; **staged Termux environment setup** (F-Droid → Termux → RUN_COMMAND → Termux:API app → Termux **`termux-api`** package); **native `android_usb_serial` provisioning** in Termux (via fixed RUN_COMMAND **`serialusb-runtimectl`** ops only after setup + bootstrap); runtime install/repair/verify; canonical **receiver-path** migration; **APK build, version, signing**; USB **runtime manifest** | Arduino CLI; five Arduino builtins; ctags/serial-discovery patches; `arduino-cli.yaml`; **invoking** `termux-usb` or bridge USB open from GUI; **`LIST_PORTS provision:true`** from GUI |
 | **Termux / `android_usb_serial` (executed under APK request)** | Pinned checkout `~/git/android_usb_serial`; `make` in `manager/` + `bridge/`; install per [H3 baseline](android_usb_serial/config/a8h-h3-tablet.sh) **destinations**; `serialusb-list` / `serialusb-receiver`; canonical paths; `manager.sock` / `devices.json`; staged upgrade/rollback — **no mandatory `env.sh`** (§5.4) | APK UI; Code::Blocks wizard; **`arduino-cli.yaml`**; Arduino discovery protocol |
-| **Code::Blocks / A11** | APK **install** (user-approved); **request** USB runtime probe/verify/provision via **A10.1 contract**; Arduino Git/patch/build; `arduino-cli.yaml`; wizard UX + project gen; **Arduino manifest** | `android_usb_serial` build/install; `TermuxRunCommandTransport` / APK source edits; SerialUSBManager feature development |
+| **Code::Blocks / A11** | APK **install** (user-approved); **request** USB runtime probe/verify via **A10.1 contract**; Arduino Git/patch/build; `arduino-cli.yaml`; wizard UX + project gen; **Arduino manifest** (see **§16** pending optional Arduino tooling layer — may supersede “A11 owns Arduino CLI install” in a future plan revision) | `android_usb_serial` build/install; `TermuxRunCommandTransport` / APK source edits; SerialUSBManager feature development; **GUI `LIST_PORTS provision:true`**; **`termux-usb`** |
 
 Neither component reimplements Termux:API, the USB bridge, or Arduino **`serial-discovery`** IPC client logic.
 
@@ -74,7 +74,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ## 4. P2 — Status model, correlation, GUI (design complete)
 
-**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. **I2** transport + op-state **implemented** (see I2 report); **I4** GUI + §4.12 backend ladder **in progress** (2027-01-01). Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`, **`com.tb.serialusbmanager.runtime`** (I2+).
+**Stage:** P2 **COMPLETED** (2026-12-31). Planning/design only — **no** APK or manager code changes in P2. **I2** transport + op-state **implemented** (see I2 report); **I4** GUI + §4.12 backend ladder **implementation complete** (2027-01-01); **V** validation **next**. Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) (manager IPC, A4-T). Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers in `com.tb.serialusbmanager.p1`, **`com.tb.serialusbmanager.runtime`** (I2+).
 
 ### 4.1 APK baseline (today)
 
@@ -243,7 +243,7 @@ Transport: <ok|timeout|error message>
 
 | Trigger | Action |
 |---------|--------|
-| USB attach/detach **while foreground** | `refreshEnumeration()` + debounced ctl **`status`** when `mayDispatchRuntimeCtl()`, ctl on disk, and install **valid** (`scheduleStatusOnForegroundUsbEvent`); **no** status when paused/background |
+| USB attach/detach **while foreground** | `refreshEnumeration()` immediately; manager/SERIAL STATUS refresh via **`probe` → chained `status`**, manual **Refresh**, **Start manager** success, and resume one-shot **probe** — **not** a separate I4 requirement to auto-**`status`** on every USB event (optional UX refinement — §16) |
 | Manual **Refresh** | `refreshEnumeration()` + `refreshAll()` → **`status`** when install already valid; else **`probe`** then automatic **`status`** on success (§4.7.1) |
 | `onResume` | Register USB receiver; refresh enumeration; **`scheduleInitialProbeOnceIfNeeded()`** — one ctl **`probe`** per process when ctl on disk (not a periodic **`status`** loop) |
 | `onPause` | Cancel handler polling (`transportPoll`, long-op poll); unregister USB receiver; **`UsbMetadataTransportGate`** foreground = false |
@@ -289,7 +289,7 @@ Broadcast: notification only — on resume, read op record if last broadcast mis
 | **I1** | **DONE** — Trusted `serialusb-runtimectl` at fixed path; B1/B2 bootstrap; base64 ctl embed; SHA gate | `scripts/serialusb/`, `syncI1Assets`, `bootstrap/*` | Report I1-A–I1 |
 | **I2** | **DONE** — `status` op (PING + GET_STATUS + LIST_PORTS `provision:false`); `RuntimeTermuxResponseReceiver`; `runtimectl-op.json`; duplicate long-op guard; 10 s short-op timeout (unknown, not failed) | `runtime/*`; ctl Python driver | Report I2-A–L |
 | **I3** | **DONE** — `install`/`verify`/`probe`; env.sh-free paths (§5.4); manifest + rollback | `runtimectl`, `runtime_i3_provision.py`, `provision.c`, `stage1_refresh.c` | No mandatory env.sh |
-| **I4** | §4.12 backend ladder + render §4.6; refresh §4.7 (probe + chained status, no periodic ctl); §9; **B1** bootstrap; preserve descriptor UI | `TermuxRuntimePrerequisites`, `RuntimeUiCoordinator`, `UsbMetadataTransportGate`, `ManagerStatusIndex`, `RuntimeProbeModel`, `MainActivity`, layouts, strings | Ctl during setup; no `CdcAcmClassifier`; no `LIST_PORTS provision:true` |
+| **I4** | **IMPLEMENTATION COMPLETE** — §4.12 ladder + §4.6–§4.7 GUI; §9; **B1** bootstrap; descriptor UI preserved; **Stage V** owns §14 execution | `TermuxRuntimePrerequisites`, `RuntimeUiCoordinator`, `UsbMetadataTransportGate`, `ManagerStatusIndex`, `RuntimeProbeModel`, `MainActivity`, layouts, strings | Reopen only on regression — **not** because §14 unfinished |
 
 **I4 must not:** call `termux-usb`; trigger provision from GUI beyond sending ctl envelopes via APK transport; request USB permission.
 
@@ -678,34 +678,97 @@ Established via SSH / maintainer ctl on reference tablet (see [I3 report](../rep
 - **Availability model:** `runtime_installation.valid` vs `manager_ipc.ping_ok` vs transport — GUI must not conflate (report table).
 - **Remaining:** push outstanding `runtime_i3_provision.py` / `stage1_refresh.c` to `origin`; **APK RUN_COMMAND** matrix row still **NOT TESTED** until clean APK install.
 
-### A10.1-I4 — IN PROGRESS (2027-01-01)
+### A10.1-I4 — IMPLEMENTATION COMPLETE (2027-01-01)
 
-APK-side backend setup, RUNTIME panel, and SERIAL STATUS (reference tablet exercised 2027-01-01; no formal §14 PASS sign-off in this doc):
+**Decision:** Planned I4 APK/GUI work is **delivered**. Completion does **not** assert that every §14 case has been executed or passed. **Stage V** owns remaining validation, release metadata, and formal regression. **Do not reopen I4** solely because Stage V is incomplete.
 
-- **Done — backend ladder:** Termux **`termux-api`** + **`TermuxBuildDepsGate`** (git, make, clang, pkg-config, libusb); `TermuxTransportGate`; `RuntimeCtlPresenceGate` (persisted ctl on disk, skip RUN_COMMAND when absent); automated backend setup option; no ctl during setup.
-- **Done — native install / bootstrap:** `RuntimectlBootstrapTransport` + `I1TermuxResponseHandler` (`BroadcastExtras.getOk` for string `"ok"`); bootstrap resume; receiver path **`~/.local/lib/serialusb/serialusb-receiver`**; long `install` / `repair` with progress and op-record polling.
-- **Done — RUNTIME panel:** one-shot **`probe`** on resume (`scheduleInitialProbeOnceIfNeeded`); **`RuntimeProbeModel.applyPartialResult`** for `start_manager`; install UI **valid / missing / update available** (`RuntimeControlPolicy`, `ApkRuntimeSourcePin`); **Info** (`RuntimeInfoFormatter`); **Update / repair** when valid but pin mismatch.
-- **Done — SERIAL STATUS:** `ManagerStatusIndex` + `SerialStatusFormatter` under each device; **`status`** after successful **`probe`** when install valid; **foreground USB attach/detach** debounced **`status`**; manual **Refresh** unchanged; removed ~20 s periodic ctl refresh (foreground `onPause` cancels handler work).
-- **Done — transport noise / honesty:** `UsbMetadataTransportGate` for A4-T list + runtime ctl when background; no fake “manager up” on SERIAL STATUS without **`status`** payload.
-- **Open:** **`LIST_PORTS provision:true`** (or dedicated Provision action) from GUI; full §14 matrix sign-off; push pin / source sync to **`origin`**.
+**Evidence:** [I4 report](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) (2026-12-31 baseline + 2027-01-01 close-out appendix); reference tablet exercises 2027-01-01 (informal, not a §14 matrix).
+
+#### A. Backend prerequisite ladder (implemented)
+
+- F-Droid / Termux installation guidance (`BackendSetupDialogs`, `TermuxRuntimePrerequisites.blockReason`).
+- RUN_COMMAND permission and transport checks (`TermuxTransportGate`, transport ping).
+- **`allow-external-apps`** prerequisite surfaced before external RUN_COMMAND.
+- Termux:API **Android application** install step.
+- Termux **`termux-api`** package (`TermuxApiPackageGate`, confirm + progress UI).
+- Native build dependencies: **git, make, clang, pkg-config, libusb** (`TermuxBuildDepsGate`, per-package install).
+- **Separation** of backend setup vs native **`install`** / **`repair`** (`mayDispatchRuntimeCtl()`, `backendSetupComplete()`).
+- **Suppression** of premature **`serialusb-runtimectl`** during ladder (`shouldSuppressRunCommandDispatch`, pkg/build-deps probes only).
+
+#### B. Native runtime integration (implemented)
+
+- Trusted **B1** bootstrap (`RuntimectlBootstrapTransport`, embedded Python ctl bundle via `syncI1Assets`).
+- Canonical **`~/.local/lib/serialusb/serialusb-runtimectl`** (`RuntimeCtlPresenceGate`, `I1Constants`).
+- Native **`install`** / **`repair`** long ops with consent, progress, op-record polling.
+- **`probe`**, **`verify`**, **`start_manager`**, **`status`**, **`operation_record`** via `RuntimeRequestReceiver` / `RuntimeTransport`.
+- Canonical **`serialusb-receiver`** path (`I1Constants.SERIALUSB_RECEIVER_PATH` → `~/.local/lib/serialusb/serialusb-receiver`).
+
+#### C. GUI (implemented)
+
+- Preserved USB **descriptor** viewer (`UsbMetadataCollector`, copy JSON unchanged).
+- **RUNTIME** installation + manager reachability (`RuntimeProbeModel`, RUNTIME panel).
+- **SERIAL STATUS** per device (`ManagerStatusIndex`, `SerialStatusFormatter` — manager `state`, PTY, registration, bridge, stale).
+- **Info** dialog (`RuntimeInfoFormatter`); **Update / repair** when APK pin ≠ Termux `git_head`.
+- **`probe`** on resume (one-shot) + **chained `status`** when install valid; manual **Refresh** (`refreshAll`).
+- **Removed** ~20 s periodic background ctl polling (`onPause` cancels coordinator handler work).
+- **Foreground-aware A4-T** (`UsbMetadataTransportGate` — metadata RUN_COMMAND only when foreground or native-install session).
+
+#### D. Transport (implemented)
+
+- I2 **request correlation** (`RequestIdValidator`, `RuntimePendingRequests`, 10 s short-op unknown).
+- **Persistent** `runtimectl-op.json` recovery on resume.
+- **Separate** transport vs `runtime_installation.valid` vs `manager_ipc.ping_ok` (no conflation in UI policy).
+- **No invented** per-device manager state without **`manager_status`** / `GET_STATUS` payload (`managerReachable` gate).
+
+#### Explicitly not I4 scope (preserved prohibitions)
+
+- **No** GUI **`LIST_PORTS provision:true`** and **no** dedicated GUI **Provision** action — USB authorization and bridge provisioning remain **manager / discovery workflow** (§1.1, §17).
+- **No** GUI **`termux-usb`**.
+- **No** APK direct **`manager.sock`** access.
+
+#### Deferred / Stage V / observations (not I4 blockers)
+
+- §14 validation execution and PASS recording.
+- APK **versioning, signing**, artifact verification (§6).
+- **Fresh-device** full ladder on a second tablet (includes deferred **pkg-config RUN_COMMAND stall** observation — §16).
+- **Optional UX:** automatic **`status`** on every foreground USB attach/detach (§16) — enumeration on USB events is required; extra ctl on each event is refinement only.
+- **`origin` sync** for outstanding I3 sources (maintainer hygiene).
+- **Termux stopped** is **not** an I4 blocker — RUN_COMMAND may start Termux; **no** additional Termux lifecycle handling planned in I4.
+
+### A10.1-V — NEXT (2027-01-01)
+
+**Active stage.** Retains all §14 cases; **do not** mark unexecuted tests PASS. **Do not** rerun P1/I1/I2/I3 matrices unless a specific regression requires it.
+
+| Area | V obligations |
+|------|----------------|
+| GUI regression | Descriptor viewer; RUNTIME vs SERIAL STATUS consistency; Info / Install / Update-repair / Start manager |
+| Manager lifecycle | Stopped vs running; CPX attach/detach; **candidate** / pending / **pty_active**; stale and missing manager records |
+| Operations | Op-record recovery after GUI kill; idempotent **repair**; duplicate **install** guard |
+| Integration | A4-T regression; **env.sh-free** manager/bridge; A10 discovery regression (`board list` + config file) |
+| Release | APK versionCode/versionName policy; signing; GitHub release artifact for A11 |
+| Handoff | A11 consumer contract (`ENSURE_RUNTIME`, verify-only Intent) against implemented GUI |
+
+**Fresh-device provisioning** remains a **separate deferred gate** (not required to close I4).
 
 ### Stage table
 
 | Stage | Focus | Key files (expected) | Stop if |
 |-------|--------|----------------------|---------|
-| **P1** | **COMPLETED** — bootstrap feasibility + transport contract | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets`; maintainer receivers | — |
-| **P2** | **COMPLETED** — status model, correlation, permissions, GUI wireframes, refresh/stale, provisioning UI, I1–I4 contract (§4) | This plan §4, §8–9 | — |
-| **I1** | **COMPLETED** — bootstrap + trusted `serialusb-runtimectl` | `scripts/serialusb/`; `bootstrap/*`; `syncI1Assets` | — |
-| **I2** | **COMPLETED** — response transport + op state (§7.3) | `runtime/*`; ctl `status`; `runtimectl-op.json` | — |
-| **I3** | **COMPLETED** (ctl + tablet SSH — [report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)); APK ctl transport + push pin/provision fixes still on close-out list | `runtimectl` `install`/`repair`/`probe`/`verify`; `runtime_i3_provision.py`; manifest | Mandatory `env.sh` in install path |
-| **I4** | **IN PROGRESS** — §4.12 ladder + §4.7 probe/status UX + §9 GUI; descriptor UI preserved | `RuntimeUiCoordinator`, `UsbMetadataTransportGate`, `ManagerStatusIndex`, `BackendSetupDialogs`, `MainActivity` | GUI `provision:true`; ctl spam regressed; double `install` |
-| **V** | Receiver path; **regression without sourcing env.sh**; matrix §14 | `TermuxRunCommandTransport.java`, `build.gradle` | A4-T / A10 discovery break |
+| **P1** | **COMPLETED** | `scripts/p1/`; `P1BootstrapTransport`; `syncP1Assets` | — |
+| **P2** | **COMPLETED** | This plan §4, §8–9 | — |
+| **I1** | **COMPLETED** | `scripts/serialusb/`; `bootstrap/*`; `syncI1Assets` | — |
+| **I2** | **COMPLETED** | `runtime/*`; ctl `status`; `runtimectl-op.json` | — |
+| **I3** | **COMPLETED** | `runtimectl`; `runtime_i3_provision.py`; manifest | Mandatory `env.sh` in install path |
+| **I4** | **IMPLEMENTATION COMPLETE** | `RuntimeUiCoordinator`, gates, `MainActivity`, [I4 report](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) | Reopen only on implementation regression |
+| **V** | **NEXT** — §14 matrix, release, A11 handoff | `build.gradle`, signing, tablet regression logs | A4-T / A10 discovery break |
 
-**Dependencies:** P1 → **P2** → I1 → I2 → I3/I4 → V.
+**Dependencies:** P1 → **P2** → I1 → I2 → I3 → **I4** → **V**.
 
 ---
 
-## 14. Validation matrix
+## 14. Validation matrix (Stage V — execution owner)
+
+**Owner:** **A10.1-V** (2027-01-01). I4 implementation is complete; this section lists **obligations**, not completed results. **No PASS claims** below unless a future validation report explicitly records them.
 
 ### A. Descriptor GUI
 
@@ -731,7 +794,7 @@ Runtime absent; valid skip; interrupted install (op record `interrupted_or_unkno
 | Pkg install success | No automatic ctl during pkg step; after backend complete, resume → one **`probe`** (+ chained **`status`** if valid) |
 | Pkg install failure | `installed:false` broadcast; failure message; **Install backend** returns |
 | Backend complete, ctl absent | **B1** on native install / bootstrap path; `RuntimeCtlPresenceGate` suppresses ctl RUN_COMMAND until staged |
-| CPX attach/detach, app foreground | Enumeration updates immediately; SERIAL STATUS refreshes via debounced **`status`** (~400 ms coalesce); expect `candidate` when Stage‑1 ingest succeeds |
+| CPX attach/detach, app foreground | Enumeration updates immediately; SERIAL STATUS updates after **`probe`/`status`/Refresh** path; expect `candidate` when Stage‑1 ingest succeeds (optional per-event **`status`** — §16) |
 | App background, manager polling | `serialusb-list` may time out (gate closed); Stage‑1 refresh requires foreground for A4-T answer |
 
 ### D. Transport
@@ -765,12 +828,24 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 1. ~~RUN_COMMAND bootstrap~~ — **resolved P1:** B1 = `cat` + `exec`; B2 = fixed path; **not** `bash -s`.
 2. Broadcast payload size vs chunked delivery.
 3. Optional `cancel` op safe points during long `install`.
-4. Code::Blocks **Intent** to APK for `ENSURE_RUNTIME` (A11 P).
-5. Signing keystore for release APK.
-6. **`query` / B1 query asset** still uses `bash -s` for small `p1-query-op.sh` — revisit in I2 (same stdin rules).
-7. **B1 bootstrap must stage Python ctl bundle** — `serialusb-runtimectl` wrapper alone is insufficient; `syncI1Assets` embeds `serialusb_runtimectl_main.py` + `runtime_i3_provision.py` in `i1-bootstrap-runtimectl.sh` (2027-01-01 fix; was `ctl_main_missing` after “successful” bootstrap).
+4. Code::Blocks **Intent** to APK for `ENSURE_RUNTIME` (A11 P) — **verify during V**.
+5. Signing keystore for release APK — **V deliverable**.
+6. **`query` / B1 query asset** still uses `bash -s` for small `p1-query-op.sh` — revisit if stdin policy tightens.
+7. ~~**B1 bootstrap must stage Python ctl bundle**~~ — **resolved 2027-01-01** (`syncI1Assets`).
 
-**Resolved:** **`arduino-cli.yaml`** owned by **A11** only; **`env.sh`** not mandatory for production; **RUN_COMMAND** only from **`com.tb.serialusbmanager`**; P1 transport + op record + duplicate-in-flight; **I1** trusted ctl bootstrap + Python ctl bundle; **I2** manager status + `runtimectl-op.json` + unified response kinds; **I3** ctl provisioning + manifest on tablet; **I4** backend ladder separate from native `install`; **probe vs SERIAL STATUS** split with chained **`status`** (§4.7.1); product receiver path under **`~/.local/lib/serialusb/`**; periodic background ctl **removed**.
+**Resolved (I4 close-out):** **`arduino-cli.yaml`** owned by wizard layer (today **A11**); **`env.sh`** not mandatory; **RUN_COMMAND** package-scoped; **I4** GUI complete; **no GUI `provision:true`** / **no GUI `termux-usb`**; product paths under **`~/.local/lib/serialusb/`**; **probe → chained `status`** for SERIAL STATUS; periodic background ctl **removed**.
+
+**Fresh-device validation (deferred gate — Stage V):**
+
+8. **pkg-config RUN_COMMAND stall (2027-01-01 observation):** On a fresh Termux, `apt install -y pkg-config` invoked via RUN_COMMAND remained active ~15 minutes. During investigation, `dpkg` was configuring OpenSSL and blocked in **anon-pipe-read** (stdin anonymous pipe; stdout/stderr on `/dev/pts/2`). Install was terminated gracefully; `dpkg --configure -a` recovered; `dpkg --audit` reported no incomplete packages; interactive `pkg install pkg-config` succeeded (`pkg-config --version` → 0.29.2). **Root cause not established** — do **not** attribute solely to OpenSSL. **Decision:** reproduce on another tablet at next fresh install; **do not** uninstall pkg-config or reset Termux on the reference tablet now; **do not** redesign the package installer in I4; **not** an I4 completion blocker.
+
+**Optional UX (not I4 outstanding work):**
+
+9. **Automatic `status` on every foreground USB attach/detach** — refinement beyond enumeration + probe/status/Refresh; may be implemented later without reopening I4.
+
+**Pending cross-plan architecture (record only — do not implement in I4/V USB scope):**
+
+10. **Arduino CLI + five builtins** may move to an **optional SerialUSBManager provisioning layer**, superseding the older assumption that **A11 alone** installs Arduino CLI. **A11 plan revision** required before implementation; **no** Arduino tooling in I4.
 
 ---
 
@@ -796,5 +871,6 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2026-12-31 — **I2 complete:** manager status transport, `protocol_version` 1 response envelope, `state/runtimectl-op.json`, matrix I2-A–L PASS (reference tablet); **next: I3**.
 - **Revised:** 2027-01-01 — **I3 complete** (ctl/tablet); **I4 in progress:** §4.12 backend prerequisite ladder, transport/pkg gates, GUI gating (`mayDispatchRuntimeCtl`, progress install, no post-pkg ctl spam); §9 split setup vs native provisioning; §14 C.1; pin **`22dce5c`**; B1 Python ctl bundle in bootstrap template (`syncI1Assets`).
 - **Revised:** 2027-01-01 — **I4 UX (tablet):** §4.7 probe + chained **`status`**, **`UsbMetadataTransportGate`**, no periodic ctl; §4.7.1 RUNTIME vs SERIAL STATUS; product **`serialusb-receiver`** path; **Info** / **Update / repair**; bootstrap `ok` parsing; §16 resolved probe/status UNKNOWN mismatch.
-- **Revised:** 2027-01-01 — §4.7 **foreground USB events → automatic `status`** (`scheduleStatusOnForegroundUsbEvent`, 400 ms debounce).
+- **Revised:** 2027-01-01 — §4.7 USB enumeration + probe/status/Refresh policy; optional per-event **`status`** noted §16.
+- **Revised:** 2027-01-01 — **I4 IMPLEMENTATION COMPLETE** close-out; **Stage V NEXT**; I4 scope summary §13; removed erroneous open item **GUI `provision:true`**; pkg-config stall deferred §16; pending optional Arduino tooling layer §16.
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).
