@@ -8,7 +8,7 @@
 
 I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices, a ctl **`connect_serial`** short op, and manager IPC **I5-G1** targeted provisioning. The APK does **not** touch USB data plane, `termux-usb`, or `manager.sock`.
 
-**Status:** **IMPLEMENTATION COMPLETE** (code + host/tablet native tests). **§14.G tablet runtime (partial PASS, 2027-01-01)** — connect, **`disconnect_serial`**, reconnect, unplug/replug (**I5-8**), and bidirectional PTY on reference tablet (Lenovo TB336FU); **I5-9–I5-12** **NOT RUN** (see matrix below).
+**Status:** **CLOSED** (2027-01-01) — implementation complete; **§14.G tablet runtime PASS** on reference tablet (Lenovo TB336FU, CPX **`239A:8018`**). **`arduino-cli board list`** not in I5 closure (Termux reinstall; **I6** / Stage V).
 
 ## IPC extension (I5-G1)
 
@@ -127,7 +127,10 @@ I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices
 | I5-5 | Duplicate **Connect** while pending | **CLOSED** — first tap replaces button with **Connecting…** (cannot double-tap) |
 | I5-7 | Unplug during authorization | **PASS** — manager **failed**, not authorized, no PTY (honest UI) |
 | I5-8 | Unplug after PTY active — UI/manager reflect unplug/replug; manager survives disconnect then unplug | **PASS** (tablet **0971776** / APK build **49d47e3**, 2027-01-01) |
-| I5-9–I5-12 | manager down, GUI restart, discovery regression | **NOT RUN** |
+| I5-9 | Manager down — honest UI, manual **Start manager**, USB attach auto-start | **PASS** (2027-01-01) |
+| I5-10 | GUI restart during provision — op record + **status** recovery | **PASS** (2027-01-01; see note) |
+| I5-11 | **`serialusb-list`** / discovery (no I5 regression) | **PASS** (2027-01-01; see note) |
+| I5-12 | A4-T metadata — **Refresh**, **DEVICE**, **Copy JSON** | **PASS** (2027-01-01) |
 
 **I5-3 / I5-4 note (reference tablet, 2027-01-01):** Termux USB permission UI exposes **cancel** only (no separate **Deny** control on this device). Cancelling during **Connect** leaves manager **`authorization_denied`** and/or recoverable **`candidate`**; SERIAL STATUS shows no fake PTY; **Connect** becomes available again after status refresh (no stuck **Connecting…** after APK reconnect/permission UX fixes).
 
@@ -136,6 +139,14 @@ I5 adds **Connect as Serial Port** for manager-confirmed **`candidate`** devices
 **I5-7 (PASS):** Cable unplug during authorization → honest manager **`failed`**, Termux not authorized, no PTY path shown.
 
 **I5-8 (PASS, 2027-01-01, pin `0971776`):** After unplug while **`pty_active`**, replug shows **Manager state:** `candidate`; **APK permission:** unknown until reconnect (may persist until unplug); **Termux/manager:** Disconnected — Connect to verify (permission may be skipped). **Connect** and **Disconnect** behave on second cycle; unplug after **Disconnect** leaves manager alive (no death loop / stable RUNTIME). Supersedes earlier FAIL (stale **Connected** until **Refresh**) after debounced status, `usb_absent_latched`, manager-down UI, and ctl timeout fixes.
+
+**I5-9 (PASS, 2027-01-01):** With manager killed, RUNTIME shows **stopped** (single line; **Start manager** works). With CPX attached, manager **auto-starts** without manual start; **Connect** path usable — intended product behavior.
+
+**I5-10 (PASS, 2027-01-01):** **Connect** → Termux USB permission visible → force-stop app from Android Studio while dialog still shown (dialog may persist after APK teardown — expected Android/Termux behavior). User granted permission after app gone, relaunched SerialUSBManager; with CPX still present and authorization already granted, UI progressed to full **`pty_active`** (**`/dev/pts/0`**) with no stuck **Connecting…** or invented PTY.
+
+**I5-12 (PASS, 2027-01-01):** **Refresh** + **DEVICE** for CPX **`239A:8018`**; **Copy JSON** → clipboard JSON inspected (Termux paste); content valid (paths, VID/PID, interfaces). A4-T path unchanged alongside I5 Connect.
+
+**I5-11 (PASS, 2027-01-01):** **`~/.local/bin/serialusb-list`** with manager up, CPX on **`/dev/bus/usb/001/002`** — first invocation **timed out** (A4-T ~10s response poll; app running, no Connect); **immediate reruns OK** with `schema_version` 1 JSON (`vendor_id` **9114** / `product_id` **32792** = **`239A:8018`**). No I5 regression on manager/USB listing path. **`arduino-cli board list`** intentionally **out of I5** — Arduino toolchain absent after Termux reinstall; validate under **I6**, then Stage V.
 
 Multi-device / duplicate VID/PID matrix cases are **out of scope** on the reference tablet (single USB port).
 

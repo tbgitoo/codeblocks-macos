@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** · **A10.1-I5 IMPLEMENTATION COMPLETE** · **A10.1-I6 PLANNED — NEXT** · **A10.1-V** (after I6). **Technical authority (Arduino toolchain):** [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) · [I5](../reports/android_serialusb_i5_connect_2027-01-01.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** · **A10.1-I5 CLOSED** · **A10.1-I6 PLANNED — NEXT** · **A10.1-V** (after I6). **Technical authority (Arduino toolchain):** [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) · [I5](../reports/android_serialusb_i5_connect_2027-01-01.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -43,13 +43,13 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | H3 layout | `config/a8h-h3-tablet.sh` — **behavioral baseline** (to be refactored for safe/idempotent A10.1 ops, not copied blindly with `make clean all`) |
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (product) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` = `I1Constants.SERIALUSB_RECEIVER_PATH` → **`~/.local/lib/serialusb/serialusb-receiver`** (I3 install layout); legacy `…/experiments/serialusb-a4t/…` **removed** from APK transport (2027-01-01) |
-| **`serialusb-runtimectl` (I1+I2+I3)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — **`commit`** **`0971776`** (`09717766ca15d291d643278055ed05989f46664f`, Termux `git checkout` / I3 pin, 2027-01-01; manager-down UI stable, no probe/status loop); **`android_usb_serial` build tree** **`49d47e3`** (`49d47e38a361d4158562225afab9d4dc20daefcc`, APK / `syncI1Assets`); ops `probe`, `verify`, `install`, `repair`, `start_manager`, **`status`**, `operation_record` |
+| **`serialusb-runtimectl` (I1+I2+I3)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — **`commit`** **`a1a9658`** (`a1a965874939700bd398a15b31baccdf63979bbb`, Termux `git checkout` / I3 pin, 2027-01-01; manager USB auto-start + down UI); **`android_usb_serial` build tree** **`296f737`** (`296f737680471c96cd69c18c035eac1737c40353`, APK / `syncI1Assets`); ops `probe`, `verify`, `install`, `repair`, `start_manager`, **`status`**, `operation_record` |
 | **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport`; isolated `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** (2026-12-31) |
 | **I2 transport (tablet)** | `RuntimeRequestReceiver` / `RuntimeTermuxResponseReceiver`; kinds `manager_status` \| `runtime_result` \| `operation_record`; **`protocol_version` 1**; matrix **I2-A–L PASS** on reference tablet (2026-12-31) |
 | **I3 provisioning (ctl + tablet SSH)** | `install` / `repair` / `probe` / `verify` / `start_manager`; `runtime-manifest.json`; pin-driven git checkout; staged backup/rollback — matrix **I3-A–N PASS** (2026-12-31); **I3 APK transport** still requires clean APK rebuild (report) |
 | **I4 backend prerequisites (APK, 2027-01-01)** | `TermuxRuntimePrerequisites`, `TermuxTransportGate`, `TermuxApiPackageGate`, `TermuxBuildDepsGate`, `RuntimeCtlPresenceGate`, `BackendSetupDialogs`, `RuntimeUiCoordinator` — **Install backend** ladder through Termux **`termux-api`** + build-deps; **no ctl** until `mayDispatchRuntimeCtl()`; kinds `termux_api_pkg_status`, `termux_build_deps_status`, `runtime_ctl_presence` + transport ping |
 | **I4 RUNTIME / SERIAL STATUS UX (APK, 2027-01-01)** | RUNTIME banner from ctl **`probe`**; per-device SERIAL STATUS from ctl **`status`** (`ManagerStatusIndex` / `SerialStatusFormatter`); **automatic `status` after successful `probe`** when install valid; **no** ~20 s periodic ctl loop; **`UsbMetadataTransportGate`** (A4-T / `serialusb-list` only when foreground or native-install session); **Info** + **Update / repair** when pin ≠ `git_head`; bootstrap `ok` string fix (`BroadcastExtras.getOk`) |
-| **I5 connect + disconnect (tablet, 2027-01-01)** | Reference tablet (**Lenovo TB336FU**): Adafruit CPX **`239A:8018`** — **Connect** → **`pty_active`** **`/dev/pts/2`**; **`disconnect_serial`** → **Disconnect** + **Disconnecting…** → `candidate`; **reconnect** without second Termux permission dialog; Termux **`ping`→`pong`** + device **Hello World** on same PTY ([I5 report §14.G](../reports/android_serialusb_i5_connect_2027-01-01.md), [screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png)); **§14.G partial** — **I5-9–I5-12** still **NOT RUN** |
+| **I5 connect + disconnect (tablet, 2027-01-01)** | Reference tablet (**Lenovo TB336FU**): Adafruit CPX **`239A:8018`** — full connect/disconnect/reconnect path; **I5-8–I5-10** PASS ([I5 report §14.G](../reports/android_serialusb_i5_connect_2027-01-01.md), [screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png)); **§14.G COMPLETE** (2027-01-01) |
 
 ---
 
@@ -76,7 +76,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ## 4. P2 — Status model, correlation, GUI (design complete)
 
-**Stage:** P2 **COMPLETED** (2026-12-31). Design baseline for status/GUI (§4); **implementation** through **I4** is **complete**; **active forward work:** **I5** (connect) → **I6** (optional Arduino toolchain) → **V** (integration validation). Do **not** read this section as “Stage V follows I4 directly.” Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) for **I6** toolchain semantics. Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers, **`com.tb.serialusbmanager.runtime`** (I2+).
+**Stage:** P2 **COMPLETED** (2026-12-31). Design baseline for status/GUI (§4); **I5 CLOSED** (2027-01-01, §14.G tablet PASS); **active forward work:** **I6** (optional Arduino toolchain — includes **`arduino-cli board list`** after Termux reinstall) → **V** (integration validation). Do **not** read this section as “Stage V follows I4 directly.” Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) for **I6** toolchain semantics. Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers, **`com.tb.serialusbmanager.runtime`** (I2+).
 
 ### 4.1 APK baseline (today)
 
@@ -370,7 +370,7 @@ Extend §14 matrix with explicit cases:
 | Backend complete but ctl not bootstrapped | **Install Native USB Tooling** runs **B1** then ctl **`install`**; **Refresh** / **Info** assume ctl present (`RuntimeCtlPresenceGate`) |
 | `pkg install` fails in Termux | Broadcast `installed:false`; clear installing state; return to **Install backend** with user-visible failure (no silent hang) |
 
-**Native provisioning (unchanged I3):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux (`runtime_i3_provision.py`); pin **`commit`** **`09717766ca15d291d643278055ed05989f46664f`** — edit only **`scripts/serialusb/runtime_source_pin.json`**; build **SerialUSBManager** from **`android_usb_serial`** at **`49d47e38a361d4158562225afab9d4dc20daefcc`** (or later; run **`syncI1Assets`**) so `syncI1Assets` picks up that pin; APK asset is a `syncI1Assets` copy. This is **not** part of **Install backend**.
+**Native provisioning (unchanged I3):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux (`runtime_i3_provision.py`); pin **`commit`** **`a1a965874939700bd398a15b31baccdf63979bbb`** — edit only **`scripts/serialusb/runtime_source_pin.json`**; build **SerialUSBManager** from **`android_usb_serial`** at **`296f737680471c96cd69c18c035eac1737c40353`** (or later; run **`syncI1Assets`**) so `syncI1Assets` picks up that pin; APK asset is a `syncI1Assets` copy. This is **not** part of **Install backend**.
 
 ---
 
@@ -675,7 +675,7 @@ Established on reference tablet (see [I2 report](../reports/android_serialusb_i2
 Established via SSH / maintainer ctl on reference tablet (see [I3 report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)):
 
 - **Ops:** `probe`, `verify`, `install`, `repair`, `start_manager` with git pin, staged install, backup/rollback, `runtime-manifest.json`.
-- **Pin:** `runtime_source_pin.json` **`commit`** **`09717766ca15d291d643278055ed05989f46664f`**; `runtimectl_version` **`i3-0.1.0`**; **build tree** **`49d47e38a361d4158562225afab9d4dc20daefcc`** (`register pin`).
+- **Pin:** `runtime_source_pin.json` **`commit`** **`a1a965874939700bd398a15b31baccdf63979bbb`**; `runtimectl_version` **`i3-0.1.0`**; **build tree** **`296f737680471c96cd69c18c035eac1737c40353`** (`register pin`).
 - **Availability model:** `runtime_installation.valid` vs `manager_ipc.ping_ok` vs transport — GUI must not conflate (report table).
 - **Remaining:** push outstanding `runtime_i3_provision.py` / `stage1_refresh.c` to `origin`; **APK RUN_COMMAND** matrix row still **NOT TESTED** until clean APK install.
 
@@ -733,9 +733,11 @@ Established via SSH / maintainer ctl on reference tablet (see [I3 report](../rep
 
 ---
 
-### A10.1-I5 — IMPLEMENTATION COMPLETE (interactive USB serial connection)
+### A10.1-I5 — CLOSED (interactive USB serial connection, 2027-01-01)
 
-**Report:** [android_serialusb_i5_connect_2027-01-01.md](../reports/android_serialusb_i5_connect_2027-01-01.md). **§14.G tablet matrix:** **PARTIAL PASS** (2027-01-01) — connect, disconnect, reconnect, unplug/replug (**I5-8**), bidirectional PTY on CPX **`239A:8018`**; [evidence screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png). **I5-9–I5-12** **NOT RUN** (reference hardware: **single USB port** — no multi-device matrix).
+**Report:** [android_serialusb_i5_connect_2027-01-01.md](../reports/android_serialusb_i5_connect_2027-01-01.md). **§14.G tablet matrix:** **PASS** / **CLOSED** on reference tablet — full I5 matrix on CPX **`239A:8018`**; [evidence screenshot](../reports/assets/android_serialusb_i5_tablet_bidirectional_2027-01-01.png). Single USB port — no multi-device matrix. **Out of scope for I5 closure:** **`arduino-cli board list`** on a fresh Termux — **I6** (toolchain absent after Termux reinstall).
+
+**Do not reopen I5** except targeted USB/connect regression; forward Arduino/discovery **`board list`** validation is **I6** / **Stage V**.
 
 **Objective:** For a device the manager classifies as **`candidate`**, SerialUSBManager offers **Connect as Serial Port**. The user **explicitly** initiates Termux USB authorization and USB→PTY provisioning. SERIAL STATUS and optional **“Connected”** UI reflect **manager-confirmed** exportable PTY state — not an independent APK connection flag. The app is **usable for USB serial without Arduino CLI or Code::Blocks**.
 
@@ -807,11 +809,11 @@ Keep **APK USB permission** (A), **Termux authorization** (B), and **bridge/PTY*
 - **Termux stopped:** RUN_COMMAND may start Termux — **no** extra Termux lifecycle UI (same as I4).
 - Permission dialog pending, GUI backgrounded/recreated, unplug mid-auth, manager restart — **status** + op correlation refresh; disable duplicate Connect; preserve I2 timeout semantics.
 
-#### I5 acceptance (§14.G — partial tablet execution)
+#### I5 acceptance (§14.G — tablet execution)
 
-**Executed (2027-01-01, reference tablet):** **I5-1**, **I5-1b**, **I5-2**, **I5-3**, **I5-4**, **I5-5** (closed — UI), **I5-7**, **I5-8**, **I5-13**, **I5-14**. Details in [I5 report](../reports/android_serialusb_i5_connect_2027-01-01.md).
+**Executed (2027-01-01, reference tablet):** **I5-1**, **I5-1b**, **I5-2**, **I5-3**, **I5-4**, **I5-5** (closed — UI), **I5-7**, **I5-8**, **I5-9**, **I5-10**, **I5-13**, **I5-14**. Details in [I5 report](../reports/android_serialusb_i5_connect_2027-01-01.md).
 
-**Still obligatorily unexecuted in §14.G:** manager down (**I5-9**), GUI restart mid-provision (**I5-10**), discovery regressions (**I5-11**, **I5-12**). **I5-8 PASS** (2027-01-01, pin **`0971776`**, build **`49d47e3`**) — replug honest `candidate` / disconnected copy; reconnect + disconnect OK; unplug does not kill manager. **Closed / PASS on tablet (2027-01-01):** **I5-5** — duplicate **Connect** not exercisable (button replaced by **Connecting…** on first tap); **I5-7** — unplug during authorization → honest **failed** / not authorized, no PTY; **I5-3 / I5-4** — USB **cancel-only** UI. Multi-device **out of scope** (single USB port).
+**§14.G tablet matrix (2027-01-01):** **COMPLETE** / **I5 CLOSED** on reference hardware (single USB port) — **I5-1** through **I5-12** executed or closed; **I5-11** **`serialusb-list`** OK (first-call timeout, reruns fine). **`arduino-cli board list`** not executed (Arduino toolchain removed — Termux reinstall); **`board list`** with **`--config-file`** is **I6** acceptance, then **Stage V** integration. **PASS (2027-01-01):** **I5-8** replug/disconnect-unplug; **I5-9** manager down + USB auto-start; **I5-10** GUI force-stop mid Termux permission → relaunch → **`pty_active`** (**`/dev/pts/0`**). **Closed / PASS on tablet (2027-01-01):** **I5-5** — duplicate **Connect** not exercisable (button replaced by **Connecting…** on first tap); **I5-7** — unplug during authorization → honest **failed** / not authorized, no PTY; **I5-3 / I5-4** — USB **cancel-only** UI. Multi-device **out of scope** (single USB port).
 
 Semantics unchanged: **ctl/IPC ok ≠ connected** until manager-confirmed **`pty_active`** + PTY path for selected **`usb_path`** (exportable **`LIST_PORTS`** rule applies to strict “Connected” label; reconnect UX also clears **Connecting…** on non-empty **`pty_path`** when **`pty_active`**).
 
@@ -897,7 +899,7 @@ Reference: [runtime reference §13](../reports/android_arduino_runtime_reference
 
 ### A10.1-V — AFTER I6 (integration validation and release)
 
-**Not active until I5 and I6 implementation complete** (unless a scoped V sub-matrix is explicitly approved earlier for I4-only regression — default: **V after I6**).
+**Not active until I6 implementation complete** (**I5 CLOSED** 2027-01-01). Default: **V after I6**.
 
 Retains §14 **A–F** plus **G (I5)** and **H (I6)**; **no** PASS without executed reports. **Do not** rerun P1/I1/I2/I3 matrices except targeted regression.
 
@@ -922,7 +924,7 @@ Retains §14 **A–F** plus **G (I5)** and **H (I6)**; **no** PASS without execu
 | **I2** | **COMPLETED** — status transport + op record | — |
 | **I3** | **COMPLETED** — USB runtime ctl provision | Mandatory `env.sh` in install path |
 | **I4** | **IMPLEMENTATION COMPLETE** — backend ladder + read-only status GUI | Reopen only on I4 regression |
-| **I5** | **IMPLEMENTATION COMPLETE** — Connect/**Disconnect** + **`connect_serial`** / **`disconnect_serial`** + **I5-G1** IPC; §14.G **partial** tablet PASS ([report](../reports/android_serialusb_i5_connect_2027-01-01.md)) | APK opens USB data plane or `termux-usb` |
+| **I5** | **CLOSED** (2027-01-01) — Connect/**Disconnect** + **`connect_serial`** / **`disconnect_serial`** + **I5-G1** IPC; §14.G tablet **PASS** ([report](../reports/android_serialusb_i5_connect_2027-01-01.md)) | APK opens USB data plane or `termux-usb` |
 | **I6** | **PLANNED — NEXT** — optional Arduino toolchain ctl + patches + **`arduino-cli.yaml`** + manifest | A11 performs Arduino native build/install |
 | **V** | **AFTER I6** — §14 execution, release, handoff | A4-T / A10 discovery break |
 
@@ -973,7 +975,7 @@ A4-T `serialusb-list` (10 s unchanged); A8 manager/bridge **without** `source en
 
 Start manager from bare shell; bridge provision; discovery — **no** `env.sh` on path.
 
-### G. I5 — Interactive connect (acceptance design + partial execution)
+### G. I5 — Interactive connect (acceptance design + tablet execution)
 
 **Success semantics:** Phases **1–4** (§13 I5 — connect request accepted → USB authorization → bridge registered → **exportable** `pty_active`). A provision ctl/IPC **`ok`** proves only phase **1** (request accepted). **“Connected”** in GUI is valid only at phase **4** for the user-selected **`usb_path`** (`state == pty_active`, nonempty `pty_path`, exportable **`LIST_PORTS`** `ports[]` entry). No APK-side connection state machine; use **`registration_id`** / bridge registry semantics from manager JSON.
 
@@ -991,10 +993,10 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 | I5-5 | Duplicate **Connect** while pending — rejected or no-op | **CLOSED** (Connect hidden once **Connecting…** shown — 2027-01-01) |
 | I5-7 | Unplug during authorization | **PASS** (honest **failed**, not authorized, no PTY — 2027-01-01) |
 | I5-8 | Unplug after PTY active — PTY cleared in UI; manager survives disconnect→unplug | **PASS** (2027-01-01) |
-| I5-9 | Manager unavailable — Connect disabled / honest UNKNOWN | **NOT RUN** |
-| I5-10 | GUI restart during provision — op record + status recovery | **NOT RUN** |
-| I5-11 | **`board list`** / discovery still works (no regression) | **NOT RUN** |
-| I5-12 | A4-T metadata transport unchanged | **NOT RUN** |
+| I5-9 | Manager unavailable — honest stopped; **Start manager**; USB attach auto-start | **PASS** (2027-01-01) |
+| I5-10 | GUI restart during provision — status recovery after mid-auth interrupt | **PASS** (2027-01-01) |
+| I5-11 | **`serialusb-list`** / USB discovery path (no I5 regression); **`board list`** → **I6** | **PASS** (2027-01-01) |
+| I5-12 | A4-T metadata transport unchanged | **PASS** (2027-01-01) |
 | I5-13 | **`disconnect_serial`** → **Disconnecting…** → `candidate`; **Connect** again → **`pty_active`** without second Termux grant when authorization retained | **PASS** |
 | I5-14 | Bidirectional PTY (host write + device/firmware read) on manager `pty_path` | **PASS** (informal — screenshot) |
 
@@ -1104,4 +1106,10 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-3** / **I5-4 PASS** on tablet (Termux USB cancel-only; no separate Deny).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-5 CLOSED** (no duplicate Connect tap); **I5-7 PASS** (unplug mid-auth).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-8 PASS** on tablet (replug `candidate` / disconnected UX; manager alive after disconnect→unplug; pin **`0971776`**).
+- **Revised:** 2027-01-01 — **I5 §14.G:** **I5-9 PASS** (manager down UX + USB auto-start); **I5-10 PASS** (force-stop during Termux USB dialog → relaunch → **`/dev/pts/0`**).
+- **Revised:** 2027-01-01 — Reference pin **`a1a9658`** (`a1a965874939700bd398a15b31baccdf63979bbb`): manager USB auto-start.
+- **Revised:** 2027-01-01 — **`android_usb_serial` build tree** **`296f737`** (`296f737680471c96cd69c18c035eac1737c40353`): register pin (`runtime_source_pin.json` → **`a1a9658`**).
+- **Revised:** 2027-01-01 — **I5 §14.G:** **I5-12 PASS** (A4-T **Copy JSON** / DEVICE metadata on CPX).
+- **Revised:** 2027-01-01 — **I5 §14.G COMPLETE:** **I5-11 PASS** (`serialusb-list`; first-run timeout, reruns OK).
+- **Revised:** 2027-01-01 — **A10.1-I5 CLOSED** (§14.G tablet PASS; **`board list`** deferred to **I6** after Termux reinstall).
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).
