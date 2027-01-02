@@ -43,7 +43,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | H3 layout | `config/a8h-h3-tablet.sh` — **behavioral baseline** (to be refactored for safe/idempotent A10.1 ops, not copied blindly with `make clean all`) |
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (product) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` = `I1Constants.SERIALUSB_RECEIVER_PATH` → **`~/.local/lib/serialusb/serialusb-receiver`** (I3 install layout); legacy `…/experiments/serialusb-a4t/…` **removed** from APK transport (2027-01-01) |
-| **`serialusb-runtimectl` (I1–I3 + I6)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — pin **`commit`** **`a12c001`** (`a12c001317bb20c38f30d83ed3231169065881e4`, Termux `~/git` checkout); **APK build tree** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pinned*); USB + **`arduino_*`** + **`stop_manager`** + app-driven Arduino **`pkg`** |
+| **`serialusb-runtimectl` (I1–I3 + I6)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — pin **`commit`** **`c3e0b44`** (`c3e0b444bc34c944591a05dbf4e2052b5360745d`, Termux `~/git` checkout); **APK build tree** **`a48bf81`** (`a48bf812f38e2c785ae55cffc98d897b81fc2bcf`, *pinned*); USB + **`arduino_*`** + **`stop_manager`** + app-driven Arduino **`pkg`** |
 | **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport`; isolated `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** (2026-12-31) |
 | **I2 transport (tablet)** | `RuntimeRequestReceiver` / `RuntimeTermuxResponseReceiver`; kinds `manager_status` \| `runtime_result` \| `operation_record`; **`protocol_version` 1**; matrix **I2-A–L PASS** on reference tablet (2026-12-31) |
 | **I3 provisioning (ctl + tablet SSH)** | `install` / `repair` / `probe` / `verify` / `start_manager`; `runtime-manifest.json`; pin-driven git checkout; staged backup/rollback — matrix **I3-A–N PASS** (2026-12-31); **I3 APK transport** still requires clean APK rebuild (report) |
@@ -370,7 +370,7 @@ Extend §14 matrix with explicit cases:
 | Backend complete but ctl not bootstrapped | **Install Native USB Tooling** runs **B1** then ctl **`install`**; **Refresh** / **Info** assume ctl present (`RuntimeCtlPresenceGate`) |
 | `pkg install` fails in Termux | Broadcast `installed:false`; clear installing state; return to **Install backend** with user-visible failure (no silent hang) |
 
-**Native provisioning (I3 + I6):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux; pin **`commit`** **`a12c001317bb20c38f30d83ed3231169065881e4`** (edit **`scripts/serialusb/runtime_source_pin.json`**); build APK from **`8dceac6`** or later (**`syncI1Assets`** embeds pin). Termux git checkout follows pin **`commit`**, not APK HEAD. Arduino: **`arduino_component_pin.json`** in that checkout. Not part of **Install backend**.
+**Native provisioning (I3 + I6):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux; pin **`commit`** **`c3e0b444bc34c944591a05dbf4e2052b5360745d`** (edit **`scripts/serialusb/runtime_source_pin.json`**); build APK from **`a48bf81`** or later (**`syncI1Assets`** embeds pin). Termux git checkout follows pin **`commit`**, not APK HEAD. Arduino: **`arduino_component_pin.json`** in that checkout. Not part of **Install backend**.
 
 ---
 
@@ -675,7 +675,7 @@ Established on reference tablet (see [I2 report](../reports/android_serialusb_i2
 Established via SSH / maintainer ctl on reference tablet (see [I3 report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)):
 
 - **Ops:** `probe`, `verify`, `install`, `repair`, `start_manager` with git pin, staged install, backup/rollback, `runtime-manifest.json`.
-- **Pin:** `runtime_source_pin.json` **`commit`** **`a12c001317bb20c38f30d83ed3231169065881e4`** (`a12c001`); **APK build** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pinned*); `runtimectl_version` **`i3-0.1.0`**.
+- **Pin:** `runtime_source_pin.json` **`commit`** **`c3e0b444bc34c944591a05dbf4e2052b5360745d`** (`c3e0b44`); **APK build** **`a48bf81`** (`a48bf812f38e2c785ae55cffc98d897b81fc2bcf`, *pinned*); `runtimectl_version` **`i3-0.1.0`**.
 - **Availability model:** `runtime_installation.valid` vs `manager_ipc.ping_ok` vs transport — GUI must not conflate (report table).
 - **Remaining:** push outstanding `runtime_i3_provision.py` / `stage1_refresh.c` to `origin`; **APK RUN_COMMAND** matrix row still **NOT TESTED** until clean APK install.
 
@@ -987,7 +987,7 @@ Classify **one** situation for the dialog body using **`ConnectSerialPolicy.isEx
 
 **Long-op progress:** Poll **`arduino-runtimectl-op.json`** (~2.5 s while running); **`ArduinoInstallProgressFormatter`** — `pkg_install` per Termux package, then per-component git / build / install stages; failure line from op `error` (including nested verify).
 
-**Ctl verify semantics (post-install):** Staged install ends with verify using **`strict_manifest=false`** so manifest write-after-verify does not false-fail; **`dirty_source`** only when git HEAD ≠ pin (not merely patched working tree). Tablet recovery: install APK **`8dceac6`** (or deploy ctl/py at pin **`a12c001`**) → **Update / repair** USB runtime → retry Arduino.
+**Ctl verify semantics (post-install):** Staged install ends with verify using **`strict_manifest=false`** so manifest write-after-verify does not false-fail; **`dirty_source`** only when git HEAD ≠ pin (not merely patched working tree). Tablet recovery: install APK **`a48bf81`** (or deploy ctl/py at pin **`c3e0b44`**) → **Update / repair** USB runtime → retry Arduino.
 
 **Touchpoints (shipped):** `ArduinoUiCoordinator`, `ArduinoControlPolicy`, `ArduinoInfoFormatter`, `ArduinoInstallProgressFormatter`, `MainActivity`, `RuntimeUiCoordinator` (Arduino record filtering), `RuntimeTransport` (`dispatchArduinoShort|Long`).
 
@@ -1285,7 +1285,9 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-02 — **Try arduino-cli** (§13 I6): Termux handoff dialog, control policy, SERIAL STATUS context, §14.H **I6-15…I6-26** — **PLANNED**, not implemented; I6 remains **IMPLEMENTATION COMPLETE (local)** · §14.H pending.
 - **Revised:** 2027-01-02 — **Try arduino-cli** **implemented** in APK (`ArduinoTryCliFormatter`, `showTryArduinoCli`, `ExternalAppLaunch.launchTermux`); local unit tests + **`assembleDebug`** OK; §14.H **not PASS**.
 - **Revised:** 2027-01-02 — Pin **`commit`** **`a12c001`** (`a12c001317bb20c38f30d83ed3231169065881e4`, *try arduino-cli button*); `runtime_source_pin.json` + APK assets.
-- **Revised:** 2027-01-02 — **APK build tree** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pin registry*); pin **`commit`** remains **`a12c001`**.
+- **Revised:** 2027-01-02 — **APK build tree** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pin registry*); pin **`commit`** was **`a12c001`**.
+- **Revised:** 2027-01-02 — Pin **`commit`** **`c3e0b44`** (`c3e0b444bc34c944591a05dbf4e2052b5360745d`, *manifest writing*); `runtime_source_pin.json` + APK assets.
+- **Revised:** 2027-01-02 — **APK build tree** **`a48bf81`** (`a48bf812f38e2c785ae55cffc98d897b81fc2bcf`, *update pin registry*); pin **`commit`** remains **`c3e0b44`**.
 - **Revised:** 2027-01-02 — **I6 APK Arduino panel** spec (§13): **Info** dialog / `ArduinoInfoFormatter`, control policy, failed-install UX, USB isolation, §14.H **I6-11…I6-14**; status **I6 IMPLEMENTATION COMPLETE (local)** · §14.H pending; [I6 report](../reports/android_serialusb_i6_implementation_2027-01-02.md).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-12 PASS** (A4-T **Copy JSON** / DEVICE metadata on CPX).
 - **Revised:** 2027-01-01 — **I5 §14.G COMPLETE:** **I5-11 PASS** (`serialusb-list`; first-run timeout, reruns OK).
