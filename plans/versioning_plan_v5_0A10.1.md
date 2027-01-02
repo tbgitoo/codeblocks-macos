@@ -43,7 +43,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | H3 layout | `config/a8h-h3-tablet.sh` — **behavioral baseline** (to be refactored for safe/idempotent A10.1 ops, not copied blindly with `make clean all`) |
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (product) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` = `I1Constants.SERIALUSB_RECEIVER_PATH` → **`~/.local/lib/serialusb/serialusb-receiver`** (I3 install layout); legacy `…/experiments/serialusb-a4t/…` **removed** from APK transport (2027-01-01) |
-| **`serialusb-runtimectl` (I1+I2+I3)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — **`commit`** **`a1a9658`** (`a1a965874939700bd398a15b31baccdf63979bbb`, Termux `git checkout` / I3 pin, 2027-01-01; manager USB auto-start + down UI); **`android_usb_serial` build tree** **`296f737`** (`296f737680471c96cd69c18c035eac1737c40353`, APK / `syncI1Assets`); ops `probe`, `verify`, `install`, `repair`, `start_manager`, **`status`**, `operation_record` |
+| **`serialusb-runtimectl` (I1–I3 + I6)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — pin **`commit`** **`b31891f`** (`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`, Termux `~/git` checkout); **APK build tree** **`7568b0e`** (`7568b0efae314b4cf193a743c849ecaf775ba792`, *pinned*); USB + **`arduino_*`** + **`stop_manager`** + app-driven Arduino **`pkg`** |
 | **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport`; isolated `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** (2026-12-31) |
 | **I2 transport (tablet)** | `RuntimeRequestReceiver` / `RuntimeTermuxResponseReceiver`; kinds `manager_status` \| `runtime_result` \| `operation_record`; **`protocol_version` 1**; matrix **I2-A–L PASS** on reference tablet (2026-12-31) |
 | **I3 provisioning (ctl + tablet SSH)** | `install` / `repair` / `probe` / `verify` / `start_manager`; `runtime-manifest.json`; pin-driven git checkout; staged backup/rollback — matrix **I3-A–N PASS** (2026-12-31); **I3 APK transport** still requires clean APK rebuild (report) |
@@ -370,7 +370,7 @@ Extend §14 matrix with explicit cases:
 | Backend complete but ctl not bootstrapped | **Install Native USB Tooling** runs **B1** then ctl **`install`**; **Refresh** / **Info** assume ctl present (`RuntimeCtlPresenceGate`) |
 | `pkg install` fails in Termux | Broadcast `installed:false`; clear installing state; return to **Install backend** with user-visible failure (no silent hang) |
 
-**Native provisioning (unchanged I3):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux (`runtime_i3_provision.py`); pin **`commit`** **`a1a965874939700bd398a15b31baccdf63979bbb`** — edit only **`scripts/serialusb/runtime_source_pin.json`**; build **SerialUSBManager** from **`android_usb_serial`** at **`296f737680471c96cd69c18c035eac1737c40353`** (or later; run **`syncI1Assets`**) so `syncI1Assets` picks up that pin; APK asset is a `syncI1Assets` copy. This is **not** part of **Install backend**.
+**Native provisioning (I3 + I6):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux; pin **`commit`** **`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`** (edit **`scripts/serialusb/runtime_source_pin.json`**); build APK from **`7568b0e`** or later (**`syncI1Assets`** embeds pin). Termux git checkout follows pin **`commit`**, not APK HEAD. Arduino: **`arduino_component_pin.json`** in that checkout. Not part of **Install backend**.
 
 ---
 
@@ -675,7 +675,7 @@ Established on reference tablet (see [I2 report](../reports/android_serialusb_i2
 Established via SSH / maintainer ctl on reference tablet (see [I3 report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)):
 
 - **Ops:** `probe`, `verify`, `install`, `repair`, `start_manager` with git pin, staged install, backup/rollback, `runtime-manifest.json`.
-- **Pin:** `runtime_source_pin.json` **`commit`** **`a1a965874939700bd398a15b31baccdf63979bbb`**; `runtimectl_version` **`i3-0.1.0`**; **build tree** **`296f737680471c96cd69c18c035eac1737c40353`** (`register pin`).
+- **Pin:** `runtime_source_pin.json` **`commit`** **`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`** (`b31891f`); **APK build** **`7568b0e`** (`7568b0efae314b4cf193a743c849ecaf775ba792`, *pinned*); `runtimectl_version` **`i3-0.1.0`**.
 - **Availability model:** `runtime_installation.valid` vs `manager_ipc.ping_ok` vs transport — GUI must not conflate (report table).
 - **Remaining:** push outstanding `runtime_i3_provision.py` / `stage1_refresh.c` to `origin`; **APK RUN_COMMAND** matrix row still **NOT TESTED** until clean APK install.
 
@@ -860,11 +860,18 @@ All five builtins required for CLI init even if not all run during **`board list
 
 **Build environment:** Native **Termux aarch64** only (`GOOS=android GOARCH=arm64` for Go; **Clang** for ctags/dfu CGO). Mac = edit + SSH only — **no** cross-compile.
 
-#### Build dependencies
+#### Build dependencies (app-driven — no manual Termux)
 
-**Reuse I4:** git, make, clang, pkg-config, libusb.
+**Policy:** The user **must not** need to run ad-hoc `pkg install` in a Termux shell for Arduino. **Install Arduino tooling** in the APK runs ctl **`arduino_install`** / **`arduino_repair`**, which installs **all** required Termux packages **one at a time** (`pkg install -y <name>` per package) with **`arduino-runtimectl-op.json`** progress (`pkg_install` stages) — same visibility model as the six native binaries (git / build / install per unit).
 
-**Additional (from M1 / reference §10 — identify in I6 implementation, do not invent):** **Go** toolchain; **autoconf/automake** (or Termux equivalents) for **ctags** `configure.ac` regeneration; any **dfu-discovery** CGO deps per M1-J records. **Not** in I4 USB manager scope: golang/cmake/ncurses for unrelated experiments unless reference mandates for Arduino chain.
+| Source | Termux packages (install order when missing) |
+|--------|-----------------------------------------------|
+| **I4 overlap** (USB manager `make`) | `git`, `make`, `clang`, `curl`, `patch`, `pkg-config`, `libusb` |
+| **I6-only** | `golang`, `autoconf`, `automake` |
+
+**I4 backend ladder** still covers **termux-api** + first-time **Install Native USB Tooling** build-deps for the USB stack; **I6** re-probes before Arduino natives and fills **any** remaining gaps (e.g. fresh Termux after USB-only setup, or `golang` never installed). **No** maintainer step “open Termux and pkg install golang”.
+
+**dfu-discovery** CGO uses **clang** + **libusb** (above). **Not** in scope: cmake/ncurses for unrelated experiments unless the runtime reference mandates them for Arduino.
 
 #### Patches (mandatory)
 
@@ -877,7 +884,7 @@ All five builtins required for CLI init even if not all run during **`board list
 
 #### Installation operations (illustrative namespace — separate from USB ctl)
 
-Follow I1–I3 patterns: fixed op ids, trusted RUN_COMMAND entry (extend bootstrap or sibling **`arduino-runtimectl`** script — **design in I6**), user consent, **`arduino-runtimectl-op.json`** or separate op record, duplicate-op guard, pinned git, staged build/install, backup/rollback, structured errors, **no mandatory `env.sh`**.
+Follow I1–I3 patterns: fixed op ids, trusted RUN_COMMAND entry (extend bootstrap or sibling **`arduino-runtimectl`** script — **design in I6**), user consent, **`arduino-runtimectl-op.json`** or separate op record, duplicate-op guard, **sequential Termux `pkg` installs** (§ build dependencies), pinned git, staged build/install per component, backup/rollback, structured errors, **no mandatory `env.sh`**. **All** steps dispatchable from the APK only.
 
 Candidate ops: **`arduino_probe`**, **`arduino_verify`**, **`arduino_install`**, **`arduino_repair`** (names illustrative).
 
@@ -891,7 +898,7 @@ Candidate ops: **`arduino_probe`**, **`arduino_verify`**, **`arduino_install`**,
 
 #### Code::Blocks consumer interface (planned)
 
-Intents or documented actions for: Arduino tooling **status**, **verify**, user-authorized **install/repair**. Wizard **must not** use **`RUN_COMMAND`** or Termux package installs for Arduino natives. Security: validate caller/package, correlate `request_id`, explicit consent — **no** assumed safe exported service without contract (**verify in I6/V**).
+Intents or documented actions for: Arduino tooling **status**, user-authorized **install/repair** (includes Termux build packages + six binaries). Wizard **must not** use **`RUN_COMMAND`**, **`pkg install`**, or native Arduino **git/build** itself — **SerialUSBManager I6** owns the full chain from the app. Security: validate caller/package, correlate `request_id`, explicit consent — **no** assumed safe exported service without contract (**verify in I6/V**).
 
 Reference: [runtime reference §13](../reports/android_arduino_runtime_reference.md) A11 wizard contract — update A11 plan to **consume** I6, not duplicate builds.
 
@@ -1109,6 +1116,14 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-9 PASS** (manager down UX + USB auto-start); **I5-10 PASS** (force-stop during Termux USB dialog → relaunch → **`/dev/pts/0`**).
 - **Revised:** 2027-01-01 — Reference pin **`a1a9658`** (`a1a965874939700bd398a15b31baccdf63979bbb`): manager USB auto-start.
 - **Revised:** 2027-01-01 — **`android_usb_serial` build tree** **`296f737`** (`296f737680471c96cd69c18c035eac1737c40353`): register pin (`runtime_source_pin.json` → **`a1a9658`**).
+- **Revised:** 2027-01-02 — Pin **`commit`** **`e20622b`**; APK register **`eb5c9b1`** (*pin json update*).
+- **Revised:** 2027-01-02 — Pin **`commit`** **`9afd7a0`** (*provisioning bug*: I6 bootstrap bundle + lazy ctl import).
+- **Revised:** 2027-01-02 — **APK build tree** **`e8e3e40`** (*pinned*); pin **`commit`** remains **`9afd7a0`**.
+- **Revised:** 2027-01-02 — Pin **`commit`** **`dfd42fb`** (*stop manager* ctl + APK UI); **APK build tree** **`dfd42fb`** (*pinned*).
+- **Revised:** 2027-01-02 — **APK build tree** **`8e01ba5`** (*pinned*); pin **`commit`** remains **`dfd42fb`**.
+- **Revised:** 2027-01-02 — **I6 § build dependencies:** Arduino **`pkg`** + natives **app-only** (one-by-one progress); no manual Termux installs.
+- **Revised:** 2027-01-02 — Pin **`commit`** **`b31891f`** (*I6 app `pkg` provisioning*); **APK build tree** **`b31891f`** (*pinned*).
+- **Revised:** 2027-01-02 — **APK build tree** **`7568b0e`** (*pinned*); pin **`commit`** remains **`b31891f`**.
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-12 PASS** (A4-T **Copy JSON** / DEVICE metadata on CPX).
 - **Revised:** 2027-01-01 — **I5 §14.G COMPLETE:** **I5-11 PASS** (`serialusb-list`; first-run timeout, reruns OK).
 - **Revised:** 2027-01-01 — **A10.1-I5 CLOSED** (§14.G tablet PASS; **`board list`** deferred to **I6** after Termux reinstall).
