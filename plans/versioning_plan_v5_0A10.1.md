@@ -429,7 +429,7 @@ Extend §14 matrix with explicit cases:
 | `ANDROID_USB_SERIAL_BRIDGE_LIB_DIR` | `provision.c` → child `LD_LIBRARY_PATH` in `spawn_launcher`; `ptyserial-launch.sh` | `$HOME/.local/lib/android_usb_serial` | Manager sets `LD_LIBRARY_PATH` for launcher child — **no shell sourcing required** |
 | `ANDROID_USB_SERIAL_TERMUX_USB` | `provision.c` | `$PREFIX/bin/termux-usb` when `PREFIX` set | Keep override; default from `PREFIX` |
 | `ANDROID_USB_SERIAL_USB_{PATH,VID,PID}` | `ptyserial.cpp`; set in `provision.c` before spawn | **Set by manager** on provision — not from `env.sh` | **Required** — manager-owned child env |
-| `ARDUINO_CLI_CONFIG_FILE` | `config/env.sh` only (shell) | N/A for USB stack | **I6** establishes `~/.config/arduino-cli/arduino-cli.yaml`; **A11** and CLI use explicit **`--config-file`** (absolute path) |
+| `ARDUINO_CONFIG_FILE` | Arduino CLI configuration lookup (verified in pinned CLI source); optional interactive Termux shell | Not required for USB stack or automated Arduino operations | **I6** creates/verifies the canonical yaml and optionally exports this variable through managed `.bashrc` configuration. **A11** and automated operations continue to use explicit **`--config-file`** with an absolute path. |
 
 **Smallest planned native/shell changes (A10.1 I3 — not in this planning task):**
 
@@ -860,6 +860,95 @@ All five builtins required for CLI init even if not all run during **`board list
 | **Conflict repair** | If existing **`directories.data`** violates the invariant, **report** in verify/repair output and apply a **documented safe repair policy** (user-visible; prefer minimal fix to `directories.data` + re-verify). |
 | **A11** | May **read** and **consult** for project generation; may **modify** when a wizard workflow requires — **must** preserve the **`directories.data`** invariant and canonical **`$HOME/packages`** layout. **Does not** own initial native install of the file. |
 
+
+#### Interactive Termux shell integration (I6 extension — PLANNED)
+
+**Objective:** A successful I6 Arduino installation should be immediately
+usable from an ordinary interactive Termux Bash session without requiring
+the user to configure PATH, export variables, or source env.sh manually.
+
+**Ownership:** A10.1-I6 owns this optional shell convenience.
+It is not part of the USB runtime, A11, or the Arduino installation
+verification contract.
+
+**Canonical interactive environment:**
+
+- `$HOME/.local/bin` is available in PATH.
+- `ARDUINO_CONFIG_FILE` points to
+  `$HOME/.config/arduino-cli/arduino-cli.yaml`.
+- The variable name is `ARDUINO_CONFIG_FILE`, as verified in the
+  pinned Arduino CLI source. Do not use `ARDUINO_CLI_CONFIG_FILE`.
+
+**Implementation requirements:**
+
+1. I6 provides an idempotent helper for interactive Bash configuration,
+   e.g. `ensure_arduino_shell_environment(p)` in
+   `scripts/serialusb/runtime_i6_arduino_provision.py`.
+
+2. The helper manages a clearly marked block in `$HOME/.bashrc`.
+
+3. Preserve all unrelated user content, including custom PATH entries,
+   aliases, functions, and existing shell configuration.
+
+4. On repeated installation or repair, update the managed block rather
+   than append duplicates. Repeated sourcing must not accumulate
+   duplicate `$HOME/.local/bin` PATH entries.
+
+5. Use `$HOME` dynamically in the shell block rather than embedding
+   a device-specific absolute home path.
+
+6. Do not install or require `env.sh`.
+
+7. Apply the helper on all successful `arduino_install` and
+   `arduino_repair` paths, including:
+   - Existing healthy installation (`already_satisfied`).
+   - Manifest-backfill early return.
+   - Successful fresh installation or repair.
+
+8. Shell configuration is best-effort and nonfatal.
+   A missing, unwritable, or customized `.bashrc` must not invalidate
+   an otherwise healthy Arduino installation.
+   Report the outcome separately from native installation success.
+
+9. Do not incorporate `.bashrc` into:
+   - `verification_errors()`
+   - Arduino runtime manifest hashes
+   - Arduino component verification
+   - Native installation rollback criteria
+
+10. Do not rewrite unmarked user configuration or silently remove
+    user-defined environment settings. If safe management is not
+    possible, leave the file unchanged and report the limitation.
+
+11. Existing shell sessions are not automatically modified.
+    The managed configuration takes effect when Bash next reads
+    `.bashrc`; users may reopen Termux or explicitly source it.
+
+**Required architectural independence:**
+
+- I6 native provisioning must continue to work without sourcing
+  `.bashrc` or `env.sh`.
+- A11 continues invoking Arduino CLI with explicit executable and
+  `--config-file` paths.
+- The APK must not depend on interactive shell initialization.
+- The existing Try arduino-cli dialog retains its explicit commands;
+  shell convenience must not become a prerequisite for those commands.
+
+**Status:** PLANNED extension to I6; not yet implemented or validated.
+Does not reopen I4/I5 or change their completion status.
+
+Illustrative implementation:
+```bash
+# BEGIN SerialUSBManager Arduino CLI
+export ARDUINO_CONFIG_FILE="$HOME/.config/arduino-cli/arduino-cli.yaml"
+
+case ":$PATH:" in
+    *":$HOME/.local/bin:"*) ;;
+    *) export PATH="$HOME/.local/bin:$PATH" ;;
+esac
+# END SerialUSBManager Arduino CLI
+```
+
 **Build environment:** Native **Termux aarch64** only (`GOOS=android GOARCH=arm64` for Go; **Clang** for ctags/dfu CGO). Mac = edit + SSH only — **no** cross-compile.
 
 #### Build dependencies (app-driven — no manual Termux)
@@ -1168,6 +1257,12 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 | I6-24 | App switching / Recents returns to SerialUSBManager without requiring split-screen |
 | I6-25 | Termux not installed or launch intent missing — graceful error |
 | I6-26 | **Regression:** USB provisioning, Arduino install/repair, I5 connect, and ctl transport unchanged |
+| I6-27 | Fresh successful Arduino install creates or updates the managed `.bashrc` block; new interactive Bash session resolves `arduino-cli` and canonical configuration without manually sourcing `env.sh` |
+| I6-28 | Repeated `arduino_install` / `arduino_repair`, including `already_satisfied` and manifest-backfill paths, produces no duplicate managed blocks or PATH entries |
+| I6-29 | Existing unrelated `.bashrc` content and user customizations are preserved |
+| I6-30 | Missing/unwritable/unsafe-to-modify `.bashrc` does not fail an otherwise successful Arduino installation; shell setup outcome is reported separately |
+| I6-31 | Arduino native verification and A11 explicit `--config-file` invocation work without sourcing `.bashrc` or `env.sh` |
+| I6-32 | Interactive `arduino-cli version` and `arduino-cli board list` use the intended canonical configuration; builtin tool discovery works when its other prerequisites are satisfied |
 
 **No PASS claims in this document.**
 
@@ -1293,3 +1388,10 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-01 — **I5 §14.G COMPLETE:** **I5-11 PASS** (`serialusb-list`; first-run timeout, reruns OK).
 - **Revised:** 2027-01-01 — **A10.1-I5 CLOSED** (§14.G tablet PASS; **`board list`** deferred to **I6** after Termux reinstall).
 - **Companion:** [versioning_plan_v5_0A.md](versioning_plan_v5_0A.md) (A11).
+- **Revised:** 2027-01-02 — **I6 interactive Termux shell policy:**
+  optional managed `.bashrc` block; correct `ARDUINO_CONFIG_FILE`
+  variable; idempotent PATH configuration; preserve user settings;
+  best-effort/nonfatal integration across all successful install/repair
+  paths, including early returns. Native verification, manifests,
+  APK operations, and A11 remain independent of shell initialization.
+  §14.H I6-27…I6-32 added; implementation pending.
