@@ -1,6 +1,6 @@
 # A10.1 — SerialUSBManager runtime owner (implementation plan)
 
-**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** · **A10.1-I5 CLOSED** · **A10.1-I6 PLANNED — NEXT** · **A10.1-V** (after I6). **Technical authority (Arduino toolchain):** [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) · [I5](../reports/android_serialusb_i5_connect_2027-01-01.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
+**Status:** **A10.1-P1 COMPLETED** · **A10.1-P2 COMPLETED** · **A10.1-I1 COMPLETED** · **A10.1-I2 COMPLETED** · **A10.1-I3 COMPLETED** · **A10.1-I4 IMPLEMENTATION COMPLETE** · **A10.1-I5 CLOSED** · **A10.1-I6 IMPLEMENTATION COMPLETE (ctl + APK GUI, local)** · **Try arduino-cli** GUI **IMPLEMENTATION COMPLETE (local)** · **§14.H PENDING** · **A10.1-V** (after I6 §14.H). **Technical authority (Arduino toolchain):** [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Precedes and gates** [A11](versioning_plan_v5_0A.md). Evidence: [P1](../reports/android_serialusb_p1_bootstrap_transport_2026-12-31.md) · [I1](../reports/android_serialusb_i1_runtimectl_bootstrap_2026-12-31.md) · [I2](../reports/android_serialusb_i2_status_transport_2026-12-31.md) · [I3](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md) · [I4](../reports/android_serialusb_i4_gui_integration_2026-12-31.md) · [I5](../reports/android_serialusb_i5_connect_2027-01-01.md) · [I6](../reports/android_serialusb_i6_implementation_2027-01-02.md) (do not rerun P1/I1/I2/I3 matrices unless regression).
 
 **Repos:** `codeblocks-macos` (this plan), `android_usb_serial` (APK, manager, bridge, scripts).
 
@@ -43,7 +43,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 | H3 layout | `config/a8h-h3-tablet.sh` — **behavioral baseline** (to be refactored for safe/idempotent A10.1 ops, not copied blindly with `make clean all`) |
 | APK today | `MainActivity` descriptors only; `applicationId` **`com.tb.serialusbmanager`**; `versionCode` **1** / `versionName` **1.0** — `SerialUSBManager/app/build.gradle` |
 | Receiver path (product) | `TermuxRunCommandTransport.RECEIVER_SCRIPT_PATH` = `I1Constants.SERIALUSB_RECEIVER_PATH` → **`~/.local/lib/serialusb/serialusb-receiver`** (I3 install layout); legacy `…/experiments/serialusb-a4t/…` **removed** from APK transport (2027-01-01) |
-| **`serialusb-runtimectl` (I1–I3 + I6)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — pin **`commit`** **`b31891f`** (`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`, Termux `~/git` checkout); **APK build tree** **`7568b0e`** (`7568b0efae314b4cf193a743c849ecaf775ba792`, *pinned*); USB + **`arduino_*`** + **`stop_manager`** + app-driven Arduino **`pkg`** |
+| **`serialusb-runtimectl` (I1–I3 + I6)** | Canonical `~/.local/lib/serialusb/serialusb-runtimectl` — version **`i3-0.1.0`**; bootstrap via `syncI1Assets`; embedded **`runtime_source_pin.json`** (sole source `scripts/serialusb/runtime_source_pin.json`) — pin **`commit`** **`a12c001`** (`a12c001317bb20c38f30d83ed3231169065881e4`, Termux `~/git` checkout); **APK build tree** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pinned*); USB + **`arduino_*`** + **`stop_manager`** + app-driven Arduino **`pkg`** |
 | **P1 PoC (tablet)** | `P1MaintainerRequestReceiver` + `P1BootstrapTransport`; isolated `~/.android_usb_serial/p1-test/op.json` — **B1 + B2 PASS** (2026-12-31) |
 | **I2 transport (tablet)** | `RuntimeRequestReceiver` / `RuntimeTermuxResponseReceiver`; kinds `manager_status` \| `runtime_result` \| `operation_record`; **`protocol_version` 1**; matrix **I2-A–L PASS** on reference tablet (2026-12-31) |
 | **I3 provisioning (ctl + tablet SSH)** | `install` / `repair` / `probe` / `verify` / `start_manager`; `runtime-manifest.json`; pin-driven git checkout; staged backup/rollback — matrix **I3-A–N PASS** (2026-12-31); **I3 APK transport** still requires clean APK rebuild (report) |
@@ -76,7 +76,7 @@ Deliver a **versioned, validated SerialUSBManager APK** that:
 
 ## 4. P2 — Status model, correlation, GUI (design complete)
 
-**Stage:** P2 **COMPLETED** (2026-12-31). Design baseline for status/GUI (§4); **I5 CLOSED** (2027-01-01, §14.G tablet PASS); **active forward work:** **I6** (optional Arduino toolchain — includes **`arduino-cli board list`** after Termux reinstall) → **V** (integration validation). Do **not** read this section as “Stage V follows I4 directly.” Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) for **I6** toolchain semantics. Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers, **`com.tb.serialusbmanager.runtime`** (I2+).
+**Stage:** P2 **COMPLETED** (2026-12-31). Design baseline for status/GUI (§4); **I5 CLOSED** (2027-01-01, §14.G tablet PASS); **I6** ctl + APK Arduino panel **implemented locally** (§13 I6 — **§14.H not executed**); **active forward work:** tablet **§14.H** (includes **`arduino-cli board list`**) → **V** (integration validation). Do **not** read this section as “Stage V follows I4 directly.” Aligns with [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md) for **I6** toolchain semantics. Source inspected: `MainActivity.java`, `UsbMetadataCollector.java`, `device_state.h`, `device_state.c`, `ipc_v1.c`, `bridge_registry.c`, `activity_main.xml`, `res/values/strings.xml`, P1 maintainers, **`com.tb.serialusbmanager.runtime`** (I2+), **`com.tb.serialusbmanager.ui`** (`ArduinoUiCoordinator`, `ArduinoInfoFormatter`, …).
 
 ### 4.1 APK baseline (today)
 
@@ -370,7 +370,7 @@ Extend §14 matrix with explicit cases:
 | Backend complete but ctl not bootstrapped | **Install Native USB Tooling** runs **B1** then ctl **`install`**; **Refresh** / **Info** assume ctl present (`RuntimeCtlPresenceGate`) |
 | `pkg install` fails in Termux | Broadcast `installed:false`; clear installing state; return to **Install backend** with user-visible failure (no silent hang) |
 
-**Native provisioning (I3 + I6):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux; pin **`commit`** **`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`** (edit **`scripts/serialusb/runtime_source_pin.json`**); build APK from **`7568b0e`** or later (**`syncI1Assets`** embeds pin). Termux git checkout follows pin **`commit`**, not APK HEAD. Arduino: **`arduino_component_pin.json`** in that checkout. Not part of **Install backend**.
+**Native provisioning (I3 + I6):** After backend setup, user **Install** + confirmation runs ctl **`install`** in Termux; pin **`commit`** **`a12c001317bb20c38f30d83ed3231169065881e4`** (edit **`scripts/serialusb/runtime_source_pin.json`**); build APK from **`8dceac6`** or later (**`syncI1Assets`** embeds pin). Termux git checkout follows pin **`commit`**, not APK HEAD. Arduino: **`arduino_component_pin.json`** in that checkout. Not part of **Install backend**.
 
 ---
 
@@ -675,7 +675,7 @@ Established on reference tablet (see [I2 report](../reports/android_serialusb_i2
 Established via SSH / maintainer ctl on reference tablet (see [I3 report](../reports/android_serialusb_i3_runtime_provisioning_2026-12-31.md)):
 
 - **Ops:** `probe`, `verify`, `install`, `repair`, `start_manager` with git pin, staged install, backup/rollback, `runtime-manifest.json`.
-- **Pin:** `runtime_source_pin.json` **`commit`** **`b31891fe4bf1d3178e5bacbf74314b081ca8f30d`** (`b31891f`); **APK build** **`7568b0e`** (`7568b0efae314b4cf193a743c849ecaf775ba792`, *pinned*); `runtimectl_version` **`i3-0.1.0`**.
+- **Pin:** `runtime_source_pin.json` **`commit`** **`a12c001317bb20c38f30d83ed3231169065881e4`** (`a12c001`); **APK build** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pinned*); `runtimectl_version` **`i3-0.1.0`**.
 - **Availability model:** `runtime_installation.valid` vs `manager_ipc.ping_ok` vs transport — GUI must not conflate (report table).
 - **Remaining:** push outstanding `runtime_i3_provision.py` / `stage1_refresh.c` to `origin`; **APK RUN_COMMAND** matrix row still **NOT TESTED** until clean APK install.
 
@@ -819,11 +819,13 @@ Semantics unchanged: **ctl/IPC ok ≠ connected** until manager-confirmed **`pty
 
 ---
 
-### A10.1-I6 — PLANNED (optional native Arduino CLI infrastructure)
+### A10.1-I6 — IMPLEMENTATION COMPLETE (ctl + APK GUI, local) · §14.H pending
 
 **Objective:** SerialUSBManager **optionally** installs, verifies, repairs, and updates the **established** Android Arduino toolchain documented in [android_arduino_runtime_reference.md](../reports/android_arduino_runtime_reference.md). **Optional** — USB serial runtime (**I3/I4/I5**) must work **without** Arduino tooling. **Required** for Code::Blocks wizard paths that need **`arduino-cli`** — wizard **consumes** A10.1 interface; **does not** build or patch natives.
 
-**Provenance class labels:** **HISTORICAL** / **VERIFIED** / **SOURCE-CONFIRMED** / **DERIVED** / **NOT YET VALIDATED** per reference Appendix A — automated I6 installer is **NOT YET VALIDATED** until Stage V / I6 reports.
+**Implementation report (local, not tablet-signed-off):** [android_serialusb_i6_implementation_2027-01-02.md](../reports/android_serialusb_i6_implementation_2027-01-02.md). APK Arduino panel behavior is specified in **§ APK Arduino panel** above. **Try arduino-cli** (§13) is a **small I6 GUI extension** — **implemented locally (2027-01-02)**; tablet **§14.H I6-15…I6-26** still **not executed**; does **not** mark I6 **CLOSED**.
+
+**Provenance class labels:** **HISTORICAL** / **VERIFIED** / **SOURCE-CONFIRMED** / **DERIVED** / **NOT YET VALIDATED** per reference Appendix A — automated I6 installer remains **NOT YET VALIDATED** until **§14.H** / Stage V reports record PASS.
 
 #### Six required binaries (+ CLI)
 
@@ -872,6 +874,135 @@ All five builtins required for CLI init even if not all run during **`board list
 **I4 backend ladder** still covers **termux-api** + first-time **Install Native USB Tooling** build-deps for the USB stack; **I6** re-probes before Arduino natives and fills **any** remaining gaps (e.g. fresh Termux after USB-only setup, or `golang` never installed). **No** maintainer step “open Termux and pkg install golang”.
 
 **dfu-discovery** CGO uses **clang** + **libusb** (above). **Not** in scope: cmake/ncurses for unrelated experiments unless the runtime reference mandates them for Arduino.
+
+**Progress UX (reference tablet, order-of-magnitude):** APK progress lines append expected duration where known — **`golang` / `autoconf` / `automake`** ~**1 min** each (`pkg_install`); **`arduino-cli`** unit ~**5 min**; each other builtin ~**1 min**; full install often **~10–15 min** when all three Go/autotools packages are missing. Hints are not SLAs; slower storage or network may exceed them.
+
+#### APK Arduino panel (implemented 2027-01-02)
+
+**Evidence:** [android_serialusb_i6_implementation_2027-01-02.md](../reports/android_serialusb_i6_implementation_2027-01-02.md). **§14.H** matrix rows below are **design acceptance** — not marked PASS in this document.
+
+**Isolation from USB RUNTIME:** Arduino ctl traffic (`arduino_probe`, `arduino_install`, `arduino_repair`, `arduino-runtimectl-op.json`) is handled only in **`ArduinoUiCoordinator`**. **`RuntimeUiCoordinator`** must **not** treat Arduino op records or `arduino_*` payloads as USB `runtime_result` / `runtimectl-op.json`. A failed Arduino install must **not** set USB “install did not complete”, `longOpInFlight` on the RUNTIME panel, or other USB provision summary strings.
+
+**Control visibility (`ArduinoControlPolicy`):**
+
+| Control | When shown / enabled |
+|---------|----------------------|
+| **Install Arduino tooling** | USB ctl on disk and transport ready; install **not** healthy; **`arduino-cli` absent**; not **partial**; **hidden** after **`lastInstallFailed`** until **Update / repair** or probe recovers |
+| **Arduino info** | Transport ready; and (**any** of six binaries on disk **or** `partial_installation` **or** **`lastInstallFailed`** **or** post-probe healthy **`arduino-cli`**) |
+| **Update / repair** | Label matches USB (**Update / repair**); when toolchain healthy (maintenance), **partial**, **`arduino-cli` present** without healthy verify, or **`lastInstallFailed`**; **hidden** while Arduino long op in flight |
+| **Try arduino-cli** | **`ArduinoControlPolicy.showTryArduinoCli`** — transport ready; probe answered; **`healthy`**; not partial; not **`lastInstallFailed`**; no Arduino long op (**implemented 2027-01-02**) |
+
+**Removed from APK:** standalone **Verify Arduino** button — verify runs inside **`arduino_install`** / **`arduino_repair`** and **`arduino_probe`**; user inspects state via **Arduino info** (may refresh probe) or **Update / repair**.
+
+**Arduino info dialog (not silent probe only):** **Arduino info** calls **`ArduinoUiCoordinator.requestInfo()`** → scrollable dialog (`MainActivity.showArduinoInfoDialog`, body from **`ArduinoInfoFormatter`** — same UX pattern as RUNTIME **Info** / **`RuntimeInfoFormatter`**).
+
+| Dialog section | Source (`arduino_probe` JSON) |
+|----------------|-------------------------------|
+| Overall | `healthy`, `partial_installation` → verified / **incomplete** / not installed |
+| Per component (six pins) | `installed.{id}.present`, `.executable`, `.version` → **installed** (version suffix), **not installed**, or **present but not executable** |
+| Config | `arduino_cli_config.present`, `directories_data` |
+| Manifest | `manifest_present` |
+| Notes | `errors[]` (verify messages such as `missing:…`) |
+| Footer | `arduino_ctl_version` |
+
+Uses **cached** last probe when available. After **failed** install, prefers **`verify.probe`** embedded in **`arduino-runtimectl-op.json`** so partial success is visible **before** a follow-up probe completes; otherwise sets **`pendingInfoDialog`**, runs **`arduino_probe`**, then opens.
+
+**Failed / partial install UX:** RUNTIME summary line **incomplete**; **Update / repair** shown and enabled; **Install** hidden; **Arduino info** available to see which components succeeded vs missing.
+
+#### Try arduino-cli — interactive Termux handoff (**IMPLEMENTATION COMPLETE — local, 2027-01-02**)
+
+**Scope:** Small **I6 APK GUI** extension only. **Does not** add ctl ops, RUN_COMMAND, shell execution, embedded terminal, **A11** work, or changes to USB IPC, **serial-discovery**, provisioning, I6 manifest, or **`arduino-cli.yaml`**. **Does not** reopen **I4** or **I5**.
+
+**Button**
+
+| Rule | Detail |
+|------|--------|
+| Label | Exactly **`Try arduino-cli`** (string resource); **unchanged** whether or not a USB serial device is connected |
+| Visibility | **`ArduinoControlPolicy.showTryArduinoCli(...)`** — transport ready; **`arduino_probe` answered**; **`healthy == true`**; **`partial_installation == false`**; **`lastInstallFailed == false`**; Arduino long op **not** in flight |
+| Hidden when | Tooling missing, incomplete, failed install, probe not answered, or USB ctl transport unavailable — same “verified install” bar as maintenance **Update / repair** when **`healthy`**, but **not** shown for partial/failed states (those use **Arduino info** + **Update / repair**) |
+| Layout | New control in **`activity_main.xml`** ARDUINO TOOLING row (alongside **Arduino info** / **Update / repair**); visibility wired in **`MainActivity.bindArduinoPanel`** |
+
+**Dialog (on tap)**
+
+Scrollable **`AlertDialog`** (same pattern as **`showArduinoInfoDialog`** / **`showRuntimeInfoDialog`**): short intro that **arduino-cli** is a **command-line** tool meant for **interactive use in Termux**; **no** command is run by the APK.
+
+**Canonical commands (always shown — exact forms)**
+
+Use **I6 absolute paths** under Termux `$HOME`; **do not** assume **`PATH`** or **`env.sh`**.
+
+```text
+~/.local/bin/arduino-cli version
+```
+
+```text
+~/.local/bin/arduino-cli \
+  --config-file ~/.config/arduino-cli/arduino-cli.yaml \
+  board list
+```
+
+```text
+~/.local/bin/arduino-cli help
+```
+
+(Display may wrap for readability; **clipboard** copy uses the same three logical commands with clear separation — see below.)
+
+**Context-dependent guidance (SERIAL STATUS only)**
+
+Derive USB/serial context from **existing** manager status already held by **`RuntimeUiCoordinator.RuntimeUiState.manager`** (`ManagerStatusIndex`) and foreground USB enumeration in **`MainActivity`** — **no** second USB detector, **no** RUN_COMMAND, **no** VID/PID-only inference, **no** APK USB permission as “connected”, **no** nonempty cached **`pty_path`** without live manager row.
+
+Classify **one** situation for the dialog body using **`ConnectSerialPolicy.isExportablePtyConnected(managerReachable, row, nowMs)`** (I5 **phase 4**: **`pty_active`**, nonempty **`pty_path`**, matching exportable **`LIST_PORTS`** **`ports[]`** entry via **`DeviceRow.portInfo`**) — **same criterion** as **Connected** label / **`showConnectedLabel`**. For multiple enumerated devices: if **any** device row is exportable-connected, use the **serial ready** message; else if enumeration is nonempty but **no** exportable PTY, use **attached not connected**; if enumeration empty, **no USB device**; if **`!managerReachable`** (or status index empty/untrusted), **manager unreachable** — show honest unknown wording (**SERIAL STATUS** UNKNOWN semantics per **`SerialStatusFormatter`**).
+
+| Context | User-facing intent |
+|---------|-------------------|
+| **Exportable PTY active** (≥1 device) | USB serial path through SerialUSBManager is ready; **`board list`** may discover boards when discovery preconditions are met — **do not** claim the Arduino is already identified or that **`board list`** will succeed |
+| **USB attached, not exportable serial** | Device visible (e.g. **`candidate`**, **`authorization_pending`**, **`failed`**, stale non-exportable **`pty_active`**) — warn that **device-dependent** CLI commands (especially **`board list`**) may not work until user **Connect as Serial Port** (I5) completes phase 4 |
+| **No USB device attached** | No devices in current foreground enumeration — same warning for device-dependent commands |
+| **Manager unreachable** | Do not invent connection state; **`version`** and **`help`** still useful |
+
+**Dialog actions**
+
+| Action | Behavior |
+|--------|----------|
+| **Copy commands** | **`ClipboardManager`** — all three commands in one clip, separated by blank lines (mirror **`MainActivity` copy JSON** pattern); toast confirmation |
+| **Open Termux** | Launch **`com.termux`** via normal **`PackageManager.getLaunchIntentForPackage("com.termux")`** + **`ExternalAppLaunch.startView`** ( **`FLAG_ACTIVITY_NEW_TASK`** / **`MULTIPLE_TASK`** — same external-launch policy as F-Droid flows). **Do not** pass command text; **do not** use RUN_COMMAND; **do not** embed Termux in SerialUSBManager. User returns via Recents / app switch. Optional reuse of **`backend_setup_return_hint`**-style toast. If Termux missing or launch fails → non-crashing message (toast or dialog) |
+| **Close** | Dismiss |
+
+**Planned implementation touchpoints (smallest integration)**
+
+| Area | Class / file |
+|------|----------------|
+| Policy | **`ArduinoControlPolicy.showTryArduinoCli(...)`** |
+| Serial context + body | New formatter e.g. **`ArduinoTryCliFormatter`** (commands + context paragraph); inputs: **`ManagerStatusIndex`**, **`managerReachable`**, enumerated **`usb_path`** set, **`nowMs`** |
+| UI host | **`MainActivity`**: button id, **`bindArduinoPanel`** visibility; **`showTryArduinoCliDialog`**; read **`runtimeUiState`** at click time (not stale Arduino-only snapshot) |
+| Optional | **`ArduinoUiCoordinator`** — only if probe gating must be centralized; **not required** if **`MainActivity`** already has **`arduinoUiState`** + **`runtimeUiState`** |
+| Strings | **`strings.xml`**: exact button label **Try arduino-cli**, dialog title/body templates, clipboard toast, Termux launch failure |
+| Manifest | **`AndroidManifest.xml`** already declares **`<queries><package android:name="com.termux" /></queries>`** — no new permission for launch intent resolution on API 30+ |
+
+**Ownership boundaries (must not)**
+
+- Invoke **`arduino-cli`** from APK, Termux RUN_COMMAND, or **`RuntimeTransport`**
+- Alter **`arduino_install` / `arduino_repair` / `arduino_probe`** semantics or **Arduino manifest**
+- Change **I5** connect IPC, manager, or **serial-discovery** patch behavior
+- Auto-run **`board list`** or open Termux with prefilled shell input
+
+**Long-op progress:** Poll **`arduino-runtimectl-op.json`** (~2.5 s while running); **`ArduinoInstallProgressFormatter`** — `pkg_install` per Termux package, then per-component git / build / install stages; failure line from op `error` (including nested verify).
+
+**Ctl verify semantics (post-install):** Staged install ends with verify using **`strict_manifest=false`** so manifest write-after-verify does not false-fail; **`dirty_source`** only when git HEAD ≠ pin (not merely patched working tree). Tablet recovery: install APK **`8dceac6`** (or deploy ctl/py at pin **`a12c001`**) → **Update / repair** USB runtime → retry Arduino.
+
+**Touchpoints (shipped):** `ArduinoUiCoordinator`, `ArduinoControlPolicy`, `ArduinoInfoFormatter`, `ArduinoInstallProgressFormatter`, `MainActivity`, `RuntimeUiCoordinator` (Arduino record filtering), `RuntimeTransport` (`dispatchArduinoShort|Long`).
+
+**Implemented (2027-01-02, local):**
+
+| Component | Implementation |
+|-----------|----------------|
+| Policy | **`ArduinoControlPolicy.showTryArduinoCli`** |
+| Context + clipboard | **`ArduinoTryCliFormatter.classify`**, **`contextMessage`**, **`clipboardCommands`** |
+| UI | **`MainActivity.showTryArduinoCliDialog`**, **`button_arduino_try_cli`**, monospace **`HorizontalScrollView`** per command |
+| Termux launch | **`ExternalAppLaunch.launchTermux`** → **`getLaunchIntentForPackage("com.termux")`** + **`prepareExternalLaunch`** (`FLAG_ACTIVITY_NEW_TASK`, API 21+ **`FLAG_ACTIVITY_MULTIPLE_TASK`**) |
+| Tests | **`ArduinoTryCliFormatterTest`**, **`ArduinoControlPolicyTest`** (Try visibility), **`ExternalAppLaunchTest`** (`TERMUX_PACKAGE`) |
+| Build | **`assembleDebug`** **SUCCESS** on implementation host (unit tests **PASS**); **not** deployed to tablet |
+
+**Tablet validation still required:** §14.H **I6-15…I6-26** (Recents return, Termux session restore, real **board list** — **no PASS** in this document).
 
 #### Patches (mandatory)
 
@@ -932,7 +1063,7 @@ Retains §14 **A–F** plus **G (I5)** and **H (I6)**; **no** PASS without execu
 | **I3** | **COMPLETED** — USB runtime ctl provision | Mandatory `env.sh` in install path |
 | **I4** | **IMPLEMENTATION COMPLETE** — backend ladder + read-only status GUI | Reopen only on I4 regression |
 | **I5** | **CLOSED** (2027-01-01) — Connect/**Disconnect** + **`connect_serial`** / **`disconnect_serial`** + **I5-G1** IPC; §14.G tablet **PASS** ([report](../reports/android_serialusb_i5_connect_2027-01-01.md)) | APK opens USB data plane or `termux-usb` |
-| **I6** | **PLANNED — NEXT** — optional Arduino toolchain ctl + patches + **`arduino-cli.yaml`** + manifest | A11 performs Arduino native build/install |
+| **I6** | **IMPLEMENTATION COMPLETE (local)** — ctl **`arduino_*`**, patches pin, **`arduino-cli.yaml`**, APK panel (§13) · **§14.H PENDING** | A11 performs Arduino native build/install; claim **CLOSED** only after §14.H |
 | **V** | **AFTER I6** — §14 execution, release, handoff | A4-T / A10 discovery break |
 
 **Dependencies:** P1 → P2 → I1 → I2 → I3 → I4 → **I5 → I6 → V**.
@@ -1021,6 +1152,22 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 | I6-8 | USB runtime valid **without** Arduino installed |
 | I6-9 | Duplicate long op rejected |
 | I6-10 | Wizard Intent **verify_only** / install offer (contract smoke — **V**) |
+| I6-11 | **Arduino info** after **partial** or **failed** install — dialog lists each of six components **installed** vs **not installed** (and non-executable if applicable); overall **incomplete** when `partial_installation` |
+| I6-12 | Failed **`arduino_install`** does **not** alter USB RUNTIME provision banner / `longOpInFlight` (Arduino op record isolation) |
+| I6-13 | After failed install — **Update / repair** visible; **Install Arduino tooling** hidden; status **incomplete** |
+| I6-14 | APK has **no** Verify Arduino button; **`arduino_verify`** remains ctl-only / internal to install-repair |
+| I6-15 | **Try arduino-cli** visible when **`arduino_probe`** reports **healthy** verified toolchain; hidden when partial / failed / not installed |
+| I6-16 | Dialog always shows all three canonical commands (version, **`board list`** with **`--config-file`**, help) with I6 paths |
+| I6-17 | **Copy commands** → clipboard text with clear separation; paste in Termux yields three runnable commands |
+| I6-18 | No USB attached — warning that device-dependent commands may not work; **version** / **help** still encouraged |
+| I6-19 | USB **`candidate`** (or attached non-exportable state) — **not** described as serial-connected |
+| I6-20 | Exportable PTY (I5 phase 4) — serial-ready guidance; **no** claim of board recognition |
+| I6-21 | Manager unreachable — no invented PTY/connection; unknown/unreachable wording |
+| I6-22 | **Open Termux** brings **`com.termux`** to foreground normal terminal UI |
+| I6-23 | **No** automatic command execution from APK or RUN_COMMAND |
+| I6-24 | App switching / Recents returns to SerialUSBManager without requiring split-screen |
+| I6-25 | Termux not installed or launch intent missing — graceful error |
+| I6-26 | **Regression:** USB provisioning, Arduino install/repair, I5 connect, and ctl transport unchanged |
 
 **No PASS claims in this document.**
 
@@ -1052,6 +1199,10 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 
 **Resolved (I6 planning):** **`arduino-cli.yaml` baseline owned by I6**; **A11** may read/consult/modify with **`directories.data`** invariant; Arduino native install owned by **I6**, not **A11**.
 
+**Resolved (I6 APK GUI, 2027-01-02):** Arduino **Info** dialog with per-component install state; **Update / repair** after failure; USB/Arduino ctl UI isolation; no APK **Verify** button; app-driven sequential Termux **`pkg`**; install progress + time hints; post-install verify **`strict_manifest=false`** policy documented §13 I6.
+
+**Implemented locally (I6 GUI, 2027-01-02):** **Try arduino-cli** Termux handoff — §13; **§14.H I6-15…I6-26** execution on tablet **still pending**.
+
 **Fresh-device validation (deferred gate — Stage V):**
 
 8. **pkg-config RUN_COMMAND stall (2027-01-01 observation):** On a fresh Termux, `apt install -y pkg-config` invoked via RUN_COMMAND remained active ~15 minutes. During investigation, `dpkg` was configuring OpenSSL and blocked in **anon-pipe-read** (stdin anonymous pipe; stdout/stderr on `/dev/pts/2`). Install was terminated gracefully; `dpkg --configure -a` recovered; `dpkg --audit` reported no incomplete packages; interactive `pkg install pkg-config` succeeded (`pkg-config --version` → 0.29.2). **Root cause not established** — do **not** attribute solely to OpenSSL. **Decision:** reproduce on another tablet at next fresh install; **do not** uninstall pkg-config or reset Termux on the reference tablet now; **do not** redesign the package installer in I4; **not** an I4 completion blocker.
@@ -1068,6 +1219,11 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 
 12. **Arduino ctl entry point** — extend `serialusb-runtimectl` vs sibling script vs nested subcommand (**decide in I6**).
 13. **Go / autoconf package** enumeration from M1 logs — finalize before I6 implementation.
+
+**I6 GUI (Try arduino-cli — implemented locally, 2027-01-02):**
+
+14. **Termux MAIN launch semantics** — implementation uses **`ExternalAppLaunch.launchTermux`** (`NEW_TASK` + `MULTIPLE_TASK` via **`prepareExternalLaunch`**); which Termux session appears on resume — **verify in §14.H I6-22** on tablet.
+15. **Multi-device wording** — when more than one USB device is enumerated, dialog uses “any exportable PTY” rule above; reference tablet is single-port — hub cases **not** matrix-blocking for I6-15…26.
 
 ---
 
@@ -1123,7 +1279,14 @@ Start manager from bare shell; bridge provision; discovery — **no** `env.sh` o
 - **Revised:** 2027-01-02 — **APK build tree** **`8e01ba5`** (*pinned*); pin **`commit`** remains **`dfd42fb`**.
 - **Revised:** 2027-01-02 — **I6 § build dependencies:** Arduino **`pkg`** + natives **app-only** (one-by-one progress); no manual Termux installs.
 - **Revised:** 2027-01-02 — Pin **`commit`** **`b31891f`** (*I6 app `pkg` provisioning*); **APK build tree** **`b31891f`** (*pinned*).
-- **Revised:** 2027-01-02 — **APK build tree** **`7568b0e`** (*pinned*); pin **`commit`** remains **`b31891f`**.
+- **Revised:** 2027-01-02 — **APK build tree** **`7568b0e`** (*pinned*); pin **`commit`** was **`b31891f`**.
+- **Revised:** 2027-01-02 — Pin **`commit`** **`ed881b9`** (`ed881b985964575d3b38f44615836e8d6fd1c677`, *verification debugging*); `runtime_source_pin.json` + APK assets.
+- **Revised:** 2027-01-02 — **APK build tree** **`32cca66`** (`32cca6612aae86b15c9ebc7081e4ab670624a63a`, *pin registration*); pin **`commit`** remains **`ed881b9`**.
+- **Revised:** 2027-01-02 — **Try arduino-cli** (§13 I6): Termux handoff dialog, control policy, SERIAL STATUS context, §14.H **I6-15…I6-26** — **PLANNED**, not implemented; I6 remains **IMPLEMENTATION COMPLETE (local)** · §14.H pending.
+- **Revised:** 2027-01-02 — **Try arduino-cli** **implemented** in APK (`ArduinoTryCliFormatter`, `showTryArduinoCli`, `ExternalAppLaunch.launchTermux`); local unit tests + **`assembleDebug`** OK; §14.H **not PASS**.
+- **Revised:** 2027-01-02 — Pin **`commit`** **`a12c001`** (`a12c001317bb20c38f30d83ed3231169065881e4`, *try arduino-cli button*); `runtime_source_pin.json` + APK assets.
+- **Revised:** 2027-01-02 — **APK build tree** **`8dceac6`** (`8dceac661343b39c95c83d2b82ab5f55c2fabd63`, *pin registry*); pin **`commit`** remains **`a12c001`**.
+- **Revised:** 2027-01-02 — **I6 APK Arduino panel** spec (§13): **Info** dialog / `ArduinoInfoFormatter`, control policy, failed-install UX, USB isolation, §14.H **I6-11…I6-14**; status **I6 IMPLEMENTATION COMPLETE (local)** · §14.H pending; [I6 report](../reports/android_serialusb_i6_implementation_2027-01-02.md).
 - **Revised:** 2027-01-01 — **I5 §14.G:** **I5-12 PASS** (A4-T **Copy JSON** / DEVICE metadata on CPX).
 - **Revised:** 2027-01-01 — **I5 §14.G COMPLETE:** **I5-11 PASS** (`serialusb-list`; first-run timeout, reruns OK).
 - **Revised:** 2027-01-01 — **A10.1-I5 CLOSED** (§14.G tablet PASS; **`board list`** deferred to **I6** after Termux reinstall).

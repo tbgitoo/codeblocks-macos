@@ -10,8 +10,8 @@
 |------|-------|------|
 | **I6 initial** | **`e20622b`** | `e20622b632af551e3fc066ec79eb1b7e2cc060a7` — *Arduino provisioning, initial implementation* |
 | **Provisioning fix** | **`9afd7a0`** | `9afd7a058cce6451bf34899d9c6580a7bcb3ab7c` — *provisioning bug* (bootstrap stages I6; lazy import) |
-| **Runtime pin `commit` (Termux git)** | **`b31891f`** | `b31891fe4bf1d3178e5bacbf74314b081ca8f30d` — `runtime_source_pin.json` |
-| **APK build tree** | **`7568b0e`** | `7568b0efae314b4cf193a743c849ecaf775ba792` — *pinned* (embeds pin → **`b31891f`**) |
+| **Runtime pin `commit` (Termux git)** | **`a12c001`** | `a12c001317bb20c38f30d83ed3231169065881e4` — `runtime_source_pin.json` (*try arduino-cli button*) |
+| **APK build tree** | **`8dceac6`** | `8dceac661343b39c95c83d2b82ab5f55c2fabd63` — *pinned* (*pin registry*; embeds pin → **`a12c001`**) |
 **Stage V:** not started · **I6 matrix §14.H:** not executed  
 
 ## Summary
@@ -72,11 +72,19 @@ Derived from [android_arduino_runtime_reference.md](android_arduino_runtime_refe
 ## APK integration
 
 - **UI:** optional **ARDUINO TOOLING** section in `activity_main.xml`
-- **Coordinator:** `ArduinoUiCoordinator` (probe / verify / install / repair with consent dialogs)
+- **Coordinator:** `ArduinoUiCoordinator` — install / repair (consent), probe for status, **`requestInfo()`** for dialog (not silent probe only)
+- **Policy:** `ArduinoControlPolicy` — no APK **Verify** button; **Update / repair** after failure or partial; **Install** only when nothing installed; **Arduino info** when any component exists, partial, failed install, or healthy CLI
+- **Info dialog:** `ArduinoInfoFormatter` — six components installed / not installed / not executable; overall health; yaml + manifest; verify `errors[]` (see plan §13 **APK Arduino panel**)
+- **Progress:** poll `arduino-runtimectl-op.json`; `ArduinoInstallProgressFormatter` + duration hints
+- **Isolation:** `RuntimeUiCoordinator` ignores Arduino op records for USB RUNTIME summary / `longOpInFlight`
 - **Transport:** `RuntimeTransport.dispatchArduinoShort|Long` + allowlist ops
 - USB connect/I5 UI unchanged
 
 **A11 consumer contract (documented, not exported):** same ctl ops via RUN_COMMAND after consent; no new exported service in this change.
+
+**Plan authority:** [versioning_plan_v5_0A10.1.md](../plans/versioning_plan_v5_0A10.1.md) §13 I6 **APK Arduino panel**; matrix **I6-11…I6-14**.
+
+**Try arduino-cli (2027-01-02, local):** `ArduinoTryCliFormatter`, `ArduinoControlPolicy.showTryArduinoCli`, `MainActivity.showTryArduinoCliDialog`, `ExternalAppLaunch.launchTermux`; unit tests **PASS**; **`assembleDebug`** **SUCCESS**; tablet §14.H **I6-15…I6-26** **not run**.
 
 ## Files changed (`android_usb_serial`)
 
@@ -148,7 +156,7 @@ Force-stop SerialUSBManager, relaunch, run **Update/repair** again (or pull fixe
 
 Prerequisites: I5 CLOSED; USB runtime valid; Termux packages: `golang`, `clang`, `make`, `git`, `curl`, `autoconf`, `automake`, `pkg-config`, `libusb`.
 
-1. **I6-1** — APK built at **`7568b0e`** (pin **`commit`** **`b31891f`**) → Update/repair USB runtime → `serialusb-runtimectl <uuid> arduino_probe` → six components + pins in JSON  
+1. **I6-1** — APK rebuilt after pin **`a12c001`** (or **Update / repair** with embedded pin) → `serialusb-runtimectl <uuid> arduino_probe` → six components + pins in JSON  
 2. **I6-2** — GUI **Install Arduino tooling** (consent) → wait for completion → binaries under table paths  
 3. **I6-3** — **Verify Arduino** / `arduino_verify` → manifest SHA-256, patch SHA, builtin paths  
 4. **I6-4** — `arduino_repair` again → idempotent / `already_satisfied` or clean rebuild  
